@@ -71,6 +71,7 @@ public partial class GenericBot
         internal void LaneFastTick(float now)
         {
             WatchLastHitOutcome(now);
+            bot._csGate = "fast-tick";
             if (bot._lane is null || bot.Owner.BotRole == BotRole.Support || bot._navigation.IsWindingUp)
             {
                 return;
@@ -89,6 +90,7 @@ public partial class GenericBot
             }
             if (bot.IsCasting || TrySpellLastHit(now))
             {
+                bot._csGate = "casting";
                 return;
             }
             if (!bot._navigation.CanAttackNow && bot._navigation.MyAttackCooldown > 0.35f)
@@ -99,9 +101,7 @@ public partial class GenericBot
             // Minions we can reach in time: in range, or a short walk away (MyHitTime includes the walk). Less walking
             // when the lane is dangerous or we play passive.
             // Never smaller than the gap PositionBehindWave leaves (LastHitWalk), so the resting spot is always in reach.
-            float walk = bot._trading.Stance == LaneStance.Passive || bot._trading.Danger > 0.4f ? LastHitWalk * 0.75f : LastHitWalk * 2f;
-            if (bot._trading.IndividualLane && bot._trading.Stance != LaneStance.Passive && bot._trading.Danger < 0.35f)
-                walk += (bot._personality.Greed - 0.5f) * 100f;
+            float walk = LastHitReachBeyondRange();
             if (bot.SteppingAside) walk = 0; // finish walking round the obstacle first
             bool turretFarming = Wave is WaveIntent.UnderTurret or WaveIntent.Siege;
             var candidates = bot._lane.EnemyMinions
@@ -190,6 +190,17 @@ public partial class GenericBot
                 }
             }
         }
+
+        /// <summary>How far past attack range a last hit may walk right now.</summary>
+        internal float LastHitReachBeyondRange()
+        {
+            float walk = bot._trading.Stance == LaneStance.Passive || bot._trading.Danger > 0.4f ? LastHitWalk * 0.75f : LastHitWalk * 2f;
+            if (bot._trading.IndividualLane && bot._trading.Stance != LaneStance.Passive && bot._trading.Danger < 0.35f)
+                walk += (bot._personality.Greed - 0.5f) * 100f;
+            return walk;
+        }
+
+        internal bool IsLastHitTarget(LaneMinion m) => _lastHitTarget == m && LastHitIsReal;
 
         /// <summary>
         /// A minion our auto-attack can't secure (it dies to others first, or it is out of reach) but a ready

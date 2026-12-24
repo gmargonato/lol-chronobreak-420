@@ -250,8 +250,11 @@ public partial class GenericBot
                     if (hints?.BotAim(target) is { } scriptAim)
                     {
                         bot.SetUnitAIAttackTarget(target);
-                        return CompleteCast(bot.CastPositionSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot,
-                            scriptAim.ToVector3(0)), scriptAim);
+                        var scripted = BotAimTrace.Enabled ? TraceAim(slot, spell, target, scriptAim, scriptAim, true) : null;
+                        bool castScript = bot.CastPositionSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot,
+                            scriptAim.ToVector3(0));
+                        scripted?.Ordered(castScript);
+                        return CompleteCast(castScript, scriptAim);
                     }
                     float maxReach = data.TargetingType == TargetingType.Area
                         ? range + radius * 0.7f
@@ -271,7 +274,9 @@ public partial class GenericBot
                     }
 
                     bot.SetUnitAIAttackTarget(target);
+                    var traced = BotAimTrace.Enabled ? TraceAim(slot, spell, target, predicted, aim, false) : null;
                     bool castAim = bot.CastPositionSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot, aim.ToVector3(0));
+                    traced?.Ordered(castAim);
                     return CompleteCast(castAim, aim);
                 }
                 case TargetingType.DragDirection:
@@ -289,8 +294,10 @@ public partial class GenericBot
 
                     bot.SetUnitAIAttackTarget(target);
                     Spell? s = bot.Owner.Spells[slot];
+                    var dragged = BotAimTrace.Enabled && s is not null ? TraceAim(slot, s, target, start, aim, false) : null;
                     bool cast = s is not null && TestCanCastSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot)
                         && s.TryCast(null, aim.ToVector3(0), (end + (aim - start)).ToVector3(0));
+                    dragged?.Ordered(cast);
                     return CompleteCast(cast, aim);
                 }
                 default:
@@ -318,6 +325,19 @@ public partial class GenericBot
                 }
                 return true;
             }
+        }
+
+        /// <summary>BOT_AIM_LOG: records an aimed cast just before it is ordered. <paramref name="predicted"/> is the aim without noise.</summary>
+        private BotAimTrace.Cast TraceAim(int slot, Spell spell, AttackableUnit target, Vector2 predicted, Vector2 aim, bool scripted)
+        {
+            // Same clamp as the real aim, so the only difference between the two is the noise.
+            var toPredicted = predicted - bot.Owner.Position;
+            float engineMax = Math.Max(50f, spell.CastRange - 5f);
+            if (toPredicted.Length() > engineMax) predicted = bot.Owner.Position + Vector2.Normalize(toPredicted) * engineMax;
+            float speed = spell.SpellData.MissileSpeed;
+            string assumed = scripted ? "script"
+                : $"speed={speed:0} time={LeadTime(Vector2.Distance(bot.Owner.Position, target.Position), speed):0.00}";
+            return BotAimTrace.Aim(bot.Owner, slot, spell, target, predicted, aim, assumed);
         }
 
         /// <summary>Offsets an aimed cast laterally, within the spell's reach.</summary>
@@ -462,6 +482,9 @@ public partial class GenericBot
                 };
                 if (cast)
                 {
+                    if (BotAimTrace.Enabled && data.TargetingType is TargetingType.Direction or TargetingType.Area
+                            or TargetingType.Location or TargetingType.Cone)
+                        BotAimTrace.Other(bot.Owner, slot, spell, "ally-buff", ally);
                     _castAnchor[slot] = ally.Position;
                     return true;
                 }
@@ -632,9 +655,7 @@ public partial class GenericBot
             }
             Vector2 dir = Vector2.Normalize(travel);
             float distanceToUs = Vector2.Distance(bot.Owner.Position, current);
-            // Account for typical cast wind-up (~0.22s) plus missile travel time for crisp skillshot leads.
-            float travelTime = missileSpeed > 0 ? 0.22f + distanceToUs / missileSpeed : 0.28f;
-            travelTime = Math.Clamp(travelTime, 0f, 1.5f);
+            float travelTime = LeadTime(distanceToUs, missileSpeed);
             float leadDistance = Math.Min(targetSpeed * travelTime, Vector2.Distance(current, dest));
             Vector2 predicted = current + dir * leadDistance;
 
@@ -646,6 +667,10 @@ public partial class GenericBot
             }
             return predicted;
         }
+
+        // Account for typical cast wind-up (~0.22s) plus missile travel time for crisp skillshot leads.
+        private static float LeadTime(float distance, float missileSpeed) =>
+            Math.Clamp(missileSpeed > 0 ? 0.22f + distance / missileSpeed : 0.28f, 0f, 1.5f);
 
         private static float GetUnitMoveSpeed(AttackableUnit unit) => unit.Stats.MoveSpeed.Total;
 
@@ -822,6 +847,7 @@ public partial class GenericBot
                 {
                     if (bot.CastPositionSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot, target.Position3D))
                     {
+                        if (BotAimTrace.Enabled) BotAimTrace.Other(bot.Owner, slot, spell, isMonster ? "monster" : "wave", target);
                         if (isMonster) bot.TraceEvent($"cast {spell.SpellName} on {target.Model}");
                         return true;
                     }

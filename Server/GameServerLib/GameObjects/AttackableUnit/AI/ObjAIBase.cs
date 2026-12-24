@@ -29,6 +29,8 @@ public class ObjAIBase : AttackableUnit
 {
     // Crucial Vars
     private float _autoAttackCurrentCooldown;
+    /// <summary>Game time (ms) the latest basic attack started; only read by the bot telemetry.</summary>
+    internal float LastAttackLaunchTime { get; private set; }
     private bool _skipNextAutoAttack;
     private Spell _castingSpell;
     private Spell _lastAutoAttack;
@@ -1265,6 +1267,7 @@ public class ObjAIBase : AttackableUnit
                             HasAutoAttacked = false;
                             //TODO: AutoAttackSpell.ResetSpellCast();
                             IsAttacking = true;
+                            LastAttackLaunchTime = Game.Time.GameTime;
 
                             if (AutoAttackSpell.Slot >= (int)SpellSlotType.BasicAttackNormalSlots)
                             {

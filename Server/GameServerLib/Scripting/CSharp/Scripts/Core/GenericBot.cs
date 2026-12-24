@@ -117,6 +117,8 @@ public partial class GenericBot : BehaviourTree
         {
             _navigation.TrackAttacks(now); // GenericBot.Attack.cs: every engine tick, for exact last-hit timing
             _farming.WatchLastHitOutcome(now); // GenericBot.Lane.cs: trace only
+            if (BotCsTrace.Enabled) CsSample(now); // GenericBot.CsTrace.cs: reads the previous tick's gate
+            _csGate = null;
         }
         LevelUpAbilities();
 
@@ -145,6 +147,7 @@ public partial class GenericBot : BehaviourTree
             _reactions.Observe(fastEnemies, now);
             if (_reactions.Dodge(fastEnemies, now))
             {
+                _dodgedAt = now;
                 return;
             }
         }
@@ -250,6 +253,7 @@ public partial class GenericBot : BehaviourTree
 
         if (!fleeing && !_voluntaryRecall && _reactions.Dodge(enemiesNear, now))
         {
+            _dodgedAt = now;
             _teamPlay.Withdraw();
             return;
         }

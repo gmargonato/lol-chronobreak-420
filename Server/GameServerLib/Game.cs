@@ -100,6 +100,9 @@ namespace Chronobreak.GameServer
             _logger.Info("Creating GameServer Instance...");
             Config = config;
             Scripting.CSharp.BotMatch.Begin();
+            MinionStuckTrace.Begin();
+            Scripting.CSharp.BotAimTrace.Begin();
+            Scripting.CSharp.BotCsTrace.Begin();
             AssemblyService.TryLoadAssemblies(config.AssemblyNames);
             ScriptEngine = new CSharpScriptEngine();
             StateHandler = new(30, Config.ForcedStart);
@@ -165,7 +168,22 @@ namespace Chronobreak.GameServer
                     LogChampionPositions();
                 }
             }
+            PrintTelemetrySummary();
             _logger.Info($"Headless match ended at {Time.GameTime / 1000f:0.0}s ({StateHandler.State})");
+        }
+
+        private static void PrintTelemetrySummary()
+        {
+            if (MinionStuckTrace.Enabled) MinionStuckTrace.PrintSummary();
+            if (Scripting.CSharp.BotAimTrace.Enabled) Scripting.CSharp.BotAimTrace.PrintSummary();
+            if (Scripting.CSharp.BotCsTrace.Enabled) Scripting.CSharp.BotCsTrace.PrintSummary();
+            if (!MinionStuckTrace.Enabled && !Scripting.CSharp.BotAimTrace.Enabled && !Scripting.CSharp.BotCsTrace.Enabled) return;
+            foreach (var c in ObjectManager.GetAllChampions())
+            {
+                var s = c.ChampionStatistics;
+                LogManager.GetLogger("Chronobreak.GameServer.BotTrace").Info($"SUMMARY SCORE {c.Model} {(c.Team == TeamId.TEAM_ORDER ? "B" : "R")} {c.BotRole} "
+                    + $"kills {s.Kills} deaths {s.Deaths} assists {s.Assists} cs {s.MinionsKilled} level {c.Experience.Level}");
+            }
         }
 
         private static void LogChampionPositions()
@@ -238,6 +256,10 @@ namespace Chronobreak.GameServer
             // Objects
             ObjectManager.Update();
             CommandManager.Update();
+            // Telemetry (off unless asked for by env var): after the objects have moved, and read-only.
+            if (MinionStuckTrace.Enabled) MinionStuckTrace.Tick();
+            if (Scripting.CSharp.BotAimTrace.Enabled) Scripting.CSharp.BotAimTrace.Tick();
+            if (Scripting.CSharp.BotCsTrace.Enabled) Scripting.CSharp.BotCsTrace.Tick();
 
             //An error occurs here every end of game, cause is unknown
             try

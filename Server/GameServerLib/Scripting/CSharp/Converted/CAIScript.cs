@@ -31,6 +31,7 @@ public partial class CAIScript : IAIScript
     protected MinionRoamState OriginalMinionRoamState;
 
     private ObjAIBase? _tauntTarget;
+    internal ObjAIBase? TauntTarget => _tauntTarget;
     private AttackableUnit? _lostTarget;
 
     private Vector2 _fearLeashPoint;

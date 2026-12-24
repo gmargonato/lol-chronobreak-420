@@ -63,6 +63,9 @@ Run from the Game folder.
 - **Bot log:** the server console prints every decision under `BotTrace` and saves it in `Runtime\Server\Logs`, one file per day, with names like `NunuB_Mid` (B is blue, R is red).
 - **Match without a client:** `dotnet Runtime\Server\GameServerConsole.dll --config <file> --port <port> --headless <game seconds>`. `BOT_MATCH_SEED` sets the match seed for comparisons.
 - **Finding stuck bots:** `BOT_POSITION_LOG=1` adds `POS` lines five times a second. Fields: time, bot, x, y, walking, speed, health, dead, distance to destination, order, target. Stuck means walking for a second while covering under 30 % of the expected distance.
+- **Minion telemetry:** `MINION_STUCK_LOG=1` adds `MINION` lines (START/END of bad target, idle, no progress, not attacking, behind the wave) and, after a headless run, totals per flag.
+- **Bot aim telemetry:** `BOT_AIM_LOG=1` adds `AIM`/`AIMRESULT` lines for every aimed bot cast (hit, dodged, intended miss, blocked, out of range, unexplained) and a per-spell summary.
+- **Last-hit telemetry:** `BOT_CS_LOG=1` adds a `cs-miss` line with its reason for each minion a laner let die in reach, CS at 5 and 10 minutes, and a per-laner table.
 - **Regression checks:** see [the test README](../Server/BotRegression/README.md). 464 pass.
 - **Deploy to the launcher, with the server closed:** `dotnet build Server\GameServerConsole\GameServerConsole.csproj -c Debug -o Runtime\Server`
 - **Roll back:** the binaries from before the bot hints below are in `Runtime\Server-backup-2026-12-24`; older ones in `Runtime\Server-backup-2026-12-23`.
