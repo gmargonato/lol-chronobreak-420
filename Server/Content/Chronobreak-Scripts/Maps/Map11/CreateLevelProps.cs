@@ -14,7 +14,7 @@ public static class CreateLevelProps
         AddLevelProp("LevelProp_sru_bird1", "sru_bird", new Vector3(1507.258f, 413.54163f, -308.48724f), new Vector3(1.433609f, 46.41291f, 6.451541f), Vector3.Zero, Vector3.One);
         AddLevelProp("LevelProp_sru_lizard8", "sru_lizard", new Vector3(4882.003f, 209.62727f, 12030.8f), new Vector3(7.925711f, 48.344486f, 24.486755f), Vector3.Zero, new Vector3(0.6f, 0.6f, 0.6f));
         AddLevelProp("LevelProp_sru_lizard4", "sru_lizard", new Vector3(8395.145f, 157.3293f, 10579.154f), new Vector3(353.29337f, 29.386461f, 351.035f), Vector3.Zero, new Vector3(0.7f, 0.7f, 0.7f));
-        AddLevelProp("LevelProp_sru_lizard4", "sru_lizard", new Vector3(5958.451f, 140.5533f, 4784.142f), new Vector3(182.24371f, 281.64584f, 178.48666f), Vector3.Zero, Vector3.One);
+        AddLevelProp("LevelProp_sru_lizard4_b", "sru_lizard", new Vector3(5958.451f, 140.5533f, 4784.142f), new Vector3(182.24371f, 281.64584f, 178.48666f), Vector3.Zero, Vector3.One);
         AddLevelProp("LevelProp_sru_snail4", "sru_snail", new Vector3(5958.451f, 140.5533f, 4784.142f), new Vector3(182.24371f, 281.64584f, 178.48666f), Vector3.Zero, Vector3.One);
         AddLevelProp("LevelProp_sru_bird", "sru_bird", new Vector3(12418.923f, 141.62668f, 4051.2566f), new Vector3(0.0f, 160.07144f, 0.0f), Vector3.Zero, Vector3.One);
         AddLevelProp("LevelProp_SRU_AntlerMouse6", "SRU_AntlerMouse", new Vector3(2054.2656f, 50.50199f, 5703.9956f), new Vector3(348.2142f, 168.60873f, 3.6270986f), Vector3.Zero, Vector3.One);
