@@ -54,6 +54,8 @@ namespace Spells
                 $"Aatrox_{skin}_Q_Tar_Red.troy", pos: target, caster: owner);
             void Finish(bool landed)
             {
+                Aatrox.Kit.TraceQ(owner, landed ? "landing" : "interrupted", target, landed);
+                CreateTimer(1f, () => Aatrox.Kit.TraceQ(owner, "after 1s", target, landed), false, false);
                 owner.StopAnimation(animation, fade: true);
                 castFx.SetToRemove();
                 ally?.SetToRemove();
@@ -68,7 +70,12 @@ namespace Spells
             // DashToLocation takes the network gravity directly (Move halves it).
             owner.DashToLocation((start + forward * 48.8f).ToVector2(), 25.8f, 10f, true, false);
             var ascent = owner.MovementParameters;
-            CreateTimer(0.358f, () => flight.Dive(target, owner.MovementParameters == ascent), false, false);
+            Aatrox.Kit.TraceQ(owner, "leap", target);
+            CreateTimer(0.358f, () =>
+            {
+                flight.Dive(target, owner.MovementParameters == ascent);
+                Aatrox.Kit.TraceQ(owner, "dive", target);
+            }, false, false);
         }
 
         private void Land(int rank)

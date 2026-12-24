@@ -35,4 +35,10 @@ public interface IBotSpellHints
 
     /// <summary>Where to aim when "at the target" is wrong, such as a dash.</summary>
     Vector2? BotAim(AttackableUnit target);
+
+    /// <summary>
+    /// False for a second spell in a slot that is only cast when <see cref="BotWantsCast"/> says so, instead of
+    /// being treated as a recast to set off near enemies.
+    /// </summary>
+    bool BotUsesRecast => true;
 }

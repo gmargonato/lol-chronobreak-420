@@ -5,13 +5,15 @@
 //
 // Custom rework (not 4.20):
 // - Q: the axe stays on the ground until Olaf touches it, recalls it or dies. Casting Q again recalls it for free;
-//   it flies back to Olaf and damages enemies on the way.
+//   it flies back to Olaf and damages enemies on the way. While the axe is on the ground the slot holds a second
+//   spell, OlafAxeRecall (like Lee Sin's second casts), so the client never has one spell changed under it.
 // - R: lightning strikes nearby enemies while Ragnarok is active.
 using System;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using GameServerCore;
+using Chronobreak.GameServer.Content;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using Chronobreak.GameServer.GameObjects.SpellNS.Missile;
@@ -54,6 +56,12 @@ namespace Spells
             // on the ground, so the real cooldown is kept here.
             public float CooldownEnd;
             public float LastRetarget;
+            // The last time the flying axe was seen, to notice one that vanished.
+            public float LastMissileTime;
+            // Q's damage and speed: the slot may hold the recall, which has neither.
+            public SpellData ThrowData;
+            // The buff holding the axe on the ground. One that ends by itself means Olaf died.
+            public object Pickup;
         }
 
         private static readonly ConditionalWeakTable<ObjAIBase, AxeState> States = new();
@@ -62,10 +70,60 @@ namespace Spells
 
         public static float RemainingCooldown(ObjAIBase olaf) => Math.Max(0f, For(olaf).CooldownEnd - GetTime());
 
+        // OLAF_RECALL is a temporary test switch (GameInfo "gameInfo"): which second spell the client is given,
+        // or "Aimed", where the slot keeps the throw and only its price and range change. Once one is chosen,
+        // remove the other modes: Aimed, RecallName and SetAimedRecall.
+        public static bool Aimed => Chronobreak.GameServer.Game.Config.OlafRecall == "Aimed";
+        private static string RecallName => Chronobreak.GameServer.Game.Config.OlafRecall;
+
+        private static void SetAimedRecall(ObjAIBase olaf, bool recall)
+        {
+            var q = olaf.Spells.Q;
+            q.ManaCostIncrease = recall ? -q.ManaCostBase : 0f;
+            // Recall from anywhere: the press must not be refused, or walked towards, for being far.
+            q.Script.MetaData.IgnoreCastRange = recall;
+        }
+
+        // Swaps the slot the same way Lee Sin's second casts do. The server always runs OlafAxeRecall.
+        private static void SwapQ(ObjAIBase olaf, string spellName, string clientName)
+        {
+            var q = olaf.Spells.Q;
+            if (q.SpellName != spellName)
+            {
+                olaf.SetSpell(spellName, q.Slot, !q.Sealed, clientName: clientName);
+            }
+        }
+
+        public static void ShowRecall(ObjAIBase olaf)
+        {
+            if (Aimed)
+            {
+                SetAimedRecall(olaf, true);
+                olaf.Spells.Q.SetCooldown(0f);
+                return;
+            }
+            SwapQ(olaf, nameof(OlafAxeRecall), RecallName);
+            olaf.Spells.Q.SetCooldown(0.1f);
+        }
+
+        // The caller sets the cooldown: a freshly swapped spell has none.
+        public static void ShowThrow(ObjAIBase olaf)
+        {
+            if (Aimed)
+            {
+                SetAimedRecall(olaf, false);
+                return;
+            }
+            SwapQ(olaf, nameof(OlafAxeThrowCast), nameof(OlafAxeThrowCast));
+        }
+
         // The axe is back in Olaf's hands (or lost with his death): Q is a normal throw again.
         public static void EndThrow(ObjAIBase olaf, float refund)
         {
-            For(olaf).Phase = AxePhase.Held;
+            var state = For(olaf);
+            state.Phase = AxePhase.Held;
+            state.Pickup = null;
+            ShowThrow(olaf);
             olaf.Spells.Q.SetCooldown(Math.Max(0f, RemainingCooldown(olaf) - refund));
         }
 
@@ -77,6 +135,7 @@ namespace Spells
             state.Phase = AxePhase.Grounded;
             AddBuff(olaf, olaf, new Buffs.OlafAxePickup(), 1, 1, 25000f,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            ShowRecall(olaf);
         }
 
         public static void Catch(ObjAIBase olaf, float refund)
@@ -86,23 +145,38 @@ namespace Spells
                 TeamId.TEAM_UNKNOWN, default, olaf, false, olaf, default, default, olaf, default, default, true);
         }
 
-        // Q as the player's client sees it. The client refuses to send a cast it thinks Olaf cannot pay for, so while the
-        // axe is on the ground it is shown OlafAxeThrow instead: same icon, but no mana cost and no cooldown in its data.
-        // The server keeps OlafAxeThrowCast in the slot. Renaming resets the client's slot, so send this before
-        // the targeting type and the cooldown.
-        public static void ShowQAs(ObjAIBase olaf, string spellName)
+        public static void Recall(ObjAIBase olaf, int level)
         {
-            int clientId = olaf is Champion champion
-                ? ApiHandlers.PlayerManager.GetClientInfoByChampion(champion)?.ClientId ?? -1
-                : -1;
-            if (clientId == -1)
+            var state = For(olaf);
+            Vector3 olafPos = GetUnitPosition(olaf);
+            Vector3 axePos = state.Position;
+
+            state.Phase = AxePhase.Returning;
+            state.Pickup = null;
+            state.LastRetarget = 0f;
+            state.LastMissileTime = GetTime();
+            SpellBuffRemove(olaf, nameof(Buffs.OlafAxePickup), olaf, 0);
+
+            // Q is the throw again, on a visible cooldown at least until the axe arrives.
+            ShowThrow(olaf);
+            float flightTime = DistanceBetweenPoints(olafPos, axePos) / Math.Max(1f, state.ThrowData.MissileSpeed);
+            olaf.Spells.Q.SetCooldown(Math.Max(RemainingCooldown(olaf), flightTime + 0.1f));
+
+            // OlafAxeThrow turns this missile into a returning one on its first update.
+            SpellCast(olaf, default, olafPos, olafPos, 0, SpellSlotType.ExtraSlots, level,
+                true, true, false, false, false, true, axePos);
+        }
+
+        // Keeps Q usable if the axe was lost: no missile was made, or it vanished without ending.
+        public static void Watch(ObjAIBase olaf)
+        {
+            var state = For(olaf);
+            bool flying = state.Phase is AxePhase.Thrown or AxePhase.Returning;
+            if (flying && GetTime() - state.LastMissileTime > 0.5f
+                || state.Phase == AxePhase.Grounded && GetBuffCountFromCaster(olaf, olaf, nameof(Buffs.OlafAxePickup)) == 0)
             {
-                return;
+                EndThrow(olaf, 0f);
             }
-            var q = olaf.Spells.Q;
-            ApiHandlers.PacketNotifier.NotifyChangeSlotSpellData(clientId, olaf, q.Slot,
-                ChangeSlotSpellDataType.SpellName, newName: spellName);
-            ApiHandlers.PacketNotifier.NotifyS2C_SetSpellLevel(clientId, olaf.NetId, q.Slot, q.Level);
         }
 
         public static bool IsBuilding(AttackableUnit unit) =>
@@ -119,7 +193,7 @@ namespace Spells
     }
 
     // Q — Undertow (Cast wrapper): Clamps throw distance to 400..1000 and fires ExtraSpell1 (OlafAxeThrow).
-    // While the axe is on the ground, recalls it instead.
+    // In the Aimed test mode it also recalls the axe lying on the ground.
     public class OlafAxeThrowCast : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -128,23 +202,32 @@ namespace Spells
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
+            DropRefusedCast = true,
         };
 
-        public override bool CanCast() =>
-            OlafKit.For(owner).Phase is OlafKit.AxePhase.Held or OlafKit.AxePhase.Grounded;
+        // A false here greys the button out on the client, so the cooldown does the refusing. The phase only
+        // matters if the cooldown is over while the axe still flies.
+        public override bool CanCast()
+        {
+            var phase = OlafKit.For(owner).Phase;
+            return phase == OlafKit.AxePhase.Held || spell.CurrentCooldown > 0f
+                || OlafKit.Aimed && phase == OlafKit.AxePhase.Grounded;
+        }
 
         public override void SelfExecute()
         {
             var state = OlafKit.For(owner);
             if (state.Phase == OlafKit.AxePhase.Grounded)
             {
-                Recall(state);
+                OlafKit.Recall(owner, level);
                 return;
             }
 
             // The engine has already started the cooldown of this throw.
             state.CooldownEnd = GetTime() + spell.CurrentCooldown;
             state.Phase = OlafKit.AxePhase.Thrown;
+            state.ThrowData = spell.Data;
+            state.LastMissileTime = GetTime();
 
             int rank = Math.Clamp(level, 1, 5);
             var data = spell.Data;
@@ -171,23 +254,34 @@ namespace Spells
             SpellCast(owner, default, end, end, 0, SpellSlotType.ExtraSlots, level,
                 true, true, false, false, false, false, default);
         }
+    }
 
-        private void Recall(OlafKit.AxeState state)
+    // Q while the axe lies on the ground: a free self cast from anywhere.
+    public class OlafAxeRecall : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
         {
-            Vector3 olafPos = GetUnitPosition(owner);
-            Vector3 axePos = state.Position;
+            CastingBreaksStealth = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+            DropRefusedCast = true,
+        };
 
-            state.Phase = OlafKit.AxePhase.Returning;
-            state.LastRetarget = 0f;
-            SpellBuffRemove(owner, nameof(Buffs.OlafAxePickup), owner, 0);
+        // As far as the throw reaches, measured from Olaf.
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            target != owner && !target.Stats.IsDead && OlafKit.For(owner).Phase == OlafKit.AxePhase.Grounded
+            && Vector2.Distance(owner.Position, target.Position) <= 1000f + target.CollisionRadius;
 
-            // Keep Q unavailable at least until the axe arrives. An unavailable Q is not queued by the engine.
-            float flightTime = DistanceBetweenPoints(olafPos, axePos) / Math.Max(1f, owner.Spells.Q.Data.MissileSpeed);
-            spell.SetCooldown(Math.Max(OlafKit.RemainingCooldown(owner), flightTime));
+        public override bool BotUsesRecast => false;
 
-            // OlafAxeThrow turns this missile into a returning one on its first update.
-            SpellCast(owner, default, olafPos, olafPos, 0, SpellSlotType.ExtraSlots, level,
-                true, true, false, false, false, true, axePos);
+        public override void SelfExecute()
+        {
+            // Picked up or lost during the wind-up.
+            if (OlafKit.For(owner).Phase == OlafKit.AxePhase.Grounded)
+            {
+                OlafKit.Recall(owner, level);
+            }
         }
     }
 
@@ -208,11 +302,11 @@ namespace Spells
             {
                 return;
             }
-            var qData = owner.Spells.Q.Data;
+            var state = OlafKit.For(owner);
+            var qData = state.ThrowData;
             int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
             float damage = qData.Effect1Amount[rank] + OlafKit.GetBonusAD(owner) * qData.Coefficient;
             float slow = -qData.Effect2Amount[rank] / 100f;
-            var state = OlafKit.For(owner);
             bool returning = state.Phase == OlafKit.AxePhase.Returning;
             if (returning)
             {
@@ -233,6 +327,7 @@ namespace Spells
         public override void OnMissileUpdate(SpellMissile missile)
         {
             var state = OlafKit.For(owner);
+            state.LastMissileTime = GetTime();
             if (state.Phase != OlafKit.AxePhase.Returning || missile is not SpellLineMissile line)
             {
                 return;
@@ -253,10 +348,23 @@ namespace Spells
                 line.UpdateReturnTarget();
                 state.LastRetarget = GetTime();
             }
+
+            // Olaf may have run further away than the cooldown set at the recall allows for.
+            var q = owner.Spells.Q;
+            float eta = Vector2.Distance(owner.Position, missile.Position) / Math.Max(1f, state.ThrowData.MissileSpeed);
+            if (q.CurrentCooldown < eta)
+            {
+                q.SetCooldown(eta + 0.1f);
+            }
         }
 
         public override void OnMissileEnd(SpellMissile missile)
         {
+            // Already given up on by the watchdog.
+            if (OlafKit.For(owner).Phase == OlafKit.AxePhase.Held)
+            {
+                return;
+            }
             if (owner.Stats.IsDead)
             {
                 OlafKit.EndThrow(owner, 0f);
@@ -439,17 +547,11 @@ namespace Buffs
             axe.SetCollisionRadius(0);
             SetInvulnerable(axe, true);
             axe.FaceDirection(state.Direction);
+            state.Pickup = this;
 
             SpellEffectCreate(out allyRing, out enemyRing, "olaf_axe_totem_team_id_green.troy",
                 "olaf_axe_totem_team_id_red.troy", GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner,
                 false, default, default, state.Position, default, default, state.Position, false);
-
-            // Q becomes a free recall: castable at once, without aiming or walking into range.
-            var q = olaf.Spells.Q;
-            q.ManaCostIncrease = -q.ManaCostBase;
-            Spells.OlafKit.ShowQAs(olaf, nameof(Spells.OlafAxeThrow));
-            q.TargetingType = TargetingType.Self;
-            q.SetCooldown(0f);
         }
 
         public override void OnUpdateActions()
@@ -460,9 +562,12 @@ namespace Buffs
                 SpellBuffRemoveCurrent(owner);
                 return;
             }
-            // Keeps the recall free if Q is ranked up meanwhile.
             var q = olaf.Spells.Q;
-            q.ManaCostIncrease = -q.ManaCostBase;
+            if (Spells.OlafKit.Aimed)
+            {
+                // Keeps the recall free if Q is ranked up meanwhile.
+                q.ManaCostIncrease = -q.ManaCostBase;
+            }
 
             // Not while the recall is being cast: picking the axe up then would turn that cast into a free throw.
             var state = Spells.OlafKit.For(olaf);
@@ -497,15 +602,9 @@ namespace Buffs
             if (enemyRing != null) SpellEffectRemove(enemyRing);
 
             var olaf = (ObjAIBase)owner;
-            var q = olaf.Spells.Q;
-            q.ManaCostIncrease = 0f;
-            Spells.OlafKit.ShowQAs(olaf, nameof(Spells.OlafAxeThrowCast));
-            q.TargetingType = q.Data.TargetingType;
-            // A pickup sets the cooldown before this buff ends: send it again for the renamed slot.
-            q.SetCooldown(q.CurrentCooldown);
-
             // Neither picked up nor recalled: Olaf died.
-            if (Spells.OlafKit.For(olaf).Phase == Spells.OlafKit.AxePhase.Grounded)
+            var state = Spells.OlafKit.For(olaf);
+            if (state.Pickup == this && state.Phase == Spells.OlafKit.AxePhase.Grounded)
             {
                 Spells.OlafKit.EndThrow(olaf, 0f);
             }
@@ -627,6 +726,8 @@ namespace CharScripts
             AddBuff(owner, owner, new Buffs.OlafBerzerkerRage(), 1, 1, 25000f,
                 BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
         }
+
+        public override void OnUpdateActions() => Spells.OlafKit.Watch(owner);
 
         public override void OnUpdateStats()
         {

@@ -8,4 +8,9 @@
   <ItemGroup>
     <ProjectReference Include="../GameServerLib/GameServerLib.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The client data writers, without the console server and its scripts. -->
+    <Compile Include="../GameServerConsole/Logic/InibinFile.cs" />
+    <Compile Include="../GameServerConsole/Logic/OlafClientFiles.cs" />
+  </ItemGroup>
 </Project>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Chronobreak.GameServer;
 using Chronobreak.GameServer.Content;
@@ -27,9 +28,10 @@ internal static class ContentLoader
             }
 
             var cacheLocation = $@"{directory}\ContentCache.json";
-            if (!File.Exists(cacheLocation))
+            bool missing = !File.Exists(cacheLocation);
+            if (missing || IsOutdated(cacheLocation, directory))
             {
-                _logger.Warn($"ContentCache.json doesn't exist in the provided directory: {cacheLocation}.");
+                _logger.Warn($"ContentCache.json is {(missing ? "missing" : "outdated")}: {cacheLocation}.");
                 _logger.Warn("Generating new ContentCache.json...");
                 LoadContent();
                 WriteToFile(cacheLocation);
@@ -47,6 +49,15 @@ internal static class ContentLoader
         {
             _logger.Error(e);
         }
+    }
+
+    // Content files added or removed by an update change their folder's time. A cache older than that would
+    // not find them, and the engine would silently use default data.
+    private static bool IsOutdated(string cacheLocation, string directory)
+    {
+        DateTime written = File.GetLastWriteTimeUtc(cacheLocation);
+        return Directory.EnumerateDirectories(directory, "*", SearchOption.AllDirectories)
+            .Any(folder => Directory.GetLastWriteTimeUtc(folder) > written);
     }
 
     private static void LoadContent()

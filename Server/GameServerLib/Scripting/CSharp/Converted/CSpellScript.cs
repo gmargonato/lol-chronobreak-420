@@ -55,6 +55,7 @@ public class CSpellScript : CInstance, ISpellScript, IBotSpellHints
     public virtual bool BotKeepUp => false;
     public virtual float BotRange => 0f;
     public virtual Vector2? BotAim(AttackableUnit target) => null;
+    public virtual bool BotUsesRecast => true;
     // SPELL SPECIFIC
     public virtual bool CanCast()
     {

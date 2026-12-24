@@ -398,6 +398,11 @@ public partial class GenericBot
         /// <summary>Records the first ability name ever seen in a slot, so a later swap can be recognised as a recast.</summary>
         private void RememberBaseName(int slot, Spell spell)
         {
+            // Never a baseline: the first ability back in the slot would look like the recast.
+            if (Hints(spell) is { BotUsesRecast: false })
+            {
+                return;
+            }
             if (!_baseSpellName.TryGetValue(slot, out string? name) || bot.Owner.GetBuffsWithName(name).Count == 0)
             {
                 _baseSpellName[slot] = spell.SpellName;
@@ -419,7 +424,8 @@ public partial class GenericBot
                 {
                     continue;
                 }
-                if (!_baseSpellName.TryGetValue(slot, out string? baseName) || spell.SpellName == baseName)
+                if (!_baseSpellName.TryGetValue(slot, out string? baseName) || spell.SpellName == baseName
+                    || Hints(spell) is { BotUsesRecast: false })
                 {
                     continue; // not in a recast state
                 }

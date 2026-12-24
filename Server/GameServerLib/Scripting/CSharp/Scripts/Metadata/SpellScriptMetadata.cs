@@ -24,6 +24,13 @@ namespace Chronobreak.GameServer.Scripting.CSharp
         /// If 0, the spell will use the original SpellData flags.
         /// </summary>
         public SpellDataFlags OverrideFlags { get; set; } = 0;
+        /// <summary>
+        /// A press refused by the script, by its own cast or by its price is forgotten instead of being queued,
+        /// so it can't fire by itself later.
+        /// </summary>
+        public bool DropRefusedCast { get; set; } = false;
+        /// <summary>The cast is accepted however far away the point is. A script may switch this while it runs.</summary>
+        public bool IgnoreCastRange { get; set; } = false;
         #endregion
 
         // Metadata found in League scripts.

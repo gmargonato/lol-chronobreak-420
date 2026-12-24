@@ -394,7 +394,7 @@ public partial class Spell : IEventSource
             {
                 castedOrChanneled?.CancelCurrentState(false);
             }
-            bool infiniteRange = !IsVisibleSpell;
+            bool infiniteRange = !IsVisibleSpell || Script.MetaData.IgnoreCastRange;
             if (infiniteRange || Extensions.CheckCircleCollision(Caster.Position, castRange, targetPosition.ToVector2(), target?.CollisionRadius ?? 0))
             {
                 Cast();
@@ -408,6 +408,15 @@ public partial class Spell : IEventSource
 
         // An input during cooldown must not fire later when the timer expires.
         if (State == SpellState.COOLDOWN && !overrideCoolDownCheck) return false;
+        if
+        (
+            Script.MetaData.DropRefusedCast &&
+            (State == SpellState.CASTING || !Enabled || !TryCatch(() => Script.CanCast(), true)
+                || Caster.Stats.CurrentMana < manaCost)
+        )
+        {
+            return false;
+        }
         //TODO: Should it be here?
         if
         (

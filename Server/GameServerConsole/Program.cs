@@ -159,6 +159,15 @@ namespace Chronobreak.GameServerConsole
                 {
                     _logger.Warn("Could not install the bots' names and summoner spells in the client. " + ex.Message);
                 }
+                try
+                {
+                    // Lets the client show Olaf's second Q spell.
+                    OlafClientFiles.Sync(configGameServerSettings.ClientLocation, _config.Players);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    _logger.Warn("Could not install Olaf's recall spell in the client. " + ex.Message);
+                }
                 LaunchClient(_parsedArgs, configGameServerSettings.ClientLocation);
             }
             else

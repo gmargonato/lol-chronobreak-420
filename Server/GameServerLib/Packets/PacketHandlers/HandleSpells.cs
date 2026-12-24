@@ -4,11 +4,14 @@ using LeaguePackets.Game;
 using Chronobreak.GameServer.GameObjects.AttackableUnits;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using Chronobreak.GameServer.GameObjects.SpellNS;
+using log4net;
 
 namespace Chronobreak.GameServer.Packets.PacketHandlers
 {
     internal class HandleSpells : IPacketHandler<NPC_CastSpellReq>, IPacketHandler<C2S_SpellChargeUpdateReq>
     {
+        private static readonly ILog _trace = LogManager.GetLogger("Chronobreak.GameServer.BotTrace");
+
         public bool HandlePacket(int userId, NPC_CastSpellReq req)
         {
             AttackableUnit targetUnit = Game.ObjectManager.GetObjectById(req.TargetNetID) as AttackableUnit;
@@ -18,7 +21,16 @@ namespace Chronobreak.GameServer.Packets.PacketHandlers
                 Spell spell = owner.Spells[req.Slot];
                 if (spell is not null)
                 {
-                    return TryCast(spell, req, owner, targetUnit);
+                    if (!Game.Config.LogInPackets)
+                    {
+                        return TryCast(spell, req, owner, targetUnit);
+                    }
+                    // What the server saw when the press arrived, to tell a refused cast from one never sent.
+                    string before = $"CAST {Game.Time.GameTime / 1000f:0.000} {owner.Model} slot {req.Slot} " +
+                        $"{spell.SpellName} state {spell.State} enabled {spell.Enabled} cooldown {spell.CurrentCooldown:0.00}";
+                    bool result = TryCast(spell, req, owner, targetUnit);
+                    _trace.Info($"{before} result {result}");
+                    return result;
                 }
             }
             return false;
