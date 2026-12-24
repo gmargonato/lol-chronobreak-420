@@ -126,6 +126,7 @@ namespace Spells
 
             Minion trap = ApiFunctionManager.AddMinion(owner, "TeemoMushroom", "Noxious Trap", landing.ToVector2(),
                 owner.Team, owner.SkinID, false, true, false, true, "", true, 1, 330);
+            trap.IsImmovable = true;
             AddBuff(owner, trap, new Buffs.NoxiousTrap(tick, slow, radius, dir), 1, 1, 600,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
@@ -421,7 +422,7 @@ namespace Buffs
             }
             bounces++;
             bouncing = true;
-            owner.DashToLocation(dest, 1000, 50, true, false);
+            owner.DashToLocation(dest, 1000, 50, true, false, ignoreImmovable: true);
         }
 
         private void Explode()

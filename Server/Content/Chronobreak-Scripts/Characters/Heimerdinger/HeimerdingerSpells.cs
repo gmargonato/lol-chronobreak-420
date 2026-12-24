@@ -236,6 +236,8 @@ namespace Spells
                 false,
                 owner as Champion);
 
+            turret.IsImmovable = true;
+
             float ap = GetFlatMagicDamageMod(owner);
             int champLvl = System.Math.Max(1, GetLevel(owner));
             float bonusHp = upgraded

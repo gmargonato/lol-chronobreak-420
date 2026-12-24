@@ -101,6 +101,7 @@ namespace Spells
             Vector2 pos = (spell.CurrentCastInfo?.TargetPosition ?? owner.Position3D).ToVector2();
             Minion pillar = ApiFunctionManager.AddMinion(owner, "TrundleWall", "PlagueBlock", pos, owner.Team,
                 owner.SkinID, false, false, false, true, "", true);
+            pillar.IsImmovable = true;
             AddBuff(owner, pillar, new Buffs.TrundleCircle(slow, body, aura), 1, 1, duration,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }

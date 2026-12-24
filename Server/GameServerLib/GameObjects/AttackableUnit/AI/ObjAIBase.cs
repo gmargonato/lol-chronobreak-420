@@ -1202,7 +1202,7 @@ public class ObjAIBase : AttackableUnit
         }
         else if (IsAttacking)
         {
-            if (Vector2.Distance(TargetUnit.Position, Position) > GetTotalCancelAttackRange()
+            if (Vector2.Distance(TargetUnit.Position, Position) > GetTotalCancelAttackRange(TargetUnit)
                 && AutoAttackSpell.State == SpellState.CASTING && !AutoAttackSpell.SpellData.CantCancelWhileWindingUp)
             {
                 CancelAutoAttack(!HasAutoAttacked, true);
@@ -1255,7 +1255,7 @@ public class ObjAIBase : AttackableUnit
         }
         else if (TargetUnit != null && TargetUnit.Team != Team && MoveOrder != OrderType.CastSpell) // TODO: Verify if there are any other cases we want to avoid.
         {
-            var idealRange = GetTotalAttackRange();
+            var idealRange = GetTotalAttackRange(TargetUnit);
 
             if (Vector2.DistanceSquared(Position, TargetUnit.Position) <= idealRange * idealRange &&
                 MovementParameters == null)
@@ -1310,14 +1310,10 @@ public class ObjAIBase : AttackableUnit
             }
             else
             {
-                if (this is LaneMinion && TargetUnit is Champion)
+                if (this is LaneMinion minion && TargetUnit is Champion && !minion.CanChaseChampion(TargetUnit))
                 {
-                    var boostedRange = idealRange + GlobalData.AIAttackTargetSelectionVariables.MinionTargetingHeroBoost;
-                    if (Vector2.DistanceSquared(Position, TargetUnit.Position) > boostedRange * boostedRange)
-                    {
-                        SetTargetUnit(null, true, LostTargetEvent.OUT_OF_RANGE);
-                        return;
-                    }
+                    SetTargetUnit(null, true, LostTargetEvent.OUT_OF_RANGE);
+                    return;
                 }
 
                 if (Status.HasFlag(StatusFlags.CanMoveEver))
@@ -1345,9 +1341,20 @@ public class ObjAIBase : AttackableUnit
         return Stats.Range.Total + CollisionRadius;
     }
 
+    /// <summary>Attack range against a particular target. Differs from the plain range only for lane minions.</summary>
+    public virtual float GetTotalAttackRange(AttackableUnit? target)
+    {
+        return GetTotalAttackRange();
+    }
+
     public float GetTotalCancelAttackRange()
     {
         return GetTotalAttackRange() + GlobalData.AttackRangeVariables.ClosingAttackRangeModifier;
+    }
+
+    public float GetTotalCancelAttackRange(AttackableUnit? target)
+    {
+        return GetTotalAttackRange(target) + GlobalData.AttackRangeVariables.ClosingAttackRangeModifier;
     }
 
     public (OrderType OrderType, AttackableUnit TargetUnit, Vector2 TargetPosition, object OrderData) GetDelayedOrder()
@@ -1507,9 +1514,9 @@ public class ObjAIBase : AttackableUnit
         }
 
         if (orderType == OrderType.AttackTo && targetUnit != null &&
-            Vector2.DistanceSquared(Position, targetUnit.Position) < GetTotalAttackRange() * GetTotalAttackRange())
+            Vector2.DistanceSquared(Position, targetUnit.Position) < GetTotalAttackRange(targetUnit) * GetTotalAttackRange(targetUnit))
         {
-            RefreshWaypoints(GetTotalAttackRange());
+            RefreshWaypoints(GetTotalAttackRange(targetUnit));
         }
     }
 

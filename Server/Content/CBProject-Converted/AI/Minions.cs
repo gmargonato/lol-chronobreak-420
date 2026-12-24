@@ -1,3 +1,6 @@
+using Chronobreak.GameServer;
+using Chronobreak.GameServer.GameObjects.AttackableUnits;
+using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using Chronobreak.GameServer.Scripting.CSharp.Converted;
 
 namespace AIScripts;
@@ -50,14 +53,63 @@ public class Minions: CAIScript
                 break;
         }
     }
-    public override void OnCallForHelp(ObjAIBase attacker, ObjAIBase target)
+    // How long a minion stays on a champion after that champion's last hit on an ally (ms).
+    private const float CHAMPION_AGGRO_TIME = 3000;
+    private float _championAggroEnd;
+
+    // The second argument is the minion itself (ObjAIBase.CallForHelp): the one to attack is the attacker.
+    public override void OnCallForHelp(ObjAIBase attacker, ObjAIBase victim)
     {
-        var state = GetState();
-        if (state == AIState.AI_HALTED) return;
-        if (target == null || state is not (AIState.AI_ATTACKMOVESTATE or AIState.AI_ATTACKMOVE_ATTACKING))
+        if (Me is not LaneMinion minion || !CanHelpAgainst(attacker)) return;
+        // Two champions trading must not pull the minion back and forth.
+        var current = minion.ChampionAggro;
+        if (current != null && current != attacker && Me.TargetUnit == current && Game.Time.GameTime < _championAggroEnd) return;
+
+        var previous = minion.ChampionAggro;
+        minion.ChampionAggro = attacker;
+        if (!minion.CanChaseChampion(attacker))
+        {
+            minion.ChampionAggro = previous;
             return;
-        SetStateAndCloseToTarget(AIState.AI_ATTACKMOVE_ATTACKING, target);
+        }
+        _championAggroEnd = Game.Time.GameTime + CHAMPION_AGGRO_TIME;
+        AttackAggressor(minion);
+    }
+
+    private bool CanHelpAgainst(AttackableUnit attacker)
+    {
+        return GetState() is AIState.AI_ATTACKMOVESTATE or AIState.AI_ATTACKMOVE_ATTACKING
+               && !attacker.Stats.IsDead && !IsTargetIgnored(attacker) && Me.IsValidTarget(attacker);
+    }
+
+    private void AttackAggressor(LaneMinion minion)
+    {
+        // A swing already started is finished first; UpdateChampionAggro switches afterwards.
+        if (Me.TargetUnit == minion.ChampionAggro || !LastAutoAttackFinished()) return;
+        SetStateAndCloseToTarget(AIState.AI_ATTACKMOVE_ATTACKING, minion.ChampionAggro);
         ResetAndStartTimer(TimerAntiKite);
+    }
+
+    /// <summary>Takes up a pending call for help, or goes back to the wave once it is over.</summary>
+    protected void UpdateChampionAggro()
+    {
+        if (Me is not LaneMinion { ChampionAggro: { } champion } minion) return;
+        bool over = Game.Time.GameTime >= _championAggroEnd;
+        if (!over && CanHelpAgainst(champion) && minion.CanChaseChampion(champion))
+        {
+            AttackAggressor(minion);
+            return;
+        }
+        if (Me.TargetUnit != champion)
+        {
+            minion.ChampionAggro = null;
+        }
+        else if (LastAutoAttackFinished())
+        {
+            minion.ChampionAggro = null;
+            // Picks by the normal priorities again, so minions come before a champion who stopped.
+            if (GetState() == AIState.AI_ATTACKMOVE_ATTACKING) FindTargetOrMove();
+        }
     }
     public override void OnFearBegin()
     {

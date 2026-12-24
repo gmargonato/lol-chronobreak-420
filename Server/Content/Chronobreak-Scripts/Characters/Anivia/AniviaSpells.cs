@@ -169,6 +169,7 @@ namespace Spells
             {
                 Minion block = SpawnMinion("IceBlock", "AniviaIceblock", "idle.lua", pos, teamID,
                     true, true, true, true, false, true, 0, false, false);
+                block.IsImmovable = true;
                 FaceDirection(block, facingPoint);
                 SetGhostProof(block, true);
                 AddBuff(owner, block, new Buffs.Crystallize(), 1, 1, duration,

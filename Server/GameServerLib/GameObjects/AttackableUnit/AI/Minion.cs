@@ -37,6 +37,8 @@ public class Minion : ObjAIBase
     internal int HealthBonus { get; set; }
     internal MinionFlags MinionFlags { get; set; }
 
+    public override bool IsDisplaceable => base.IsDisplaceable && !IsWard && !IsPlacedWard;
+
     public int MinionLevel { get; protected set; }
     public MinionRoamState RoamState { get; private set; }
     public override bool HasSkins => Owner != null;

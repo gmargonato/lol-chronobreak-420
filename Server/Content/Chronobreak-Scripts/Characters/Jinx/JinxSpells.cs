@@ -51,6 +51,7 @@ namespace Spells
                 false,
                 false,
                 jinx as Champion);
+            mine.IsImmovable = true;
             SetTargetable(mine, false);
             SetInvulnerable(mine, true);
             AddBuff(jinx, mine, new Buffs.JinxEMine(), 1, 1, 5.75f,

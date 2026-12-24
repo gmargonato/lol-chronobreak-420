@@ -35,6 +35,7 @@ public class BaseTurret : ObjAIBase
     public Region BubbleRegion { get; private set; }
 
     public override bool SpawnShouldBeHidden => false;
+    public override bool IsDisplaceable => false;
 
     public BaseTurret(
         string name,

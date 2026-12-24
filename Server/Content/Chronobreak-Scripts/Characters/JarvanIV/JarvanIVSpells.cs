@@ -568,6 +568,7 @@ namespace Buffs
 
                 Minion flag = SpawnMinion("Beacon", "JarvanIVStandard", "idle.lua", GetUnitPosition(owner), teamID,
                     true, true, false, false, true, true, 0, false, false, (Champion)attacker);
+                flag.IsImmovable = true;
                 AddBuff(attacker, flag, new JarvanIVDemacianStandard(asAura), 1, 1, flagDur,
                     BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
@@ -754,6 +755,7 @@ namespace Buffs
             {
                 Minion wall = SpawnMinion("JarvanIVWall", "JarvanIVWall", "idle.lua", pos, teamID,
                     true, true, true, true, true, true, 0, false, false, (Champion)ai);
+                wall.IsImmovable = true;
                 FaceDirection(wall, centerPos);
                 SetGhostProof(wall, true);
                 walls.Add(wall);

@@ -21,6 +21,7 @@ public class ObjBuilding : AttackableUnit
     }
     List<AttackableUnit> Parents = [];
     public override bool IsAffectedByFoW => false;
+    public override bool IsDisplaceable => false;
 
     public ObjBuilding(
         string name,

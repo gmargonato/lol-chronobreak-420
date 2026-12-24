@@ -142,6 +142,7 @@ namespace Spells
 
             Minion trap = SpawnMinion("Yordle Trap", "CaitlynTrap", "idle.lua", targetPos, teamID,
                 false, true, false, true, true, false, 0, false, false, (Champion)owner);
+            trap.IsImmovable = true;
             PlayAnimation("Spell1", 1f, trap, false, false, true);
             AddBuff(owner, trap, new Buffs.CaitlynYordleTrap(Math.Clamp(level, 1, 5)), 1, 1, 240f,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);

@@ -74,6 +74,10 @@ public partial class CAIScript : IAIScript
             {
                 case BuffType.TAUNT:
                     OnTauntEnd();
+                    // Forgotten after OnTauntEnd, which still reads it. Kept, it would make GetTarget()
+                    // return the old taunter for the rest of this unit's life.
+                    _tauntTarget = Me.Buffs.All()
+                        .FirstOrDefault(b => b != buff && b.BuffType == BuffType.TAUNT && !b.IsToRemove)?.SourceUnit;
                     break;
                 case BuffType.FEAR:
                     OnFearEnd();
@@ -461,6 +465,8 @@ public partial class CAIScript : IAIScript
             {
                 if (IsTargetIgnored(unit)) continue;
 
+                if (unit is Champion && Me is LaneMinion seeker && !seeker.CanChaseChampion(unit)) continue;
+
                 if (!Me.IsValidTarget(unit))
                     continue;
 
@@ -535,7 +541,7 @@ public partial class CAIScript : IAIScript
     protected bool ObjectInAttackRange(AttackableUnit? target)
     {
         if (target == null) return false;
-        var totalAttackRange = Me.GetTotalAttackRange();
+        var totalAttackRange = Me.GetTotalAttackRange(target);
         return
             Vector2.DistanceSquared(Me.Position, target.Position)
             <= totalAttackRange * totalAttackRange;
@@ -549,7 +555,7 @@ public partial class CAIScript : IAIScript
     {
         var target = GetTarget();
         if (target == null) return true;
-        var totalCancelRange = Me.GetTotalCancelAttackRange();
+        var totalCancelRange = Me.GetTotalCancelAttackRange(target);
         return !(Vector2.DistanceSquared(Me.Position, target.Position) > totalCancelRange * totalCancelRange);
     }
 
@@ -871,14 +877,16 @@ public partial class CAIScript : IAIScript
             if (_diff >= Interval)
             {
                 _diff = 0;
-                Callback();
+                // Set first: a callback may re-arm its own timer.
                 _hasTicked = true;
+                Callback();
             }
         }
 
         public void Reset(bool run = true)
         {
             _diff = 0;
+            _hasTicked = false;
             Running = run;
         }
     }

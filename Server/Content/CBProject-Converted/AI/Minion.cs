@@ -34,8 +34,9 @@ class MinionAI : Minions
     }
     protected override void TimerFindEnemies()
     {
+        if (GetState() == AIState.AI_HALTED) return;
+        UpdateChampionAggro();
         var c = GetState();
-        if (c == AIState.AI_HALTED) return;
         if (c == AIState.AI_ATTACKMOVESTATE)
         {
             var d = FindTargetInAcR();

@@ -34,6 +34,6 @@ Notable events (recalls, trade casts) appear as `EVENT` lines.
   bold or too timid until tuned.
 - Crowd-control spells are recognised by keywords in the spell name. Missed ones are still cast, just not first when peeling.
 - Positioning distances, the danger weights and recall gold thresholds are first guesses. Expect to tune them from your test.
-- Lane minions in this engine never switch targets to defend their champion, so trading near minions is cheaper than in
-  real League. The bots know this. Turrets do switch to a champion that hits an allied champion.
+- Lane minions turn on an enemy champion who damages an allied champion near them, as turrets do, and drop it a few
+  seconds after the last hit. The bots count that damage before starting a fight near a wave.
 - Not tested in a live match yet (by agreement: you test).

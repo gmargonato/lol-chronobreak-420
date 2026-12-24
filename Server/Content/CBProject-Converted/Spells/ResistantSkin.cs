@@ -112,7 +112,8 @@
             IncPermanentFlatHPRegenMod(owner, bonusRegen);
             foreach (AttackableUnit unit in GetUnitsInArea((ObjAIBase)owner, owner.Position3D, 300, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectMinions | SpellDataFlags.AffectWards, nameof(Buffs.SharedWardBuff), true))
             {
-                MoveAway(unit, owner.Position3D, 1000, 50, 300, 300, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 300, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+                // The same zero distance hop as before; wards otherwise refuse to be moved.
+                unit.DashToLocation(unit.Position, 1000, 25, false, false, ignoreImmovable: true);
             }
         }
         public override void OnUpdateStats()

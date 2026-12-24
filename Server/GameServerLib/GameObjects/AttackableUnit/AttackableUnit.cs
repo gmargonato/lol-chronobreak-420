@@ -125,6 +125,14 @@ public class AttackableUnit : GameObject, IGoldOwner
     /// If this unit's auto attacks can go through dodge
     /// </summary>
     public bool DodgePiercing { get; internal set; }
+    /// <summary>
+    /// Set by the script that creates a fixed object (trap, flag, wall, placed turret): no dash or knockback moves it.
+    /// </summary>
+    public bool IsImmovable { get; set; }
+    /// <summary>
+    /// Whether DashToLocation/DashToTarget may move this unit. TeleportTo is not affected.
+    /// </summary>
+    public virtual bool IsDisplaceable => !IsImmovable;
 
     #region Shields
     private float[] _shields = {
@@ -1504,8 +1512,15 @@ public class AttackableUnit : GameObject, IGoldOwner
     /// TODO: Find a good way to grab these variables from spell data.
     /// TODO: Verify if we should count Dashing as a form of Crowd Control.
     /// TODO: Implement Dash class which houses these parameters, then have that as the only parameter to this function (and other Dash-based functions).
-    public void DashToLocation(Vector2 endPos, float dashSpeed, float leapGravity = 0.0f, bool keepFacingLastDirection = true, bool consideredCC = true)
+    public void DashToLocation(Vector2 endPos, float dashSpeed, float leapGravity = 0.0f, bool keepFacingLastDirection = true, bool consideredCC = true,
+        bool ignoreImmovable = false)
     {
+        // ignoreImmovable: the object's own script moving it (bouncing mushroom, ward leaving an epic monster).
+        if (!ignoreImmovable && !IsDisplaceable)
+        {
+            return;
+        }
+
         var newCoords = Game.Map.NavigationGrid.GetClosestTerrainExit(endPos, PathfindingRadius + 1.0f);
 
         // TODO: Take into account the rest of the arguments
@@ -1563,6 +1578,11 @@ public class AttackableUnit : GameObject, IGoldOwner
         bool consideredCC = true
     )
     {
+        if (!IsDisplaceable)
+        {
+            return;
+        }
+
         // TODO: Take into account the rest of the arguments
         MovementParameters = new ForceMovementParameters
         {

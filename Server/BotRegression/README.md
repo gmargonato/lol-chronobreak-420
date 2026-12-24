@@ -6,7 +6,7 @@ From the Game folder in PowerShell, run the following with the .NET 9 SDK and .N
     dotnet build Server/BotRegression --artifacts-path $out -p:NuGetAudit=false
     if ($LASTEXITCODE -eq 0) { dotnet "$out/bin/BotRegression/debug/BotRegression.dll" }
 
-The console suite references the server library directly. Its fixtures run sequentially because the engine has global state. All build artifacts go to the temporary directory. No match, client, console server or published runtime is needed.
+The console suite references the server library and the converted AI scripts (for the minion script) directly. Its fixtures run sequentially because the engine has global state. All build artifacts go to the temporary directory. No match, client, console server or published runtime is needed.
 
 ## Wave 7 comparison
 

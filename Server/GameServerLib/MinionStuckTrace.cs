@@ -148,10 +148,10 @@ internal static class MinionStuckTrace
     private static bool EnemyInRange(LaneMinion m)
     {
         float range = m.GetTotalAttackRange();
-        foreach (var unit in Game.ObjectManager.GetUnitsInRange(m.Position, range + 200, true))
+        foreach (var unit in Game.ObjectManager.GetUnitsInRange(m.Position, range + 500, true))
         {
             if (unit.Team != m.Team && unit.Team != TeamId.TEAM_NEUTRAL && unit.IsTargetable && unit.IsVisibleByTeam(m.Team)
-                && Vector2.Distance(m.Position, unit.Position) <= range + unit.CollisionRadius)
+                && Vector2.Distance(m.Position, unit.Position) <= Math.Max(range + unit.CollisionRadius, m.GetTotalAttackRange(unit)))
             {
                 return true;
             }

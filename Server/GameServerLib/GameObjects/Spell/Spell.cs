@@ -323,11 +323,11 @@ public partial class Spell : IEventSource
         {
             if (State == SpellState.CASTING)
             {
-                castRange = Caster.GetTotalCancelAttackRange();
+                castRange = Caster.GetTotalCancelAttackRange(target);
             }
             else
             {
-                castRange = Caster.GetTotalAttackRange();
+                castRange = Caster.GetTotalAttackRange(target);
             }
         }
         else

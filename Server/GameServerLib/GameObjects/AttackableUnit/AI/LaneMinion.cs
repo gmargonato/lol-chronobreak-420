@@ -1,9 +1,12 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using GameServerCore;
 using GameServerCore.Enums;
+using Chronobreak.GameServer.Content;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings;
+using Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.AnimatedBuildings;
 using Chronobreak.GameServer.GameObjects.StatsNS;
 
 namespace Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
@@ -68,6 +71,42 @@ public class LaneMinion : Minion
     {
         base.Die(data);
         Manager.Remove(this);
+    }
+
+    // Targeting radius of the structures that are far bigger than their 40 unit collision radius
+    // (ObjectCFG.cfg). Without it a melee minion can never get within reach of them.
+    private const float NexusRadius = 319f;
+    private const float InhibitorRadius = 185f;
+
+    /// <summary>
+    /// Only structures count the target's size: champions, turrets and attacks between units keep their range.
+    /// </summary>
+    public override float GetTotalAttackRange(AttackableUnit? target)
+    {
+        return GetTotalAttackRange() + target switch
+        {
+            Nexus => NexusRadius,
+            Inhibitor => InhibitorRadius,
+            BaseTurret turret => turret.CollisionRadius,
+            _ => 0
+        };
+    }
+
+    /// <summary>The champion this minion is answering a call for help against.</summary>
+    public AttackableUnit? ChampionAggro { get; set; }
+
+    /// <summary>
+    /// Used both to pick and to drop a champion, so a minion never acquires one it would abandon at once.
+    /// Aggro from a call for help chases as far as the minion can see targets.
+    /// </summary>
+    public bool CanChaseChampion(AttackableUnit champion)
+    {
+        float leash = GetTotalAttackRange() + GlobalData.AIAttackTargetSelectionVariables.MinionTargetingHeroBoost;
+        if (champion == ChampionAggro)
+        {
+            leash = Math.Max(leash, Stats.AcquisitionRange.Total + CollisionRadius);
+        }
+        return Vector2.DistanceSquared(Position, champion.Position) <= leash * leash;
     }
 
     public override void CallForHelp(ObjAIBase attacker, ObjAIBase target)

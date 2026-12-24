@@ -242,6 +242,7 @@ namespace Azir
             {
                 disc.Stats.AttackDamage.IncFlatBonusPerm(bonusAd);
             }
+            disc.IsImmovable = true;
             s.SunDisc = disc;
             s.SunDiscElapsed = 0f;
 

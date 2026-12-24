@@ -160,6 +160,7 @@ namespace Spells
                 false, true, false, true, true, true, 0, false, false, null);
             if (trap != null)
             {
+                trap.IsImmovable = true;
                 AddBuff(owner, trap, new Buffs.Bushwhack(rank), 1, 1, 120f,
                     BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             }

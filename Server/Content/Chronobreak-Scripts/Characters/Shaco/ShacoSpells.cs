@@ -108,6 +108,7 @@ namespace Spells
 
             if (box != null)
             {
+                box.IsImmovable = true;
                 AddBuff(owner, box, new Buffs.JackInTheBoxBrain(shotDamage, fearDur), 1, 1, lifetime,
                     BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             }

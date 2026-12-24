@@ -78,6 +78,9 @@ public partial class GenericBot
         private (float Mine, float Theirs) _tradeHpAtStart;
 
         private const float TradeMaxDuration = 2.2f;
+        // Share of current health that enemy minions may be expected to take before a fight is not started.
+        private const float TradeMinionDamageLimit = 0.18f;
+        private const float PunishMinionDamageLimit = 0.12f;
         /// <summary>Minimum pause between two trades; a trade we lost waits <see cref="LostTradeCooldown"/> instead.</summary>
         private static float TradeCooldown => BotSettings.Current.TradeCooldown;
         private static float LostTradeCooldown => BotSettings.Current.LostTradeCooldown;
@@ -401,6 +404,7 @@ public partial class GenericBot
             bool targetFleeing = target.TargetUnit != bot.Owner && !bot._navigation.HasAttackedLately(target, bot.Owner) && theirHp < 0.45f;
             float theirResponse = EstimateBurst(target, bot.Owner, timeToKill) * (targetFleeing ? 0.55f : 1f);
             theirResponse += otherEnemies.Sum(e => EstimateBurst(e, bot.Owner, timeToKill) * 0.6f);
+            theirResponse += MinionAggroDamage(target, timeToKill);
             float ourEffectiveHp = bot._navigation.PredictHealth(bot.Owner, timeToKill);
             if (dive && bot._lane?.EnemyTurret is { } diveTurret)
             {
@@ -484,6 +488,28 @@ public partial class GenericBot
                 damage += 50f + 20f * lvl; // true damage over 5 s; within our window it mostly lands given target commits
             }
 
+            return damage;
+        }
+
+        /// <summary>
+        /// Damage enemy minions would deal to us over <paramref name="window"/> seconds if we hit
+        /// <paramref name="target"/> now: those near enough to hear its call for help turn on us, after walking into reach.
+        /// </summary>
+        private float MinionAggroDamage(Champion target, float window)
+        {
+            float damage = 0f;
+            foreach (var minion in bot._lane?.EnemyMinions ?? [])
+            {
+                float hears = minion.Stats.AcquisitionRange.Total;
+                float distance = Vector2.Distance(minion.Position, bot.Owner.Position);
+                if (minion.Stats.IsDead || distance > hears || Vector2.Distance(minion.Position, target.Position) > hears)
+                {
+                    continue;
+                }
+                float walk = Math.Max(0f, distance - minion.GetTotalAttackRange()) / Math.Max(1f, minion.Stats.MoveSpeed.Total);
+                damage += Math.Max(0f, window - walk) / Math.Max(0.5f, Navigation.AttackPeriod(minion))
+                    * Navigation.AutoDamage(minion, bot.Owner);
+            }
             return damage;
         }
 
@@ -700,6 +726,12 @@ public partial class GenericBot
                 return false;
             }
             if (!IsRetaliating(target) && bot._farming.HasImminentLastHit(0.9f))
+            {
+                return false;
+            }
+
+            // Starting a hit in the middle of their wave is not free: the minions answer.
+            if (!IsRetaliating(target) && MinionAggroDamage(target, 1.5f) > bot.Owner.Stats.CurrentHealth * PunishMinionDamageLimit)
             {
                 return false;
             }
@@ -1007,6 +1039,11 @@ public partial class GenericBot
             bool farAhead = Aggression >= 0.6f;
             bool pressLow = theirHp < 0.45f && myHp > theirHp + 0.08f && myHp >= 0.35f;
             if (!farAhead && !pressLow && (myHp < 0.45f || myHp < theirHp - 0.10f))
+            {
+                return false;
+            }
+            // Only a large wave closes the window; a few minions are an ordinary cost of trading.
+            if (!pressLow && MinionAggroDamage(target, TradeMaxDuration) > bot.Owner.Stats.CurrentHealth * TradeMinionDamageLimit)
             {
                 return false;
             }

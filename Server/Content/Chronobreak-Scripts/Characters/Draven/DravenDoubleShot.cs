@@ -33,6 +33,8 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
         {
+            // Wards are not touched at all: no damage, knockaside, slow or effect.
+            if (target is Minion { IsWard: true } or Minion { IsPlacedWard: true }) return;
             int rank = System.Math.Clamp(level, 1, 5) - 1;
             float bonusAttackDamage = GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner);
             ApplyDamage(attacker, target, BaseDamage[rank] + 0.5f * bonusAttackDamage,
