@@ -38,7 +38,7 @@ If you move the project, update the absolute CONTENT_PATH in the match file and 
 Run these commands from the Game folder with the .NET 8 and 9 SDKs installed. Close the relevant program first.
 
     dotnet publish Launcher\Launcher.csproj -c Release -o Launcher\dist
-    dotnet build Server\GameServerConsole\GameServerConsole.csproj -c Debug -o Runtime\Server
+    powershell -ExecutionPolicy Bypass -File tools\deploy.ps1
 
 The startup script uses **Server/GameServerConsole/bin/Debug/net8.0** as its working directory. If missing, run **dotnet build Server\GameServerConsole\GameServerConsole.csproj -c Debug** first.
 

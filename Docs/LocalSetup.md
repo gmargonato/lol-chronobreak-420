@@ -73,7 +73,7 @@ Player order: the server sorts each team as TOP, JUNGLE, MID, ADC, SUP, whatever
 The server runs from **Runtime/Server/GameServerConsole.dll** with **Settings/GameInfo.json** and **Settings/GameServerSettings.json**.
 It requires 64-bit .NET 8.
 Rebuild from the Game folder with the following command.
-    dotnet build Server\GameServerConsole\GameServerConsole.csproj -c Debug -o Runtime\Server
+    powershell -ExecutionPolicy Bypass -File tools\deploy.ps1
 
 For background sessions, redirect output to Runtime/Logs/server.stdout.log and Runtime/Logs/server.stderr.log. Batch launches show output in the server console.
 

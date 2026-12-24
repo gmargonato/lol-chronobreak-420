@@ -23,10 +23,17 @@ Git is here to protect the code and to undo mistakes. Keep it small and simple.
 3. **One agent at a time in `Game-work`.** If `git status` there shows changes you did not make, stop and ask the user.
 4. **Start** in `Game-work` with `git merge --ff-only main`. If that fails, unmerged work exists: ask the user.
 5. **Finish** by building, running the regression suite and committing on `work`. Do not leave finished work uncommitted.
-6. **Deliver when the user agrees:** in `Game`, run `git merge --ff-only work`, rebuild the runtime, then `git push origin main`. `work` is not pushed.
+6. **Deliver when the user agrees:** in `Game`, run `git merge --ff-only work`, run `tools/deploy.ps1` if server code or data changed, then `git push origin main`. `work` is not pushed.
 7. Never force-push, rewrite `main`, or discard changes you did not make. To undo a commit, use `git revert`.
 8. Never commit `Client`, `Runtime`, logs, build output, personal settings, user names, local paths or secrets. This repository is public.
 9. Do not add backup copies or `old`/`v2` files. Git history is the backup.
+
+## Keep it clean
+- `Runtime` holds only `Server`, `Server-previous` and `Logs`. `tools/deploy.ps1` keeps one previous build and 7 days of server logs.
+- Do not make other backups (`Server-backup-*`, `*.before-*`, `*.bak`). To undo a bad build, run `tools/deploy.ps1 -Restore`. For older versions, use Git history.
+- Put test builds, scripts and outputs in a temporary folder outside the project, and delete them when the task is done.
+- If you turn on packet logging (`LOG_IN_PACKETS`, `LOG_OUT_PACKETS`), turn it off and delete its `InPackets` and `OutPackets` files afterwards.
+- Never delete `Client`, `Settings`, or anything you did not create without asking the user.
 
 ## Build and test
 Run from the root of the folder you are working in.
@@ -35,13 +42,13 @@ First time in a worktree (it has no client):
 
     powershell -ExecutionPolicy Bypass -File tools/setup.ps1 -NoClient
 
-Build the server. Close the match and its server first when building in `Game`:
+Build the server into `Runtime/Server`. It refuses to run while that server is open:
 
-    dotnet build Server/GameServerConsole/GameServerConsole.csproj -c Debug -o Runtime/Server
+    powershell -ExecutionPolicy Bypass -File tools/deploy.ps1
 
 Regression suite: see `Server/BotRegression/README.md`.
 
-- Never build into `Game/Runtime/Server` from any folder other than `Game`.
+- Never build into `Game/Runtime/Server` from any folder other than `Game`, and always use `tools/deploy.ps1` there.
 - Bots do not use the game client. A bot match cannot prove that a player's key press, a visual or a HUD change works.
 - Say clearly what was built, what was tested and what was not. Do not call something fixed when it was only compiled.
 - The user tests champion and gameplay changes. Do not launch the game client unless asked.
