@@ -40,6 +40,11 @@ if (Test-Path "$live\GameServerConsole.dll") { Copy-Build $live $previous }
 Copy-Build $new $live
 Remove-Item $new -Recurse -Force
 
+$branch = (git -C $root branch --show-current 2>$null)
+$commit = (git -C $root rev-parse --short HEAD 2>$null)
+$stamp = Get-Date -Format 'yyyy-MM-dd HH:mm'
+Set-Content -Path (Join-Path $live 'build-info.txt') -Value "$branch @ $commit ($stamp)" -Encoding UTF8
+
 if (Test-Path "$live\Logs") {
     Get-ChildItem "$live\Logs" -File | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$logDays) } | Remove-Item -Force
 }

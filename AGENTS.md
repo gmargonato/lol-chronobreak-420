@@ -18,15 +18,19 @@ A League of Legends 4.20 server (C#, .NET 8) based on [Chronobreak](https://gith
 ## Git rules
 Git is here to protect the code and to undo mistakes. Keep it small and simple.
 
-1. **Two branches only:** `main` (always builds) and `work` (the side worktree). Never create another branch or worktree unless the user asks.
-2. **Two folders only:** `Game` is on `main` and is where the user plays. `Game-work`, next to it, is on `work` and is where agents edit.
-3. **One agent at a time in `Game-work`.** If `git status` there shows changes you did not make, stop and ask the user.
-4. **Start** in `Game-work` with `git merge --ff-only main`. If that fails, unmerged work exists: ask the user.
-5. **Finish** by building, running the regression suite and committing on `work`. Do not leave finished work uncommitted.
-6. **Deliver when the user agrees:** in `Game`, run `git merge --ff-only work`, run `tools/deploy.ps1` if server code or data changed, then `git push origin main`. `work` is not pushed.
-7. Never force-push, rewrite `main`, or discard changes you did not make. To undo a commit, use `git revert`.
-8. Never commit `Client`, `Runtime`, logs, build output, personal settings, user names, local paths or secrets. This repository is public.
-9. Do not add backup copies or `old`/`v2` files. Git history is the backup.
+1. **Two primary branches:** `main` (always builds, playable) and `sandbox` (the staging worktree). Never create permanent extra branches unless the user asks.
+2. **Two folders only:**
+   - `Game-Main` (on `main`) is the **only** folder the user opens. It holds the single `Client`, `Settings`, `Launcher`, and `Docs` (source of truth).
+   - `Game-Sandbox` (on `sandbox`), next to it, is the AI build/test desk (no `Client`, no `Settings`, never open its Launcher).
+3. **One Launcher only:** The Launcher in `Game-Main` has a **Main / Sandbox** dropdown next to **PLAY**. Both modes read `Game-Main/Settings/GameInfo.json` and `GameServerSettings.json`. Optional local overrides for Sandbox (such as `{ "map": 11 }`) live in `Game-Main/Settings/Sandbox.json` (passed via `--map`).
+4. **Docs stay on `main`:** Plans, audits, and roadmaps under `Docs/` must land on `main` so they are never stranded only in `Game-Sandbox`.
+5. **Parallel agents:** Keep `Game-Main` untouched while working. If multiple agents work on separate fronts in parallel, coordinate before editing `Game-Sandbox`; if `git status` there shows changes you did not make, stop and ask the user.
+6. **Start** in `Game-Sandbox` with `git merge --ff-only main`. If that fails, unmerged work exists: ask the user.
+7. **Finish** by building (`tools/deploy.ps1`, which writes `build-info.txt`), running the regression suite, and committing on `sandbox`. Do not leave finished work uncommitted.
+8. **Deliver when the user agrees:** in `Game-Main`, run `git merge --ff-only sandbox`, run `tools/deploy.ps1` if server code or data changed, then `git push origin main`. `sandbox` is not pushed.
+9. Never force-push, rewrite `main`, or discard changes you did not make. To undo a commit, use `git revert`.
+10. Never commit `Client`, `Runtime`, logs, build output, personal settings, user names, local paths or secrets. This repository is public.
+11. Do not add backup copies or `old`/`v2` files. Git history is the backup.
 
 ## Keep it clean
 - `Runtime` holds only `Server`, `Server-previous` and `Logs`. `tools/deploy.ps1` keeps one previous build and 7 days of server logs.

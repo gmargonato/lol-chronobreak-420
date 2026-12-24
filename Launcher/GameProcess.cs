@@ -2,10 +2,12 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace GameLauncher;
 
 public enum GameState { Stopped, Starting, Running }
+public enum ServerTarget { Main, Sandbox }
 
 /// <summary>
 /// Watches the match by looking at the real processes: the server is whoever holds the game's UDP port, the client is
@@ -25,11 +27,56 @@ public sealed class GameProcess(string root, string clientFolder)
     /// <summary>Why the last match started here never opened, or null.</summary>
     public string? StartError { get; private set; }
 
-    public void Start()
+    public string SandboxRoot => Path.Combine(
+        Directory.GetParent(Path.GetFullPath(root).TrimEnd('\\', '/'))!.FullName,
+        "Game-Sandbox");
+
+    public bool HasSandboxBuild => File.Exists(ServerDll(ServerTarget.Sandbox));
+
+    public string ServerDll(ServerTarget target) =>
+        Path.Combine(target == ServerTarget.Sandbox ? SandboxRoot : root, "Runtime", "Server", "GameServerConsole.dll");
+
+    public string? BuildInfo(ServerTarget target)
     {
-        // Explorer opens the file outside the launcher's process tree, so closing or restarting the launcher
-        // (launcher.bat does it on every code change) never takes the match down with it.
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Path.Combine(root, "run.bat")}\"") { UseShellExecute = false })?.Dispose();
+        string path = Path.Combine(Path.GetDirectoryName(ServerDll(target))!, "build-info.txt");
+        return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+    }
+
+    public int? SandboxMapOverride()
+    {
+        string path = Path.Combine(root, "Settings", "Sandbox.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            if (doc.RootElement.TryGetProperty("map", out var v) && v.TryGetInt32(out int map) && map > 0) return map;
+        }
+        catch (Exception e) when (e is IOException or JsonException)
+        {
+            // Ignore malformed optional override.
+        }
+        return null;
+    }
+
+    public void Start(ServerTarget target = ServerTarget.Main)
+    {
+        if (target == ServerTarget.Main)
+        {
+            // Explorer opens the file outside the launcher's process tree, so closing or restarting the launcher
+            // (launcher.bat does it on every code change) never takes the match down with it.
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Path.Combine(root, "run.bat")}\"") { UseShellExecute = false })?.Dispose();
+        }
+        else
+        {
+            string dll = ServerDll(ServerTarget.Sandbox);
+            string workDir = Path.Combine(SandboxRoot, "Server", "GameServerConsole", "bin", "Debug", "net8.0");
+            Directory.CreateDirectory(workDir);
+            string gameInfo = Path.Combine(root, "Settings", "GameInfo.json");
+            string serverSettings = Path.Combine(root, "Settings", "GameServerSettings.json");
+            string mapArg = SandboxMapOverride() is { } map ? $" --map {map}" : "";
+            string command = $"/c \"\"C:\\Program Files\\dotnet\\dotnet.exe\" \"{dll}\" --config \"{gameInfo}\" --config-gameserver \"{serverSettings}\"{mapArg} || pause\"";
+            Process.Start(new ProcessStartInfo("cmd.exe", command) { WorkingDirectory = workDir, UseShellExecute = true })?.Dispose();
+        }
         _startedAt = DateTime.UtcNow;
         _clientGoneAt = null;
         _ours = true;

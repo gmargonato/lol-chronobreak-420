@@ -25,6 +25,9 @@ public class ArgsOptions
     [Option("headless", Default = 0f, HelpText = "Play this many game seconds without a client, as fast as possible, then exit. For bot tests.")]
     public float HeadlessSeconds { get; set; }
 
+    [Option("map", Default = 0, HelpText = "Override the map id from GameInfo.json (e.g. 11 for the reworked Summoner's Rift).")]
+    public int MapOverride { get; set; }
+
     public static ArgsOptions Parse(string[] args)
     {
         ArgsOptions options = null;

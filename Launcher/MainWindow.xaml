@@ -88,8 +88,16 @@
                     </ComboBox>
                     <TextBlock Text="Order by" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#D4DAE2" Margin="0,0,6,0" />
                 </DockPanel>
-                <Button x:Name="PlayButton" DockPanel.Dock="Bottom" Style="{StaticResource PlayActionButton}" Content="PLAY" Width="220" Height="52" Margin="0,10,0,6" FontSize="20" FontWeight="Bold"
-                        ToolTipService.ShowOnDisabled="True" Click="Play_Click" />
+                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,6">
+                    <Button x:Name="PlayButton" Style="{StaticResource PlayActionButton}" Content="PLAY" Width="220" Height="52" FontSize="20" FontWeight="Bold"
+                            ToolTipService.ShowOnDisabled="True" Click="Play_Click" />
+                    <ComboBox x:Name="TargetBox" Style="{StaticResource LoLComboBox}" Width="108" Height="32" Margin="10,0,0,0"
+                              SelectedIndex="0" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                              SelectionChanged="Target_Changed" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Server target">
+                        <ComboBoxItem x:Name="MainTargetItem" Content="Main" />
+                        <ComboBoxItem x:Name="SandboxTargetItem" Content="Sandbox" />
+                    </ComboBox>
+                </StackPanel>
                 <ScrollViewer x:Name="ChampionScroll" Style="{StaticResource LoLFramedScrollViewer}" VerticalScrollBarVisibility="Auto"
                               Background="{StaticResource LoLChampionPanelBg}"
                               BorderBrush="{StaticResource LoLChampionPanelBorder}"

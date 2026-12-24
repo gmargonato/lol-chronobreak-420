@@ -167,6 +167,31 @@ public partial class MainWindow : Window
         PlayButton.Content = _game.State switch { GameState.Running => "STOP", GameState.Starting => "STARTING...", _ => "PLAY" };
         PlayButton.IsEnabled = _game.State == GameState.Running || stopped && _file.HasHuman;
         PlayButton.ToolTip = stopped && !_file.HasHuman ? NoChampion : null;
+        UpdateTargetBox(stopped);
+    }
+
+    private ServerTarget SelectedTarget => TargetBox?.SelectedIndex == 1 ? ServerTarget.Sandbox : ServerTarget.Main;
+
+    private void UpdateTargetBox(bool stopped)
+    {
+        if (TargetBox == null) return;
+        bool hasSandbox = _game.HasSandboxBuild;
+        SandboxTargetItem.IsEnabled = hasSandbox;
+        if (!hasSandbox && TargetBox.SelectedIndex == 1) TargetBox.SelectedIndex = 0;
+        string? mainInfo = _game.BuildInfo(ServerTarget.Main);
+        string? sandboxInfo = hasSandbox ? _game.BuildInfo(ServerTarget.Sandbox) : null;
+        int? sandboxMap = _game.SandboxMapOverride();
+        MainTargetItem.ToolTip = mainInfo ?? "Main server build";
+        SandboxTargetItem.ToolTip = !hasSandbox
+            ? "No Game-Sandbox server build found."
+            : $"{sandboxInfo ?? "Sandbox server build"}{(sandboxMap is { } m ? $" — Map {m}" : "")}";
+        TargetBox.IsEnabled = stopped;
+        TargetBox.ToolTip = SelectedTarget == ServerTarget.Sandbox ? SandboxTargetItem.ToolTip : MainTargetItem.ToolTip;
+    }
+
+    private void Target_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_game != null) UpdateTargetBox(_game.State == GameState.Stopped);
     }
 
     private SlotView ShowSlot(Slot slot, int index)
@@ -542,7 +567,7 @@ public partial class MainWindow : Window
                     : 0);
                 if (!Save()) return;
                 RememberSpells(); // Also covers spells edited by hand in GameInfo.json.
-                _game.Start();
+                _game.Start(SelectedTarget);
             }
             ShowGameState();
         }
