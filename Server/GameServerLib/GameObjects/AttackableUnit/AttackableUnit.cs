@@ -1421,7 +1421,7 @@ public class AttackableUnit : GameObject, IGoldOwner
         switch (target)
         {
             case LaneMinion m:
-                switch ((MinionSpawnType)m.MinionSpawnType)
+                switch (m.Kind)
                 {
                     case MinionSpawnType.MINION_TYPE_MELEE:
                         return (int)ClassifyUnit.MELEE_MINION;

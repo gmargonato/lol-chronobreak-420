@@ -120,7 +120,7 @@ public class BaseTurret : ObjAIBase
             case Pet:
                 return 2;
             case LaneMinion m:
-                return (MinionSpawnType)m.MinionSpawnType switch
+                return m.Kind switch
                 {
                     MinionSpawnType.MINION_TYPE_SUPER or MinionSpawnType.MINION_TYPE_CANNON => 3,
                     MinionSpawnType.MINION_TYPE_MELEE => 4,

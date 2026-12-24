@@ -22,10 +22,22 @@ public class LaneMinion : Minion
     /// Name of the Barracks that spawned this lane minion.
     /// </summary>
     public Barrack BarrackSpawn { get; }
+    /// <summary>The raw type sent to the client. Its numbering depends on the map: compare <see cref="Kind"/> instead.</summary>
     internal int MinionSpawnType { get; }
+    /// <summary>The minion's type as one of the MINION_TYPE_* values, on every map.</summary>
+    internal MinionSpawnType Kind { get; init; }
     public bool SpawnTypeOverride { get; set; }
 
     public override bool SpawnShouldBeHidden => false;
+
+    /// <param name="waveType">The type's name in the level script's wave table.</param>
+    internal static MinionSpawnType KindOf(string waveType) => waveType.ToUpperInvariant() switch
+    {
+        "SUPER" => GameServerCore.Enums.MinionSpawnType.MINION_TYPE_SUPER,
+        "CANNON" => GameServerCore.Enums.MinionSpawnType.MINION_TYPE_CANNON,
+        "CASTER" => GameServerCore.Enums.MinionSpawnType.MINION_TYPE_CASTER,
+        _ => GameServerCore.Enums.MinionSpawnType.MINION_TYPE_MELEE
+    };
 
     public LaneMinion(
         string name,

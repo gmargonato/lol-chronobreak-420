@@ -450,7 +450,7 @@ internal static partial class LaneTests
     private static LaneMinion Minion(MinionSpawnType kind, float distance, float health)
     {
         var minion = MakeUnit<LaneMinion>(TeamId.TEAM_CHAOS, LaneCenter + new Vector2(distance, 0), health);
-        Set(minion, "MinionSpawnType", (int)kind);
+        Set(minion, "Kind", kind);
         return minion;
     }
 

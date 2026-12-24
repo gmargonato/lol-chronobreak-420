@@ -193,6 +193,7 @@ public class Barrack : ObjBuilding
                                     minionSpawnType,
                                     AverageMinionLevel)
                                 {
+                                    Kind = LaneMinion.KindOf(minionType),
                                     SpawnTypeOverride = MinionTable[minionType].SpawnTypeOverride
                                 });
                                 break;

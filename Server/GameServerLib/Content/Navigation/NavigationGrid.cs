@@ -300,14 +300,13 @@ namespace Chronobreak.GameServer.Content.Navigation
 
                     parents[neighborCell.ID] = cell;
 
-                    // add 1 for every cell used
-                    float cost = currentCost + 1
-                        + neighborCell.ArrivalCost
-                        + neighborCell.AdditionalCost;
+                    // Add 1 for every cell used. The cell's own ArrivalCost, Heuristic and AdditionalCost must stay out:
+                    // they are what the original engine's last search left behind when the file was saved. They are zero
+                    // on the old maps, but up to 65000 on Map 11, where they flooded the map and bent the paths.
+                    float cost = currentCost + 1;
 
                     priorityQueue.Enqueue(
                         (neighborCell, cost), cost
-                        + neighborCell.Heuristic
                         + Vector2.Distance(neighborCellCoord, toNav)
                     );
 

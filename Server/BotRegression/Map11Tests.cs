@@ -1,4 +1,8 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using Chronobreak.GameServer;
+using Chronobreak.GameServer.Content.Navigation;
+using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using Chronobreak.GameServer.Scripting.CSharp;
 using GameServerCore.Enums;
 using Newtonsoft.Json.Linq;
@@ -46,5 +50,47 @@ internal static class Map11Tests
             "Map 11 Baron preparation window defaults to 20:00 (1200s) when pacing does not override it.");
         That(ObjectiveSchedule.Due(TeamId.TEAM_ORDER, 12, 870f, defaultPacing),
             "Map 1 Baron preparation window still defaults to 15:00 (900s).");
+
+        PathsIgnoreSavedSearchState();
+        TurretsKnowEveryMinionKind();
+        That(File.Exists(Path.Combine(GameClient(), "DATA/Characters/SRU_Murkwolf/SRU_Murkwolf.ini")),
+            "The Map 11 wolf camp's big wolf has its own character data.");
     }
+
+    // Map 11's grid file still holds the costs of the original engine's last search. They must not steer ours.
+    private static void PathsIgnoreSavedSearchState()
+    {
+        var grid = new NavigationGrid(Path.Combine(GameClient(), "LEVELS/map11/AIPath.aimesh_ngrid"));
+        That(grid.Cells.Any(c => c.Heuristic > 10000), "The Map 11 grid file holds leftover search costs.");
+
+        Vector2[] points = [new(1500, 1500), new(13300, 13300), new(1800, 12500), new(12500, 1800), new(7862, 4111), new(3781, 6444)];
+        List<Vector2>?[] Paths() => (from a in points from b in points where a != b select grid.GetPath(a, b, 35)).ToArray();
+        var paths = Paths();
+        foreach (var cell in grid.Cells)
+        {
+            Set(cell, "ArrivalCost", 0f);
+            Set(cell, "Heuristic", 0f);
+            Set(cell, "AdditionalCost", 0f);
+        }
+        var clean = Paths();
+        That(paths.All(p => p is { Count: > 1 }), "Map 11 has a path between the bases, lanes and jungle.");
+        That(paths.Zip(clean).All(p => p.First!.SequenceEqual(p.Second!)), "Leftover search costs do not change Map 11 paths.");
+    }
+
+    private static void TurretsKnowEveryMinionKind()
+    {
+        var turret = Blank<BaseTurret>();
+        int Priority(string waveType)
+        {
+            var minion = Blank<LaneMinion>();
+            Set(minion, "Kind", LaneMinion.KindOf(waveType));
+            Set(minion, "MinionSpawnType", 4); // Map 11's raw cannon number, unknown to Map 1's numbering
+            return turret.GetTargetPriority(minion);
+        }
+        That(Priority("Super") == 3 && Priority("Cannon") == 3 && Priority("Melee") == 4 && Priority("Caster") == 5,
+            "Turrets rank super, cannon, melee and caster minions by kind, not by the map's raw number.");
+    }
+
+    private static string GameClient([CallerFilePath] string path = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "../Content/GameClient"));
 }

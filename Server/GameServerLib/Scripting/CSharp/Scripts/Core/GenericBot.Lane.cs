@@ -338,14 +338,14 @@ public partial class GenericBot
             return false;
         }
 
-        private static int MinionPriority(LaneMinion m) => (MinionSpawnType)m.MinionSpawnType switch
+        private static int MinionPriority(LaneMinion m) => m.Kind switch
         {
             MinionSpawnType.MINION_TYPE_CANNON or MinionSpawnType.MINION_TYPE_SUPER => 2,
             MinionSpawnType.MINION_TYPE_CASTER => 1,
             _ => 0
         };
 
-        private static string MinionKindName(LaneMinion m) => (MinionSpawnType)m.MinionSpawnType switch
+        private static string MinionKindName(LaneMinion m) => m.Kind switch
         {
             MinionSpawnType.MINION_TYPE_CANNON or MinionSpawnType.MINION_TYPE_SUPER => "cannon",
             MinionSpawnType.MINION_TYPE_CASTER => "caster",
@@ -844,7 +844,7 @@ public partial class GenericBot
 
             if (bot.WorthShopping(now)) // GenericBot.Baseline.cs
             {
-                bool cannonCrashingHealthy = bot._lane is { } lane && lane.EnemyMinions.Any(m => (MinionSpawnType)m.MinionSpawnType
+                bool cannonCrashingHealthy = bot._lane is { } lane && lane.EnemyMinions.Any(m => m.Kind
                     is MinionSpawnType.MINION_TYPE_CANNON or MinionSpawnType.MINION_TYPE_SUPER)
                     && bot.InAllyTurretRange(PointAt(lane, lane.EnemyFront is >= 0 and var ef ? ef : lane.MyProgress), 300) && hp > 0.7f;
                 if (_shopWishSince <= 0) _shopWishSince = now;

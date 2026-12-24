@@ -190,7 +190,7 @@ public partial class GenericBot
         }
 
         float MinionWeight(LaneMinion m) => m.Stats.CurrentHealth / Math.Max(1, m.Stats.HealthPoints.Total)
-            * ((MinionSpawnType)m.MinionSpawnType is MinionSpawnType.MINION_TYPE_CANNON or MinionSpawnType.MINION_TYPE_SUPER ? 2.5f : 1f);
+            * (m.Kind is MinionSpawnType.MINION_TYPE_CANNON or MinionSpawnType.MINION_TYPE_SUPER ? 2.5f : 1f);
 
         if (lane.AllyMinions.Count > 0)
         {
