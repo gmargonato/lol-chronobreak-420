@@ -27,13 +27,13 @@ internal static class ObjectiveSchedule
         role == BotRole.Support ? (preparing ? ObjectiveDuty.Vision : ObjectiveDuty.Protect) :
         preparing ? ObjectiveDuty.Wave : ObjectiveDuty.Damage;
 
-    internal static bool Due(TeamId team, int index, float now, PacingConfig pacing)
+    internal static bool Due(TeamId team, int index, float now, PacingConfig pacing, float defaultBaronSeconds = 900)
     {
-        // Map 1's 100 second initial delay plus GroupDelaySpawnTime (50 or 800).
+        // Map 1: 100s initial delay + GroupDelaySpawnTime (50 or 800). Map 11: Baron is 100s + 1100 = 1200.
         float spawn = Respawns.GetValueOrDefault((team, index), index switch
         {
             6 => pacing.FirstDragonSeconds ?? 150,
-            12 => pacing.FirstBaronSeconds ?? 900,
+            12 => pacing.FirstBaronSeconds ?? defaultBaronSeconds,
             _ => -1
         });
         return spawn - now is > 0 and <= 40;
@@ -44,18 +44,19 @@ public partial class GenericBot
 {
     internal Vector2? PreparingPit(float now)
     {
-        if (Game.Map.Id != 1 || _voluntaryRecall || HealthRatio(Owner) < .55f
+        if (Game.Map.Id is not (1 or 11) || _voluntaryRecall || HealthRatio(Owner) < .55f
             || _trading.Stance is LaneStance.Flee or LaneStance.AllIn || _trading.Danger >= BotSettings.Current.DangerLimit
             || (Owner.BotRole == BotRole.Jungle && !_jungle.FirstClearDone)
             || _lane is { EnemyFront: >= 0 } lane && lane.EnemyFront < lane.AllyTurretProgress + 1100) return null;
 
         var pacing = Game.Config?.Pacing ?? PacingConfig.Default;
-        if (!ObjectiveSchedule.Due(Owner.Team, 6, now, pacing)
-            && !ObjectiveSchedule.Due(Owner.Team, 12, now, pacing)) return null;
+        float defaultBaron = Game.Map.Id == 11 ? 1200 : 900;
+        if (!ObjectiveSchedule.Due(Owner.Team, 6, now, pacing, defaultBaron)
+            && !ObjectiveSchedule.Due(Owner.Team, 12, now, pacing, defaultBaron)) return null;
         foreach (var camp in JungleCamps.AllCamps())
         {
             if (JungleCamps.Kind(camp) != JungleCampKind.Epic
-                || !ObjectiveSchedule.Due(Owner.Team, camp.CampIndex, now, pacing)
+                || !ObjectiveSchedule.Due(Owner.Team, camp.CampIndex, now, pacing, defaultBaron)
                 || Vector2.Distance(Owner.Position, camp.Position) > 4500) continue;
             if (!Game.ObjectManager.GetAllChampions().Any(e => e.Team != Owner.Team
                 && e.IsVisibleByTeam(Owner.Team) && !e.Stats.IsDead

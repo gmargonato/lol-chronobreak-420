@@ -2480,7 +2480,7 @@ public static partial class Functions
         );
 
         NeutralMinionCamp camp = NeutralCampManager.FindCamp(groupNumber)!;
-        float firstSpawn = Game.Config.Pacing.FirstCampSpawn(camp.CampIcon) // "pacing" in GameInfo.json
+        float firstSpawn = Game.Config.Pacing.FirstCampSpawn(camp.CampIcon, camp.CampIndex) // "pacing" in GameInfo.json
             ?? (neutralCamp.Get("GroupDelaySpawnTime")?.ToObject<float?>() ?? 0.0f) + DEFAULT_CAMP_DELAY_SPAWN_TIME;
         camp.SetSpawnEndTime(Game.Time.GameTime + firstSpawn);
 

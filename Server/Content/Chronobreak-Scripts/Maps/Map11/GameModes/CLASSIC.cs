@@ -2,6 +2,8 @@
 
 public class CLASSIC : DefaultGamemode
 {
+    public override MapScriptMetadata MapScriptMetadata { get; } = new() { InitialLevel = 1 };
+
     public override void OnLevelLoad()
     {
         base.OnLevelLoad();
@@ -16,7 +18,7 @@ public class CLASSIC : DefaultGamemode
         // 30 seconds until minions spawn
         CreateTimedEvent(() => AnnounceStartGameMessage(2, 11), 60);
         // Minions have spawned
-        CreateTimedEvent(() => { AnnounceMinionsSpawn(); AnnouceNexusCrystalStart(); }, 90);
+        CreateTimedEvent(() => { AnnounceMinionsSpawn(); AnnouceNexusCrystalStart(); }, LevelScript.InitialSpawnTime); // "pacing" in GameInfo.json
     }
 
     public override void OnMatchStart()

@@ -7,7 +7,8 @@ namespace Chronobreak.GameServer;
 
 /// <summary>
 /// How fast a match develops, for every player (bots and humans). Read from the "pacing" section of GameInfo.json.
-/// The timers only apply to Summoner's Rift (map 1); a missing timer (null here) keeps the map script's own value.
+/// The timers apply to Summoner's Rift (maps 1 and 11); a missing timer (null here) keeps the map script's own value.
+/// Scuttle Crabs on map 11 (camp indices 15 and 16) keep their native river spawn timer.
 /// Only first spawns are covered: wave interval, minion speed and camp respawn times stay with the map script.
 /// </summary>
 public sealed class PacingConfig
@@ -16,6 +17,8 @@ public sealed class PacingConfig
 
     /// <summary>Seconds the first wave walks before meeting the enemy wave in the side lanes (about 24.5 in mid).</summary>
     private const float SideLaneCollisionDelay = 34f;
+
+    private bool _hasScuttle { get; init; }
 
     public float? FirstMinionsSeconds { get; private init; }
     public float? FirstBuffsSeconds { get; private init; }
@@ -41,10 +44,11 @@ public sealed class PacingConfig
         {
             return Default;
         }
-        float? Timer(string key) => map == 1 && s.Value<float?>(key) is { } v ? Math.Max(0f, v) : null;
+        float? Timer(string key) => map is 1 or 11 && s.Value<float?>(key) is { } v ? Math.Max(0f, v) : null;
         var xp = s["xp"] as JObject;
         var config = new PacingConfig
         {
+            _hasScuttle = map == 11,
             FirstMinionsSeconds = Timer("firstMinionsSeconds"),
             FirstBuffsSeconds = Timer("firstBuffsSeconds"),
             FirstSmallCampsSeconds = Timer("firstSmallCampsSeconds"),
@@ -63,15 +67,17 @@ public sealed class PacingConfig
         return config;
     }
 
-    /// <summary>First spawn of a camp, by the minimap icon its map script gives it; null keeps the script's time.</summary>
-    internal float? FirstCampSpawn(string minimapIcon) => minimapIcon switch
-    {
-        "Camp" => FirstBuffsSeconds,
-        "LesserCamp" => FirstSmallCampsSeconds,
-        "Dragon" => FirstDragonSeconds,
-        "Baron" => FirstBaronSeconds,
-        _ => null
-    };
+    /// <summary>First spawn of a camp, by the minimap icon its map script gives it; null keeps the script's time.
+    /// Scuttle Crabs on map 11 (indices 15 and 16) inherit "LesserCamp" but keep their native river timer.</summary>
+    internal float? FirstCampSpawn(string minimapIcon, int campIndex = 0) =>
+        _hasScuttle && campIndex is 15 or 16 ? null : minimapIcon switch
+        {
+            "Camp" => FirstBuffsSeconds,
+            "LesserCamp" => FirstSmallCampsSeconds,
+            "Dragon" => FirstDragonSeconds,
+            "Baron" => FirstBaronSeconds,
+            _ => null
+        };
 
     public override string ToString()
     {
