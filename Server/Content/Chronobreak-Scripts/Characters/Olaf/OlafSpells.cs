@@ -431,7 +431,9 @@ namespace Spells
                 IncHealth(owner, -actualCost, owner);
             }
 
-            // Not olaf_recklessStrike_cas.troy: it is an oversized axe that never expires and stays stuck to Olaf.
+            // The client plays olaf_recklessStrike_cas.troy (the enlarged axe) by itself. Started here it never expires.
+            SpellEffectCreate(out _, out _, "olaf_recklessSwing_tar_02.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true);
             SpellEffectCreate(out _, out _, "olaf_recklessSwing_tar.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true);
 
