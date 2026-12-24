@@ -1,0 +1,156 @@
+using GameServerCore.Enums;
+using Chronobreak.GameServer.GameObjects;
+using Chronobreak.GameServer.GameObjects.AttackableUnits;
+using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
+using Chronobreak.GameServer.GameObjects.SpellNS;
+using Chronobreak.GameServer.GameObjects.SpellNS.Missile;
+using GameServerLib.Services;
+
+// Garen R - Demacian Justice (4.20)
+// Owns: Spells.GarenR, Spells.GarenRPreCast, Spells.GarenRVOMarker, Buffs.GarenRKillCheck
+// Reference data: Content/GameClient/DATA/Characters/Garen/Spells/GarenR.ini & GarenRPreCast.ini
+//   Effect1Amount[level] = flat base damage (175 / 350 / 525)
+//   Effect2Amount[level] = missing-health divisor (3.5 / 3 / 2.5) -> damage += missingHP / divisor
+// Particles (Base skin only, verified to exist on disk under Skins/Base/Particles):
+//   Garen_Base_R_Indicator.troy, Garen_Base_R_Sword_Tar.troy, Garen_Base_R_Tar_Impact.troy
+//   Garen_Base_R_Champ_Kill.troy, Garen_Base_R_Champ_Death.troy
+
+namespace Chronobreak.GameServer.Scripting.CSharp.Content.Garen
+{
+    // Internal helper, uniquely named/namespaced to avoid colliding with other Garen spell files
+    // being written concurrently in this same folder.
+    internal static class GarenRFx
+    {
+        internal static string Skin(AttackableUnit unit) => GetSkinID(unit) switch
+        {
+            _ => "Base" // only Base skin ships R particles on disk; all skins fall back to it
+        };
+
+        internal static void At(ObjAIBase owner, AttackableUnit bindTarget, string particleName, string boneName = "")
+        {
+            var fx = new EffectEmitter("Garen", particleName, owner, bindTarget, bindTarget,
+                boneName: boneName, flags: FXFlags.BindDirection);
+            SpecialEffectService.SpawnFx(new[] { fx }, owner.NetId);
+        }
+
+        /// <summary>
+        /// Shared Demacian Justice cast + damage logic, used by both GarenR and GarenRPreCast
+        /// in case either one ends up wired as the player-facing cast by Garen's CharScript.
+        /// </summary>
+        internal static void CastIndicator(ObjAIBase owner, AttackableUnit target)
+        {
+            string skin = Skin(owner);
+            At(owner, target, $"garen_{skin}_r_indicator".ToLowerInvariant());
+            At(owner, target, $"garen_{skin}_r_sword_tar".ToLowerInvariant());
+        }
+
+        internal static void Execute(ObjAIBase owner, AttackableUnit target, Spell spell, int level)
+        {
+            int rank = System.Math.Clamp(level, 1, 3);
+            float flatDamage = spell.Data.Effect1Amount[rank];
+            float divisor = spell.Data.Effect2Amount[rank];
+
+            float maxHp = GetMaxHealth(target);
+            float currentHp = GetHealth(target);
+            float missingHp = maxHp - currentHp;
+            float damage = flatDamage + (divisor > 0f ? missingHp / divisor : 0f);
+
+            Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.BreakSpellShields(target);
+            ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL,
+                DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
+
+            At(owner, target, $"garen_{Skin(owner)}_r_tar_impact".ToLowerInvariant());
+
+            if (target.Stats.IsDead)
+            {
+                GarenRKillCheckFx.Show(owner, target);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Kill/death callout particles for a Demacian Justice execute. Minimal self-contained helper,
+    /// not a registered spell slot, called directly from GarenRFx.Execute.
+    /// </summary>
+    internal static class GarenRKillCheckFx
+    {
+        internal static void Show(ObjAIBase owner, AttackableUnit target)
+        {
+            GarenRFx.At(owner, owner, $"garen_{GarenRFx.Skin(owner)}_r_champ_kill".ToLowerInvariant());
+            GarenRFx.At(owner, target, $"garen_{GarenRFx.Skin(owner)}_r_champ_death".ToLowerInvariant());
+        }
+    }
+}
+
+namespace Spells
+{
+    using Chronobreak.GameServer.Scripting.CSharp.Content.Garen;
+
+    public class GarenR : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = false,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override void SelfExecute()
+        {
+            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Garen cast {spell.Name}, rank {level}");
+            if (target != null)
+            {
+                GarenRFx.CastIndicator(owner, target);
+            }
+        }
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            GarenRFx.Execute(owner, target, spell, level);
+        }
+    }
+
+    /// <summary>
+    /// 4.20 data file for the Demacian Justice windup/pre-cast stage (GarenRPreCast.ini) carries the
+    /// same Effect1/Effect2 damage amounts as GarenR.ini, so this stage can also resolve the hit
+    /// directly if Garen's CharScript wires the player's R click to this spell instead of GarenR.
+    /// </summary>
+    public class GarenRPreCast : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override void SelfExecute()
+        {
+            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Garen cast {spell.Name}, rank {level}");
+            if (target != null)
+            {
+                GarenRFx.CastIndicator(owner, target);
+            }
+        }
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            GarenRFx.Execute(owner, target, spell, level);
+        }
+    }
+
+    /// <summary>
+    /// GarenRVOMarker.ini/.lua contain no particle preload and no gameplay effect data - it is a
+    /// voice-over marker only (triggers a VO line client-side on cast). No server-side audio
+    /// playback API was found, so this is a minimal no-op placeholder kept only so the spell name
+    /// resolves if the data files ever reference it directly.
+    /// </summary>
+    public class GarenRVOMarker : SpellScript
+    {
+        public override void SelfExecute()
+        {
+        }
+    }
+}

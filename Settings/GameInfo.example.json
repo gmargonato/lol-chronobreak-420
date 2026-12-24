@@ -1,0 +1,230 @@
+{
+	"gameId": 1,
+	"game": {
+		"map": 1,
+		"gameMode": "CLASSIC",
+		"mutators": [
+			"",
+			"",
+			"",
+			"",
+			"",
+			"",
+			"",
+			""
+		]
+	},
+	"gameInfo": {
+		"TICK_RATE": 60,
+		"FORCE_START_TIMER": 60,
+		"USE_CACHE": true,
+		"IS_DAMAGE_TEXT_GLOBAL": false,
+		"ENABLE_CONTENT_LOADING_LOGS": true,
+		"SUPRESS_SCRIPT_NOT_FOUND_LOGS": true,
+		"CHEATS_ENABLED": true,
+		"DRAVEN_PASSIVE": "WickedBlades",
+		"MANACOSTS_ENABLED": true,
+		"COOLDOWNS_ENABLED": true,
+		"MINION_SPAWNS_ENABLED": true,
+		"LOG_IN_PACKETS": false,
+		"LOG_OUT_PACKETS": false,
+		"CONTENT_PATH": "__ROOT__/Server/Content/GameClient",
+		"ENDGAME_HTTP_POST_ADDRESS": "",
+		//Conflicting objects that come first will be overriden by those who come after it
+		"scriptAssemblies": [
+			"ScriptsCore",
+			"CBProject-Converted",
+			"Chronobreak-Scripts"
+		]
+	},
+	//How fast the match develops, for everyone. Times are game seconds for the FIRST spawn only (Summoner's Rift); remove one to use the map's default.
+	//The first waves meet about 24.5 s (mid) and 34 s (top/bot) after firstMinionsSeconds. Camps at 45 s spawn just before the side lane waves meet (the server log warns about it; that is intended).
+	"pacing": {
+		"firstMinionsSeconds": 20,
+		"firstBuffsSeconds": 45,
+		"firstSmallCampsSeconds": 45,
+		"firstDragonSeconds": 150,
+		"firstBaronSeconds": 600,
+		"passiveGoldStartSeconds": 20,
+		"xp": {
+			//Extra experience from every source: 0 = close to the original game, 25 = fast, 50 = very fast.
+			"bonusPercent": 25,
+			//Total minion experience when 2+ champions share it (130 = two champions get 65% each, 100 = 50% each).
+			"sharedMinionPercent": 130
+		}
+	},
+	//Bonuses for bots only, except the two jungle values, which also apply to humans with Smite. Set "enabled" to false to turn them all off.
+	//Every number is a percentage (10 = +10%) unless the name says Flat or Per10Seconds; 0 = no change.
+	//Negative values lower the stat (damageTakenPercent -10 = bots take 10% less damage, respawnTimePercent -10 = bots respawn 10% faster).
+	"aiBuffs": {
+		"enabled": true,
+		//Damage after armor/magic resist. The main difficulty knobs: they make up for bad trades and positioning.
+		"damageDealtPercent": 25,
+		"damageTakenPercent": -50,
+		//Anyone carrying Smite (bot or human), vs neutral jungle monsters (compensates for clearing solo with no leash; excludes Smite true damage).
+		"jungleDamageDealtPercent": 25,
+		"jungleDamageTakenPercent": -25,
+		//Sustain, so bots stay in lane instead of recalling early.
+		"healthRegenPercent": 25,
+		"manaRegenPercent": 50,
+		//Adds to item CDR. Note: this server does not enforce the 40% CDR cap.
+		"cooldownReductionPercent": 25,
+		//Economy, so bots keep up in items and levels even though they farm worse (base passive gold is 19 per 10 s).
+		"goldPer10Seconds": 5,
+		"experiencePercent": 10,
+		"respawnTimePercent": -50,
+		//Raw stats. Off by default: the damage knobs above scale better through the game.
+		"healthPercent": 0,
+		"attackDamagePercent": 0,
+		"abilityPowerPercent": 0,
+		"armorFlat": 0,
+		"magicResistFlat": 0,
+		"attackSpeedPercent": 0,
+		"moveSpeedFlat": 0
+	},
+	"players": [
+		{
+			"playerId": 1,
+			"blowfishKey": "17BLOhi6KZsTtldTsizvHg==",
+			"rank": "CHALLENGER",
+			"name": "Player",
+			"champion": "Olaf",
+			"lane": "TOP",
+			"team": "RED",
+			"skin": 3,
+			"summoner1": "SummonerDot",
+			"summoner2": "SummonerFlash",
+			"ribbon": 2,
+			"icon": 586,
+			"runes": {
+				//DO NOT CHANGE THESE IF YOU DONT KNOW WHAT YOU ARE DOING.
+				"1": 5245,
+				"2": 5245,
+				"3": 5245,
+				"4": 5245,
+				"5": 5245,
+				"6": 5245,
+				"7": 5245,
+				"8": 5245,
+				"9": 5245,
+				"10": 5317,
+				"11": 5317,
+				"12": 5317,
+				"13": 5317,
+				"14": 5317,
+				"15": 5317,
+				"16": 5317,
+				"17": 5317,
+				"18": 5317,
+				"19": 5289,
+				"20": 5289,
+				"21": 5289,
+				"22": 5289,
+				"23": 5289,
+				"24": 5289,
+				"25": 5289,
+				"26": 5289,
+				"27": 5289,
+				"28": 5335,
+				"29": 5335,
+				"30": 5335
+			},
+			"talents": {
+				//DO NOT CHANGE THESE IF YOU DONT KNOW WHAT YOU ARE DOING.
+				"4111": 1,
+				"4112": 3,
+				"4114": 1,
+				"4122": 3,
+				"4124": 1,
+				"4132": 1,
+				"4134": 3,
+				"4142": 3,
+				"4151": 1,
+				"4152": 3,
+				"4162": 1,
+				"4211": 2,
+				"4213": 2,
+				"4221": 1,
+				"4222": 3,
+				"4232": 1
+			}
+		},
+		{
+			"bot": true,
+			"champion": "Aatrox",
+			"randomSkin": true,
+			"skin": 2,
+			"team": "BLUE",
+			"lane": "TOP"
+		},
+		{
+			"bot": true,
+			"champion": "LeeSin",
+			"randomSkin": true,
+			"skin": 5,
+			"team": "BLUE",
+			"lane": "JUNGLE"
+		},
+		{
+			"bot": true,
+			"champion": "Gragas",
+			"randomSkin": true,
+			"skin": 6,
+			"team": "BLUE",
+			"lane": "MID"
+		},
+		{
+			"bot": true,
+			"champion": "Graves",
+			"randomSkin": true,
+			"skin": 5,
+			"team": "BLUE",
+			"lane": "ADC"
+		},
+		{
+			"bot": true,
+			"champion": "Alistar",
+			"randomSkin": true,
+			"skin": 0,
+			"team": "BLUE",
+			"lane": "SUP"
+		},
+		{
+			"bot": true,
+			"champion": "Nunu",
+			"randomSkin": true,
+			"skin": 4,
+			"team": "RED",
+			"lane": "JUNGLE"
+		},
+		{
+			"bot": true,
+			"champion": "TwistedFate",
+			"randomSkin": true,
+			"skin": 1,
+			"team": "RED",
+			"lane": "MID"
+		},
+		{
+			"bot": true,
+			"champion": "Draven",
+			"randomSkin": true,
+			"skin": 2,
+			"team": "RED",
+			"lane": "ADC"
+		},
+		{
+			"bot": true,
+			"champion": "Taric",
+			"randomSkin": true,
+			"skin": 0,
+			"team": "RED",
+			"lane": "SUP"
+		}
+		//Bot: only champion, team and lane are needed. "lane" is exactly one of TOP, MID, JUNGLE, ADC, SUP
+		//(ADC and SUP play bot lane together). Everything else (name, icon, rank, skin, summoner spells, runes,
+		//masteries) is generated from the champion and role. Bots have no playstyle: how aggressive they play
+		//depends on the situation. Optional: "ai" (champion-specific tree, e.g. "Garen"), "jungleStart" (junglers),
+		//or any player field (name, skin, summoner1...) to override the generated value.
+	]
+}

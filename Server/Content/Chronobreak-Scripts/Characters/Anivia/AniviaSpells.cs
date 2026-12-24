@@ -1,0 +1,766 @@
+#nullable enable
+// Patch 4.20 Gold Standard implementation for Anivia.
+// Numbers come from 4.20 spell data (FlashFrost, Crystallize, Frostbite, GlacialStorm).
+// EffectNAmount is 1-based (index 0 is Level0).
+using System;
+using System.Numerics;
+using GameServerCore;
+using Chronobreak.GameServer.GameObjects.SpellNS;
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
+
+namespace Spells
+{
+    internal static class AniviaKit
+    {
+        public const SpellDataFlags Enemies =
+            SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
+
+        public static readonly float[] RebirthArmorByLevel =
+        {
+            -40f, -40f, -40f, -40f,
+            -25f, -25f, -25f,
+            -10f, -10f, -10f, -10f,
+            5f, 5f, 5f,
+            20f, 20f, 20f, 20f
+        };
+
+        public static float GetRebirthArmorMod(ObjAIBase unit)
+        {
+            int lvl = Math.Clamp(GetLevel(unit), 1, 18);
+            return RebirthArmorByLevel[lvl - 1];
+        }
+
+        public static bool IsChilled(AttackableUnit target, ObjAIBase anivia) =>
+            GetBuffCountFromCaster(target, anivia, nameof(Buffs.AniviaChilled)) > 0;
+
+        public static Vector3 ClampPoint(Vector3 start, Vector3 target, float maxRange)
+        {
+            Vector3 delta = target - start;
+            delta.Y = 0f;
+            float len = delta.Length();
+            if (len < 1f)
+            {
+                return start + Vector3.UnitX * maxRange;
+            }
+            if (len > maxRange)
+            {
+                Vector3 clamped = start + delta / len * maxRange;
+                clamped.Y = start.Y;
+                return clamped;
+            }
+            return target;
+        }
+    }
+
+    // Passive slot stub — Rebirth logic lives in Buffs.RebirthReady / Buffs.Rebirth.
+    public class Rebirth : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            DoesntBreakShields = true,
+        };
+    }
+
+    // Q — Flash Frost.
+    // Pass-through: 60/90/120/150/180 (+0.5 AP) magic damage + 20% slow (Chilled) for 3s.
+    // Detonation (recast or max range): 60/90/120/150/180 (+0.5 AP) magic damage + 1s stun + Chilled for 3s.
+    public class FlashFrost : SpellScript
+    {
+        // Bots: shatter the orb only as it passes the target.
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (!HasBuff(owner, nameof(Buffs.FlashFrost))) return null;
+            return Buffs.FlashFrost.OrbNear(owner, target);
+        }
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.FlashFrost)) > 0)
+            {
+                SpellBuffRemove(owner, nameof(Buffs.FlashFrost), owner, 0);
+                return;
+            }
+
+            int rank = Math.Clamp(level, 1, 5);
+            Vector3 start = GetUnitPosition(owner);
+            Vector3 targetPos = AniviaKit.ClampPoint(start, GetCastSpellTargetPos(spell), 1075f);
+            FaceDirection(owner, targetPos);
+
+            SetSlotSpellCooldownTime(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, 0.285f);
+            AddBuff(owner, owner, new Buffs.FlashFrost(rank), 1, 1, 25000f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+
+            // ExtraSpell1 (slot 0) = FlashFrostSpell
+            SpellCast(owner, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false, default);
+        }
+    }
+
+    public class FlashFrostSpell : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            if (target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding)
+            {
+                return;
+            }
+
+            var data = owner.Spells.Q.Data;
+            int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
+            float dmg = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float slow = -(data.Effect3Amount[rank] > 0f ? data.Effect3Amount[rank] : 20f) / 100f;
+
+            BreakSpellShields(target);
+            ApplyDamage(owner, target, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
+            AddBuff(owner, target, new Buffs.AniviaChilled(slow, 0f), 1, 1, 3f,
+                BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+        }
+    }
+
+    // W — Crystallize.
+    // Summons a 400/500/600/700/800 unit wide impassable wall of ice (4/5/6/7/8 blocks) for 5s.
+    public class Crystallize : SpellScript
+    {
+        private static readonly int[] WallSegments = { 4, 5, 6, 7, 8 };
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = false,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float duration = data.Effect1Amount[rank] > 0f ? data.Effect1Amount[rank] : 5f;
+            float lineWidth = data.Effect2Amount[rank] > 0f ? data.Effect2Amount[rank] : (300f + 100f * rank);
+            int segments = WallSegments[rank - 1];
+
+            Vector3 ownerPos = GetUnitPosition(owner);
+            Vector3 targetPos = AniviaKit.ClampPoint(ownerPos, GetCastSpellTargetPos(spell), 1000f);
+            float distance = DistanceBetweenPoints(ownerPos, targetPos);
+            TeamId teamID = GetTeamID_CS(owner);
+
+            FaceDirection(owner, targetPos);
+            Vector3 facingPoint = GetPointByUnitFacingOffset(owner, 9999f, 0f);
+
+            foreach (Vector3 pos in GetPointsOnLine(ownerPos, targetPos, lineWidth, distance, segments))
+            {
+                Minion block = SpawnMinion("IceBlock", "AniviaIceblock", "idle.lua", pos, teamID,
+                    true, true, true, true, false, true, 0, false, false);
+                FaceDirection(block, facingPoint);
+                SetGhostProof(block, true);
+                AddBuff(owner, block, new Buffs.Crystallize(), 1, 1, duration,
+                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            }
+        }
+    }
+
+    // E — Frostbite.
+    // 55/85/115/145/175 (+0.5 AP) magic damage, doubled (2x) vs Chilled targets.
+    public class Frostbite : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float dmg = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            bool chilled = AniviaKit.IsChilled(target, owner);
+            if (chilled)
+            {
+                dmg *= 2f;
+            }
+
+            TeamId teamID = GetTeamID_CS(owner);
+            string fx = chilled ? "cryo_FrostBite_chilled_tar.troy" : "cryo_FrostBite_tar.troy";
+            SpellEffectCreate(out _, out _, fx, default, teamID, 10, 0, TeamId.TEAM_UNKNOWN,
+                default, owner, false, target, default, default, target, default, default, true, false, false, false, false);
+
+            ApplyDamage(owner, target, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
+        }
+    }
+
+    // R — Glacial Storm.
+    // Toggle AoE (400 radius): 80/120/160 (+0.25 AP) magic DPS, -20% MS/AS Chilled, drains 40/50/60 mana/s.
+    // Cancels if out of mana, >1200 units away, or CC'd.
+    public class GlacialStorm : SpellScript
+    {
+        public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.GlacialStorm)), 400f);
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override float AdjustCooldown()
+        {
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.GlacialStorm)) == 0)
+            {
+                return 0f;
+            }
+            return float.NaN;
+        }
+
+        public override void SelfExecute()
+        {
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.GlacialStorm)) > 0)
+            {
+                SpellBuffRemove(owner, nameof(Buffs.GlacialStorm), owner, 0);
+                return;
+            }
+
+            int rank = Math.Clamp(level, 1, 3);
+            Vector3 start = GetUnitPosition(owner);
+            Vector3 targetPos = AniviaKit.ClampPoint(start, GetCastSpellTargetPos(spell), 625f);
+
+            AddBuff(owner, owner, new Buffs.GlacialStorm(rank, targetPos), 1, 1, 25000f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+    }
+
+    public class GlacialStormSpell : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+        };
+    }
+}
+
+namespace Buffs
+{
+    public class RebirthMarker : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "Rebirth Marker",
+            BuffTextureName = "Cryophoenix_Rebirth.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnActivate()
+        {
+            if (owner is ObjAIBase ai)
+            {
+                SetBuffToolTipVar(1, Spells.AniviaKit.GetRebirthArmorMod(ai));
+            }
+        }
+
+        public override void OnLevelUp()
+        {
+            if (owner is ObjAIBase ai)
+            {
+                SetBuffToolTipVar(1, Spells.AniviaKit.GetRebirthArmorMod(ai));
+            }
+        }
+    }
+
+    public class RebirthReady : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "RebirthReady",
+            BuffTextureName = "Cryophoenix_Rebirth.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+            OnPreDamagePriority = 9,
+        };
+
+        public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        {
+            if (damageAmount < GetHealth(owner))
+            {
+                return;
+            }
+            if (GetBuffCountFromCaster(owner, owner, nameof(Rebirth)) > 0 ||
+                GetBuffCountFromCaster(owner, owner, nameof(RebirthCooldown)) > 0)
+            {
+                return;
+            }
+            if (owner is not ObjAIBase ai)
+            {
+                return;
+            }
+
+            damageAmount = 0f;
+            if (GetBuffCountFromCaster(owner, owner, nameof(GlacialStorm)) > 0)
+            {
+                SpellBuffRemove(owner, nameof(GlacialStorm), ai, 0);
+            }
+
+            float armorMod = Spells.AniviaKit.GetRebirthArmorMod(ai);
+            AddBuff(ai, owner, new Rebirth(armorMod), 1, 1, 6f,
+                BuffAddType.REPLACE_EXISTING, BuffType.AURA, 0, true, false, false);
+            SpellBuffRemoveCurrent(owner);
+        }
+    }
+
+    public class Rebirth : BuffScript
+    {
+        private readonly float rebirthArmorMod;
+        private bool oneFrame;
+
+        public Rebirth(float rebirthArmorMod = -40f)
+        {
+            this.rebirthArmorMod = rebirthArmorMod;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "Rebirth",
+            BuffTextureName = "Cryophoenix_Rebirth.dds",
+            NonDispellable = true,
+        };
+
+        public override void OnActivate()
+        {
+            oneFrame = true;
+            PushCharacterData("AniviaEgg", owner, false);
+            IncHealth(owner, GetMaxHealth(owner), owner);
+
+            SetCanAttack(owner, false);
+            SetCanCast(owner, false);
+            SetCanMove(owner, false);
+
+            SpellBuffRemoveType(owner, BuffType.POISON);
+            SpellBuffRemoveType(owner, BuffType.SUPPRESSION);
+            SpellBuffRemoveType(owner, BuffType.BLIND);
+            SpellBuffRemoveType(owner, BuffType.COMBAT_DEHANCER);
+            SpellBuffRemoveType(owner, BuffType.STUN);
+            SpellBuffRemoveType(owner, BuffType.INVISIBILITY);
+            SpellBuffRemoveType(owner, BuffType.SILENCE);
+            SpellBuffRemoveType(owner, BuffType.TAUNT);
+            SpellBuffRemoveType(owner, BuffType.POLYMORPH);
+            SpellBuffRemoveType(owner, BuffType.SLOW);
+            SpellBuffRemoveType(owner, BuffType.SNARE);
+            SpellBuffRemoveType(owner, BuffType.DAMAGE);
+            SpellBuffRemoveType(owner, BuffType.SLEEP);
+            SpellBuffRemoveType(owner, BuffType.FEAR);
+            SpellBuffRemoveType(owner, BuffType.CHARM);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            TeamId teamID = GetTeamID_CS(owner);
+            SetCanAttack(owner, true);
+            SetCanCast(owner, true);
+            SetCanMove(owner, true);
+            PopAllCharacterData(owner);
+
+            if (owner is ObjAIBase ai)
+            {
+                AddBuff(ai, owner, new RebirthCooldown(), 1, 1, 240f,
+                    BuffAddType.RENEW_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
+            }
+            if (!IsDead(owner))
+            {
+                SpellEffectCreate(out _, out _, "Rebirth_cas.troy", default, teamID, 10, 0, TeamId.TEAM_UNKNOWN,
+                    default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
+            }
+        }
+
+        public override void OnUpdateStats()
+        {
+            SetCanAttack(owner, false);
+            SetCanCast(owner, false);
+            SetCanMove(owner, false);
+            IncFlatArmorMod(owner, rebirthArmorMod);
+            IncFlatSpellBlockMod(owner, rebirthArmorMod);
+            oneFrame = false;
+        }
+
+        public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        {
+            if (oneFrame)
+            {
+                damageAmount = 0f;
+            }
+        }
+    }
+
+    public class RebirthCooldown : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "RebirthCooldown",
+            BuffTextureName = "Cryophoenix_Rebirth.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (owner is ObjAIBase ai)
+            {
+                AddBuff(ai, owner, new RebirthReady(), 1, 1, 25000f,
+                    BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+            }
+        }
+    }
+
+    public class AniviaChilled : BuffScript
+    {
+        private readonly float msMod;
+        private readonly float asMod;
+
+        public AniviaChilled(float msMod = -0.2f, float asMod = 0f)
+        {
+            this.msMod = msMod;
+            this.asMod = asMod;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "Chilled",
+            BuffTextureName = "Cryophoenix_FrigidOrb.dds",
+        };
+
+        public override void OnUpdateStats()
+        {
+            if (msMod != 0f)
+            {
+                IncPercentMultiplicativeMovementSpeedMod(owner, msMod);
+            }
+            if (asMod != 0f)
+            {
+                IncPercentMultiplicativeAttackSpeedMod(owner, asMod);
+            }
+        }
+    }
+
+    public class FlashFrost : BuffScript
+    {
+        private readonly int rank;
+        private SpellMissile? flashMissileId;
+        private bool missileAlive;
+
+        public FlashFrost(int rank = 1)
+        {
+            this.rank = rank;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "Flash Frost",
+            BuffTextureName = "Cryophoenix_FrigidOrb.dds",
+            SpellToggleSlot = 1,
+        };
+
+        public override void OnActivate()
+        {
+            SetTargetingType(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, TargetingType.Self, owner);
+            missileAlive = false;
+            flashMissileId = null;
+            Orbs.AddOrUpdate(owner, this);
+        }
+
+        /// <summary>Whether the orb is passing close enough to stun this unit if it shattered now.</summary>
+        public static bool OrbNear(ObjAIBase anivia, AttackableUnit unit) =>
+            Orbs.TryGetValue(anivia, out var orb) && orb.missileAlive && orb.flashMissileId != null
+            && Vector2.Distance(orb.flashMissileId.Position, unit.Position) <= 170f + unit.CollisionRadius;
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AttackableUnit, FlashFrost> Orbs = new();
+
+        public override void OnLaunchMissile(SpellMissile missileId)
+        {
+            if (flashMissileId == null)
+            {
+                flashMissileId = missileId;
+                missileAlive = true;
+            }
+        }
+
+        public override void OnMissileEnd(string spellName, Vector3 missileEndPosition)
+        {
+            if (spellName == nameof(Spells.FlashFrostSpell) && missileAlive)
+            {
+                missileAlive = false;
+                Detonate(missileEndPosition, 230f);
+                if (owner is ObjAIBase ai)
+                {
+                    SpellBuffRemove(owner, nameof(FlashFrost), ai, 0);
+                }
+            }
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetTargetingType(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, TargetingType.Location, owner);
+            if (missileAlive && flashMissileId != null)
+            {
+                Vector3 pos = GetMissilePosFromID(flashMissileId);
+                DestroyMissile(flashMissileId);
+                missileAlive = false;
+                Detonate(pos, 210f);
+            }
+
+            if (owner is ObjAIBase ai)
+            {
+                int r = Math.Clamp(rank, 1, 5);
+                float baseCd = ai.Spells.Q.Data.Cooldown[r];
+                float cd = baseCd * (1f + GetPercentCooldownMod(ai));
+                SetSlotSpellCooldownTime(ai, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, cd);
+            }
+        }
+
+        private void Detonate(Vector3 pos, float radius)
+        {
+            if (owner is not ObjAIBase ai)
+            {
+                return;
+            }
+            var data = ai.Spells.Q.Data;
+            int r = Math.Clamp(rank, 1, 5);
+            float dmg = data.Effect1Amount[r] + GetFlatMagicDamageMod(ai) * data.Coefficient;
+            float slow = -(data.Effect3Amount[r] > 0f ? data.Effect3Amount[r] : 20f) / 100f;
+            float stunDur = data.Effect4Amount[r] > 0f ? data.Effect4Amount[r] : 1f;
+
+            TeamId teamID = GetTeamID_CS(ai);
+            SpellEffectCreate(out _, out _, "cryo_FlashFrost_tar.troy", default, teamID, 100, 0, TeamId.TEAM_UNKNOWN,
+                default, ai, false, default, default, pos, ai, default, default, true, false, false, false, false);
+
+            foreach (AttackableUnit unit in GetUnitsInArea(ai, pos, radius, Spells.AniviaKit.Enemies, default, true))
+            {
+                BreakSpellShields(unit);
+                ApplyDamage(ai, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, ai);
+                ApplyStun(ai, unit, stunDur);
+                AddBuff(ai, unit, new AniviaChilled(slow, 0f), 1, 1, 3f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+            }
+        }
+    }
+
+    public class Crystallize : BuffScript
+    {
+        public override void OnActivate()
+        {
+            SetTargetable(owner, false);
+            SetInvulnerable(owner, true);
+            SetCanAttack(owner, false);
+            SetSuppressCallForHelp(owner, true);
+            SetIgnoreCallForHelp(owner, true);
+            SetCallForHelpSuppresser(owner, true);
+            SetCanMove(owner, false);
+            SetNoRender(owner, true);
+            SetForceRenderParticles(owner, true);
+
+            if (owner is not ObjAIBase blockAi)
+            {
+                return;
+            }
+            foreach (AttackableUnit unit in GetUnitsInArea(blockAi, owner.Position3D, 100f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectFriends | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
+                default, false))
+            {
+                if (unit == owner)
+                {
+                    continue;
+                }
+                float pushDist = unit is Champion ? 120f : 250f;
+                Vector3 pushPos = IsBehind(owner, unit)
+                    ? GetPointByUnitFacingOffset(owner, pushDist, 180f)
+                    : GetPointByUnitFacingOffset(owner, pushDist, 0f);
+                if (attacker != null && attacker.Team != unit.Team)
+                {
+                    ApplyDamage(attacker, unit, 0f, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_DEFAULT, 0, 0, 1, false, false, attacker);
+                }
+                if (!GetGhosted(unit) && attacker != null)
+                {
+                    AddBuff(attacker, unit, new AniviaWallPush(pushPos), 1, 1, 0.25f,
+                        BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+                }
+            }
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetInvulnerable(owner, false);
+            if (owner is ObjAIBase blockAi)
+            {
+                ApplyDamage(blockAi, owner, 10000f, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 1, 1, 1, false, false, attacker ?? blockAi);
+            }
+        }
+
+        public override void OnUpdateStats()
+        {
+            SetTargetable(owner, false);
+            SetInvulnerable(owner, true);
+            SetCanAttack(owner, false);
+            SetCanMove(owner, false);
+        }
+    }
+
+    public class AniviaWallPush : BuffScript
+    {
+        private readonly Vector3 targetPos;
+
+        public AniviaWallPush(Vector3 targetPos = default)
+        {
+            this.targetPos = targetPos;
+        }
+
+        public override void OnActivate()
+        {
+            Move(owner, targetPos, 600f, 0f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
+                ForceMovementOrdersType.POSTPONE_CURRENT_ORDER, 250f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
+        }
+    }
+
+    public class GlacialStorm : BuffScript
+    {
+        private readonly int rank;
+        private readonly Vector3 stormPos;
+        private EffectEmitter? greenFx;
+        private EffectEmitter? redFx;
+        private float tickTimer;
+        private float checkTimer;
+
+        public GlacialStorm(int rank = 1, Vector3 stormPos = default)
+        {
+            this.rank = rank;
+            this.stormPos = stormPos;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "GlacialStorm",
+            BuffTextureName = "Cryophoenix_GlacialStorm.dds",
+            SpellToggleSlot = 4,
+        };
+
+        public override void OnActivate()
+        {
+            if (owner is ObjAIBase ai)
+            {
+                SetSlotSpellCooldownTime(ai, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, 1f);
+            }
+            SetTargetingType(3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, TargetingType.Self, owner);
+            TeamId teamOfOwner = GetTeamID_CS(owner);
+            SpellEffectCreate(out greenFx, out redFx, "cryo_storm_green_team.troy", "cryo_storm_red_team.troy",
+                teamOfOwner, 200, 0, TeamId.TEAM_UNKNOWN, default, default, false, default, default, stormPos,
+                owner, default, default, false, false, false, false, false);
+
+            ApplyStormTick(true);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (owner is ObjAIBase ai)
+            {
+                int r = Math.Clamp(ai.Spells.R.Level, 1, 3);
+                float baseCd = ai.Spells.R.Data.Cooldown[r];
+                float cd = baseCd * (1f + GetPercentCooldownMod(ai));
+                SetSlotSpellCooldownTime(ai, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, cd);
+            }
+            SetTargetingType(3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, TargetingType.Area, owner);
+            if (greenFx != null) SpellEffectRemove(greenFx);
+            if (redFx != null) SpellEffectRemove(redFx);
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (ExecutePeriodically(0.5f, ref tickTimer, false))
+            {
+                ApplyStormTick(false);
+            }
+
+            if (ExecutePeriodically(0.25f, ref checkTimer, false))
+            {
+                if (IsDead(owner) || !GetCanCast(owner) || DistanceBetweenPoints(GetUnitPosition(owner), stormPos) >= 1200f)
+                {
+                    SpellBuffRemoveCurrent(owner);
+                    return;
+                }
+                if (owner is ObjAIBase ai)
+                {
+                    int r = Math.Clamp(rank, 1, 3);
+                    float slow = -(ai.Spells.R.Data.Effect4Amount[r] > 0f ? ai.Spells.R.Data.Effect4Amount[r] : 20f) / 100f;
+                    foreach (AttackableUnit unit in GetUnitsInArea(ai, stormPos, 400f, Spells.AniviaKit.Enemies, default, true))
+                    {
+                        AddBuff(ai, unit, new AniviaChilled(slow, slow), 1, 1, 1f,
+                            BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+                    }
+                }
+            }
+        }
+
+        private void ApplyStormTick(bool initial)
+        {
+            if (owner is not ObjAIBase ai)
+            {
+                return;
+            }
+            var data = ai.Spells.R.Data;
+            int r = Math.Clamp(rank, 1, 3);
+            if (!initial)
+            {
+                float manaPerTick = data.Effect2Amount[r] * 0.5f;
+                if (GetPAR(ai, PrimaryAbilityResourceType.MANA) < manaPerTick)
+                {
+                    SpellBuffRemoveCurrent(owner);
+                    return;
+                }
+                IncPAR(ai, -manaPerTick, PrimaryAbilityResourceType.MANA);
+            }
+
+            float dmgPerTick = (data.Effect1Amount[r] + GetFlatMagicDamageMod(ai) * data.Coefficient) * 0.5f;
+            float slow = -(data.Effect4Amount[r] > 0f ? data.Effect4Amount[r] : 20f) / 100f;
+
+            foreach (AttackableUnit unit in GetUnitsInArea(ai, stormPos, 400f, Spells.AniviaKit.Enemies, default, true))
+            {
+                ApplyDamage(ai, unit, dmgPerTick, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, ai);
+                AddBuff(ai, unit, new AniviaChilled(slow, slow), 1, 1, 1f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+            }
+        }
+    }
+}
+
+namespace CharScripts
+{
+    public class CharScriptAnivia : CharScript
+    {
+        public override void OnActivate()
+        {
+            ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+            ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
+            AddBuff(owner, owner, new Buffs.RebirthReady(), 1, 1, 25000f,
+                BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+            AddBuff(owner, owner, new Buffs.RebirthMarker(), 1, 1, 25000f,
+                BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+        }
+    }
+}

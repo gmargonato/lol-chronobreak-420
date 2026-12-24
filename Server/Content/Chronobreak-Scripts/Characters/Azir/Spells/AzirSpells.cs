@@ -1,0 +1,377 @@
+#nullable enable
+using GameServerCore;
+using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+
+namespace Spells
+{
+    // Passive slot placeholder (Shurima's Legacy logic lives on Buffs.AzirPassive & CharScriptAzir).
+    public class AzirPassive : SpellScript
+    {
+    }
+
+    // UseSpell triggered when Azir clicks a destroyed turret ruin marker (AzirTowerClicker).
+    public class AzirTowerClick : SpellScript
+    {
+        public override void TargetExecute(AttackableUnit target, SpellMissile? missileNetworkID, ref HitResult hitResult)
+        {
+            if (owner.Model != "Azir") return;
+            Azir.Kit.RaiseSunDisc(owner, target);
+        }
+    }
+
+    // ---------------- Q: Conquering Sands ----------------
+    // All soldiers march to the target point; the marching itself (damage + slow) runs in CharScriptAzir.
+    public class AzirQ : SpellScript
+    {
+        public override float BotRange => Azir.Kit.QRange;
+        // Bots: the data doesn't say this is for enemies.
+        public override bool? BotWantsCast(AttackableUnit target) => target.Team != owner.Team;
+
+        private static readonly float[] BaseDamage = { 75, 105, 135, 165, 195 };
+        private const float APRatio = 0.5f;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override bool CanCast() => Azir.Kit.For(owner).Soldiers.Any(x => !x.Unit.Stats.IsDead);
+
+        public override void SelfExecute()
+        {
+            var s = Azir.Kit.For(owner);
+            int rank = System.Math.Clamp(level, 1, 5) - 1;
+            Vector2 from = owner.Position;
+            Vector2 target = GetCastSpellTargetPos(spell).ToVector2();
+            Vector2 dir = Azir.Kit.Direction(from, target, Azir.Kit.Facing(owner));
+            target = from + dir * System.Math.Min(Vector2.Distance(from, target), Azir.Kit.QRange);
+            Vector2 side = new(-dir.Y, dir.X);
+
+            s.QDamaged.Clear();
+            s.QSlowStacks.Clear();
+            s.QDamage = BaseDamage[rank] + APRatio * Azir.Kit.AP(owner);
+
+            // Soldiers line up side by side at the target, keeping their left-to-right order.
+            var soldiers = s.Soldiers.Where(x => !x.Unit.Stats.IsDead)
+                .OrderBy(x => Vector2.Dot(x.Pos - from, side)).ToList();
+            for (int i = 0; i < soldiers.Count; i++)
+            {
+                var soldier = soldiers[i];
+                Vector2 dest = target + side * ((i - (soldiers.Count - 1) / 2f) * Azir.Kit.QSpacing);
+                soldier.QHits.Clear();
+                soldier.Marching = true;
+                FaceDirection(soldier.Unit, Azir.Kit.V3(dest));
+                soldier.Unit.PlayAnimation("Run", 1f, flags: AnimationFlags.Override);
+                Move(soldier.Unit, Azir.Kit.V3(dest), Azir.Kit.QSoldierSpeed, 0, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
+                    ForceMovementOrdersType.CANCEL_ORDER, Vector2.Distance(soldier.Pos, dest), ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+                Azir.Kit.Fx(owner, "Azir_Base_Q_SoldierMoveIndicator.troy", at: dest, lifetime: 1f);
+            }
+        }
+    }
+
+    // ---------------- E: Shifting Sands ----------------
+    // Dash to the soldier nearest the cursor; hits are handled in CharScriptAzir while dashing.
+    public class AzirE : SpellScript
+    {
+        private static readonly float[] BaseDamage = { 60, 90, 120, 150, 180 };
+        private static readonly float[] BaseShield = { 80, 120, 160, 200, 240 };
+        private const float APRatio = 0.4f;
+        private const float BonusHealthRatio = 0.15f;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        private Azir.Soldier? Pick(Vector2 cursor) => Azir.Kit.For(owner).Soldiers
+            .Where(x => !x.Unit.Stats.IsDead && Vector2.Distance(owner.Position, x.Pos) <= Azir.Kit.ERange)
+            .OrderBy(x => Vector2.Distance(x.Pos, cursor)).FirstOrDefault();
+
+        public override bool CanCast() => GetCanMove(owner) && Pick(owner.Position) is not null;
+
+        public override void SelfExecute()
+        {
+            var s = Azir.Kit.For(owner);
+            int rank = System.Math.Clamp(level, 1, 5) - 1;
+            var soldier = Pick(GetCastSpellTargetPos(spell).ToVector2());
+            if (soldier is null)
+            {
+                return;
+            }
+            float baseHealth = owner.CharData.BaseHp + owner.Stats.HealthPerLevel * (GetLevel(owner) - 1);
+            float bonusHealth = owner.Stats.HealthPoints.Total - baseHealth;
+            s.EDamage = BaseDamage[rank] + APRatio * Azir.Kit.AP(owner);
+            s.EShield = BaseShield[rank] + BonusHealthRatio * System.Math.Max(0, bonusHealth);
+            s.EHits.Clear();
+
+            Vector2 dest = soldier.Pos;
+            float distance = Vector2.Distance(owner.Position, dest);
+            s.Dashing = true;
+            s.DashTimeout = Azir.Kit.Now + distance / Azir.Kit.EDashSpeed + 0.5f;
+            FaceDirection(owner, Azir.Kit.V3(dest));
+            owner.PlayAnimation("Spell3_Dash", 1f, flags: AnimationFlags.Override);
+            Azir.Kit.Fx(owner, "Azir_Base_E_SelfDustTrail.troy", owner, lifetime: distance / Azir.Kit.EDashSpeed + 0.3f);
+            Move(owner, Azir.Kit.V3(dest), Azir.Kit.EDashSpeed, 0, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
+                ForceMovementOrdersType.CANCEL_ORDER, distance, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+        }
+    }
+
+    // ---------------- R: Emperor's Divide ----------------
+    // A wall of soldiers appears behind Azir and charges forward; CharScriptAzir runs the wall.
+    public class AzirR : SpellScript
+    {
+        // Bots: push away a champion that is close.
+        public override float BotRange => 350f;
+        public override bool? BotWantsCast(AttackableUnit target) => target is Champion && target.Team != owner.Team;
+
+        private static readonly float[] BaseDamage = { 150, 225, 300 };
+        private static readonly int[] SoldierCount = { 4, 5, 6 };
+        private static readonly float[] StandTime = { 5, 6, 7 };
+        private const float APRatio = 0.6f;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            var s = Azir.Kit.For(owner);
+            int rank = System.Math.Clamp(level, 1, 3) - 1;
+            Vector2 from = owner.Position;
+            Vector2 dir = Azir.Kit.Direction(from, GetCastSpellTargetPos(spell).ToVector2(), Azir.Kit.Facing(owner));
+            Vector2 side = new(-dir.Y, dir.X);
+
+            // Only one wall at a time (the cooldown makes overlap unlikely anyway).
+            if (s.Wall is { } old)
+            {
+                foreach (var u in old.Units)
+                    if (!u.Stats.IsDead) ApplyDamage(u, u, 99999, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 1, 0, 0, true, true);
+            }
+
+            int count = SoldierCount[rank];
+            var wall = new Azir.Wall
+            {
+                Start = from - dir * Azir.Kit.WallBehind,
+                Dir = dir,
+                Side = side,
+                HalfWidth = count * Azir.Kit.WallSpacing / 2f,
+                Travel = Azir.Kit.WallTravel,
+                StandTime = StandTime[rank],
+                Damage = BaseDamage[rank] + APRatio * Azir.Kit.AP(owner),
+            };
+            for (int i = 0; i < count; i++)
+            {
+                float offset = (i - (count - 1) / 2f) * Azir.Kit.WallSpacing;
+                Vector2 start = wall.Start + side * offset;
+                Vector2 end = start + dir * wall.Travel;
+                var unit = AddMinion(owner, "AzirUltSoldier", "AzirUltSoldier", start, owner.Team, owner.SkinID,
+                    true, false, false, true, "", true, 1, 0, null, (SpellDataFlags)33554432);
+                unit.UpdateMoveOrder(OrderType.Stop);
+                FaceDirection(unit, Azir.Kit.V3(end));
+                unit.PlayAnimation("Run", 1f, flags: AnimationFlags.Override);
+                Azir.Kit.Fx(owner, "Azir_Base_R_SoldierCape.troy", unit, lifetime: wall.Travel / Azir.Kit.WallSpeed + wall.StandTime);
+                Move(unit, Azir.Kit.V3(end), Azir.Kit.WallSpeed, 0, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
+                    ForceMovementOrdersType.CANCEL_ORDER, wall.Travel, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
+                wall.Units.Add(unit);
+            }
+            s.Wall = wall;
+            Azir.Kit.Fx(owner, "Azir_Base_R_Ult_Cas_01.troy", owner, lifetime: 1.5f);
+        }
+    }
+}
+
+namespace Buffs
+{
+    public class AzirPassive : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "AzirPassive",
+            BuffTextureName = "Azir_Passive.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnUpdateStats()
+        {
+            float cdr = Azir.Kit.CDR(owner);
+            if (cdr > 0f)
+            {
+                IncPercentAttackSpeedMod(owner, cdr * Azir.Kit.WillOfEmperorASPerCDR);
+            }
+        }
+
+        public override void OnUpdateActions()
+        {
+            SetBuffToolTipVar(1, Azir.Kit.CDR(owner) * 100f * Azir.Kit.WillOfEmperorASPerCDR);
+        }
+    }
+
+    public class AzirPassiveAvailable : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "AzirPassiveAvailable",
+            BuffTextureName = "Azir_Passive.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+    }
+
+    public class AzirW : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "AzirW",
+            BuffTextureName = "Azir_W.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+    }
+
+    public class AzirWRecharge : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (!expired)
+            {
+                return;
+            }
+            var azir = (ObjAIBase)owner;
+            if (Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo)
+            {
+                AddBuff(azir, owner, new AzirW(), Azir.Kit.WMaxAmmo, 1, 25000,
+                    BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            }
+            if (Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo)
+            {
+                AddBuff(azir, owner, new AzirWRecharge(), 1, 1, Azir.Kit.WRechargeSeconds(azir),
+                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
+            }
+        }
+    }
+
+    public class AzirQSlow : BuffScript
+    {
+        private readonly float slow;
+        public AzirQSlow(float slow = 0) { this.slow = slow; }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "AzirQSlow",
+            BuffTextureName = "Azir_Q.dds",
+            AutoBuffActivateEffect = new[] { "GLOBAL_SLOW.TROY", },
+            PopupMessage = new[] { "game_floatingtext_Slowed", },
+        };
+
+        public override void OnUpdateStats() => IncPercentMultiplicativeMovementSpeedMod(owner, -slow);
+    }
+
+    public class AzirEKnockup : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "AzirEKnockup",
+            BuffTextureName = "Azir_E.dds",
+            PopupMessage = new[] { "game_floatingtext_Knockup", },
+        };
+
+        public override void OnActivate()
+        {
+            Vector3 bouncePos = GetRandomPointInAreaUnit(owner, 10, 10);
+            Move(owner, bouncePos, 10, 20, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
+                ForceMovementOrdersType.CANCEL_ORDER, 10, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+            ApplyAssistMarker(attacker, owner, 10);
+            OnUpdateStats();
+        }
+
+        public override void OnUpdateStats()
+        {
+            SetCanAttack(owner, false);
+            SetCanCast(owner, false);
+            SetCanMove(owner, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetCanAttack(owner, true);
+            SetCanCast(owner, true);
+            SetCanMove(owner, true);
+        }
+    }
+
+    public class AzirEShield : BuffScript
+    {
+        private readonly float amount;
+        private Shield? shield;
+        private EffectEmitter? fx;
+        public AzirEShield(float amount = 0) { this.amount = amount; }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "AzirEShield",
+            BuffTextureName = "Azir_E.dds",
+        };
+
+        public override void OnActivate()
+        {
+            shield = AddShield((ObjAIBase)owner, owner, amount, true, true);
+            fx = Azir.Kit.Fx((ObjAIBase)owner, "Azir_Base_E_Shield.troy", owner, lifetime: Azir.Kit.EShieldDuration);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (shield is not null) RemoveShield(owner, shield);
+            fx?.SetToRemove();
+        }
+    }
+
+    public class AzirRBump : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "AzirRBump",
+            BuffTextureName = "Azir_R.dds",
+        };
+
+        public override void OnActivate() => OnUpdateStats();
+
+        public override void OnUpdateStats()
+        {
+            SetCanAttack(owner, false);
+            SetCanMove(owner, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetCanAttack(owner, true);
+            SetCanMove(owner, true);
+        }
+    }
+
+    public class AzirRHaste : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "AzirRHaste",
+            BuffTextureName = "Azir_R.dds",
+            AutoBuffActivateEffect = new[] { "Azir_base_R_buff.troy", },
+        };
+
+        public override void OnUpdateStats() => IncPercentMovementSpeedMod(owner, Azir.Kit.WallHaste);
+    }
+}

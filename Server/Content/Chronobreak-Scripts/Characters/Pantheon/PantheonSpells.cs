@@ -1,0 +1,615 @@
+// Adapted for Chronobreak from PatateslerinAdami/TestGrounds 35cf3aba
+// (Content/LeagueSandbox-Scripts/Characters/Pantheon).
+// Numbers come from the 4.20 spell data: PantheonQ.ini, PantheonW.ini, PantheonE.ini,
+// PantheonRJump.ini, PantheonRFall.ini. EffectNAmount is 1-based (index 0 is Level0).
+using GameServerCore;
+using Chronobreak.GameServer.GameObjects.SpellNS;
+using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+
+namespace Spells
+{
+    // Q — Spear Shot. Missile comes from the spell data. Effect2 is the base damage.
+    // Coefficient (1.3) is the bonus-AD ratio.
+    public class PantheonQ : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float bonusAd = GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner);
+            float damage = data.Effect2Amount[rank] + bonusAd * data.Coefficient;
+            bool execute = GetBuffCountFromCaster(owner, owner, nameof(Buffs.PantheonEpassive)) > 0
+                && target.Stats.CurrentHealth < target.Stats.HealthPoints.Total * 0.15f;
+            if (execute)
+            {
+                // Certain Death grants 1.5x damage on Spear Shot against targets below 15% Health.
+                damage *= 1.5f;
+                hitResult = HitResult.HIT_Critical;
+            }
+            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL,
+                1, 0, 0, false, execute, attacker);
+        }
+    }
+
+    // W — Aegis of Zeonia. Leap, then magic damage and a stun once the dash lands.
+    public class PantheonW : SpellScript
+    {
+        private const float MaxLeapRange = 600f;
+        private const float CloseRange = 75f;
+        private const float LandingBuffer = 125f;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override bool CanCast() => GetCanMove(owner) && GetCanCast(owner);
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float stun = data.Effect2Amount[rank];
+
+            Vector3 delta = target.Position3D - owner.Position3D;
+            delta.Y = 0;
+            float distance = delta.Length();
+            float capped = System.Math.Min(distance, MaxLeapRange);
+            float travel = capped;
+            if (distance >= CloseRange)
+            {
+                travel = System.Math.Max(0f, capped - target.CollisionRadius - LandingBuffer);
+            }
+            float anim = distance >= CloseRange ? (capped >= CloseRange ? System.Math.Max(0f, capped - target.CollisionRadius - LandingBuffer) : capped) / 750f : distance / 650f;
+            anim = System.Math.Clamp(anim, 0.5f, 1.25f);
+            PlayAnimation("Spell2", anim, owner, false, false, true);
+
+            var leap = new Buffs.PantheonWLeap(target, damage, stun);
+            AddBuff(owner, owner, leap, 1, 1, 1.5f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            if (travel < 1f || distance < 1f)
+            {
+                leap.Land();
+                return;
+            }
+
+            (float gravity, float speed) = Leap(capped);
+            Vector3 dest = owner.Position3D + Vector3.Normalize(delta) * travel;
+            FaceDirection(owner, dest);
+            owner.DashToLocation(dest.ToVector2(), speed, gravity, true, false);
+            CreateTimer(System.Math.Max(0.05f, travel / speed) + 0.1f, leap.Land, false, false);
+        }
+
+        private static (float Gravity, float Speed) Leap(float dist)
+        {
+            if (dist >= 600f) return (120f, 2300f);
+            if (dist >= 500f) return (140f, 2150f);
+            if (dist >= 375f) return (160f, 2000f);
+            if (dist >= 275f) return (200f, 1900f);
+            if (dist >= 175f) return (240f, 1800f);
+            if (dist >= 75f) return (300f, 1750f);
+            return (600f, 1700f);
+        }
+    }
+
+    // E — Heartseeker Strike. The cone channel is ExtraSpell1 (slot 0).
+    public class PantheonE : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            Vector3 aim = GetSpellTargetPos(spell);
+            StopMove(owner);
+            FaceDirection(owner, aim);
+            SpellCast(owner, default, aim, aim, 0, SpellSlotType.ExtraSlots, rank, true, false, false, false);
+            PantheonKit.EnsureCertainDeath(owner);
+        }
+    }
+
+    public class PantheonEChannel : SpellScript
+    {
+        private const float HalfAngle = 35f;
+        private const float ConeRange = 675f;
+        private Vector3 aim;
+        private int strikes;
+        private float nextStrike;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            ChannelDuration = 0.75f,
+            NotSingleTargetSpell = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+        };
+
+        public override void ChannelingStart()
+        {
+            aim = GetSpellTargetPos(spell) - owner.Position3D;
+            aim.Y = 0;
+            strikes = 0;
+            nextStrike = 0f;
+            AddBuff(owner, owner, new Buffs.PantheonESound(), 1, 1, 0.75f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            Strike();
+        }
+
+        public override void ChannelingUpdateActions()
+        {
+            if (GetGameTime() < nextStrike)
+            {
+                return;
+            }
+            Strike();
+        }
+
+        public override void ChannelingSuccessStop() => SpellBuffRemove(owner, nameof(Buffs.PantheonESound), owner, 0);
+
+        public override void ChannelingCancelStop() => SpellBuffRemove(owner, nameof(Buffs.PantheonESound), owner, 0);
+
+        private void Strike()
+        {
+            if (strikes >= 3 || owner.Stats.IsDead)
+            {
+                return;
+            }
+            strikes++;
+            nextStrike = GetGameTime() + 0.25f;
+            int rank = System.Math.Clamp(owner.Spells.E.Level, 1, 5);
+            // The channel spell's Coefficient is 0. The AD ratio lives on PantheonE (0.5).
+            var data = owner.Spells.E.Data;
+            float bonusAd = GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner);
+            float damage = data.Effect1Amount[rank] + bonusAd * data.Coefficient;
+            var flags = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
+            foreach (var unit in GetUnitsInArea(owner, owner.Position3D, ConeRange, flags, default, true))
+            {
+                if (!InCone(unit))
+                {
+                    continue;
+                }
+                float dealt = unit is Champion ? damage * 2f : damage;
+                ApplyDamage(owner, unit, dealt, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, owner);
+            }
+        }
+
+        private bool InCone(AttackableUnit unit)
+        {
+            Vector3 delta = unit.Position3D - owner.Position3D;
+            delta.Y = 0;
+            if (delta.LengthSquared() < 1f || delta.Length() > ConeRange || aim.LengthSquared() < 1f)
+            {
+                return false;
+            }
+            float dot = System.Math.Clamp(Vector3.Dot(Vector3.Normalize(aim), Vector3.Normalize(delta)), -1f, 1f);
+            float degrees = System.MathF.Acos(dot) * (180f / System.MathF.PI);
+            return degrees <= HalfAngle;
+        }
+    }
+
+    // R — Grand Skyfall. 2 second channel, then the fall spell (ExtraSpell2, slot 1).
+    public class PantheonRJump : SpellScript
+    {
+        private Vector3 targetPos;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            ChannelDuration = 2f,
+            NotSingleTargetSpell = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = true,
+            CastingBreaksStealth = true,
+            IsDamagingSpell = true,
+        };
+
+        public override void ChannelingStart()
+        {
+            targetPos = GetSpellTargetPos(spell);
+            FaceDirection(owner, targetPos);
+            PantheonKit.SealBasics(owner, true);
+            PantheonKit.AddCounter(owner);
+        }
+
+        public override void ChannelingSuccessStop()
+        {
+            int rank = System.Math.Clamp(level, 1, 3);
+            AddPosPerceptionBubble(owner.Team, 700f, targetPos, 6f, null, false);
+            SpellCast(owner, default, targetPos, targetPos, 1, SpellSlotType.ExtraSlots, rank, true, false, false, true);
+        }
+
+        public override void ChannelingCancelStop()
+        {
+            PantheonKit.SealBasics(owner, false);
+            int rank = System.Math.Clamp(owner.Spells.R.Level, 1, 3);
+            SetSlotSpellCooldownTimeVer2(30f, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner, true);
+            IncPAR(owner, owner.Spells.R.Data.Effect3Amount[rank], PrimaryAbilityResourceType.MANA);
+        }
+    }
+
+    public class PantheonRFall : SpellScript
+    {
+        private const float InnerRadius = 250f;
+        private Vector3 landPos;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            ChannelDuration = 1.5f,
+            NotSingleTargetSpell = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+        };
+
+        public override void ChannelingStart()
+        {
+            landPos = GetSpellTargetPos(spell);
+            AddBuff(owner, owner, new Buffs.PantheonRJump(), 1, 1, 2f,
+                BuffAddType.REPLACE_EXISTING, BuffType.AURA, 0, true, false, false);
+        }
+
+        public override void ChannelingSuccessStop()
+        {
+            SpellBuffRemove(owner, nameof(Buffs.PantheonRJump), owner, 0);
+            TeleportToPosition(owner, landPos);
+            PantheonKit.SealBasics(owner, false);
+            Impact();
+        }
+
+        public override void ChannelingCancelStop()
+        {
+            SpellBuffRemove(owner, nameof(Buffs.PantheonRJump), owner, 0);
+            PantheonKit.SealBasics(owner, false);
+        }
+
+        private void Impact()
+        {
+            int rank = System.Math.Clamp(owner.Spells.R.Level, 1, 3);
+            var data = owner.Spells.R.Data;
+            float ap = GetFlatMagicDamageMod(owner);
+            float maxDamage = data.Effect1Amount[rank] + ap * data.Coefficient;
+            float minDamage = data.Effect1Amount[rank] * 0.5f + ap * data.Coefficient * 0.5f;
+            float outer = spell.Data.CastRadius[0] > 1f ? spell.Data.CastRadius[0] : 700f;
+            float slow = -data.Effect4Amount[rank] / 100f;
+            var flags = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
+            foreach (var unit in GetUnitsInArea(owner, owner.Position3D, outer, flags, default, true))
+            {
+                float distance = DistanceBetweenObjects(owner, unit);
+                float damage;
+                if (distance <= InnerRadius)
+                {
+                    damage = maxDamage;
+                }
+                else
+                {
+                    float span = System.Math.Max(1f, outer - InnerRadius);
+                    float factor = 1f - ((distance - InnerRadius) / span);
+                    factor = System.Math.Clamp(factor, 0f, 1f);
+                    damage = minDamage + factor * (maxDamage - minDamage);
+                }
+                ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, owner);
+                AddBuff(owner, unit, new Buffs.PantheonSkyfallSlow(slow), 1, 1, 1f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+            }
+        }
+    }
+
+    internal static class PantheonKit
+    {
+        public static void SealBasics(ObjAIBase pantheon, bool isSealed)
+        {
+            SealSpellSlot(0, SpellSlotType.SpellSlots, pantheon, isSealed, SpellbookType.SPELLBOOK_CHAMPION);
+            SealSpellSlot(1, SpellSlotType.SpellSlots, pantheon, isSealed, SpellbookType.SPELLBOOK_CHAMPION);
+            SealSpellSlot(2, SpellSlotType.SpellSlots, pantheon, isSealed, SpellbookType.SPELLBOOK_CHAMPION);
+        }
+
+        public static void AddCounter(ObjAIBase pantheon)
+        {
+            int stacks = GetBuffCountFromCaster(pantheon, pantheon, nameof(Buffs.PantheonpassiveCounter));
+            bool shielded = GetBuffCountFromCaster(pantheon, pantheon, nameof(Buffs.PantheonpassiveShield)) > 0;
+            if (shielded && stacks == 3)
+            {
+                return;
+            }
+            AddBuff(pantheon, pantheon, new Buffs.PantheonpassiveCounter(), 4, 1, 25000,
+                BuffAddType.STACKS_AND_OVERLAPS, BuffType.AURA, 0, true, false, false);
+        }
+
+        public static void EnsureCertainDeath(ObjAIBase pantheon)
+        {
+            if (GetSlotSpellLevel(pantheon, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) <= 0)
+            {
+                return;
+            }
+            if (GetBuffCountFromCaster(pantheon, pantheon, nameof(Buffs.PantheonEpassive)) > 0)
+            {
+                return;
+            }
+            AddBuff(pantheon, pantheon, new Buffs.PantheonEpassive(), 1, 1, 25000,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+    }
+}
+
+namespace Buffs
+{
+    public class PantheonWLeap : BuffScript
+    {
+        private readonly AttackableUnit victim;
+        private readonly float damage;
+        private readonly float stun;
+        private bool landed;
+
+        public PantheonWLeap(AttackableUnit victim, float damage = 0, float stun = 1f)
+        {
+            this.victim = victim;
+            this.damage = damage;
+            this.stun = stun;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "PantheonWLeap",
+        };
+
+        public override void OnMoveSuccess() => Land();
+
+        public override void OnMoveFailure() => Land();
+
+        public void Land()
+        {
+            if (landed)
+            {
+                return;
+            }
+            landed = true;
+            if (owner is ObjAIBase body)
+            {
+                body.StopAnimation("Spell2", fade: true);
+            }
+            if (victim == null || victim.Stats.IsDead || owner.Stats.IsDead)
+            {
+                return;
+            }
+            ApplyDamage((ObjAIBase)attacker, victim, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
+                1, 0, 0, false, false, (ObjAIBase)attacker);
+            ApplyStun((ObjAIBase)attacker, victim, stun);
+            AddBuff((ObjAIBase)attacker, owner, new PantheonpassiveShield(), 1, 1, 25000,
+                BuffAddType.REPLACE_EXISTING, BuffType.AURA, 0, true, false, false);
+            if (victim is Champion && victim.Team != owner.Team)
+            {
+                IssueOrder(owner, OrderType.AttackTo, default, victim);
+            }
+        }
+    }
+
+    public class PantheonEpassive : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "PantheonCertainDeath",
+            BuffTextureName = "Pantheon_CD.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnPreDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        {
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK)
+            {
+                return;
+            }
+            if (target.Stats.CurrentHealth >= target.Stats.HealthPoints.Total * 0.15f)
+            {
+                return;
+            }
+            damageAmount = GetTotalAttackDamage(owner) * 2f;
+        }
+    }
+
+    public class PantheonESound : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateAttachBoneName = new[] { "L_BUFFBONE_GLB_HAND_LOC" },
+            AutoBuffActivateEffect = new[] { "Pantheon_Base_E_cas.troy" },
+            BuffName = "Pantheon HeartseekerSound",
+            BuffTextureName = "Pantheon_HSS.dds",
+        };
+    }
+
+    public class PantheonpassiveCounter : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "Pantheon Aegis Counter",
+            BuffTextureName = "Pantheon_AOZ_Charging.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnActivate()
+        {
+            if (GetBuffCountFromCaster(owner, attacker, nameof(PantheonpassiveCounter)) < 4)
+            {
+                return;
+            }
+            if (GetBuffCountFromCaster(owner, attacker, nameof(PantheonpassiveShield)) > 0)
+            {
+                return;
+            }
+            AddBuff((ObjAIBase)attacker, owner, new PantheonpassiveShield(), 1, 1, 25000,
+                BuffAddType.REPLACE_EXISTING, BuffType.AURA, 0, true, false, false);
+            SpellBuffClear(owner, nameof(PantheonpassiveCounter));
+        }
+    }
+
+    public class PantheonpassiveShield : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateAttachBoneName = new[] { "C_BUFFBONE_GLB_CENTER_LOC" },
+            AutoBuffActivateEffect = new[] { "pantheon_aoz_passive.troy" },
+            BuffName = "PantheonAegisShield",
+            BuffTextureName = "Pantheon_AOZ.dds",
+            NonDispellable = true,
+        };
+
+        public override void OnBeingHit(ObjAIBase attacker, ref float damageAmount, DamageType damageType,
+            DamageSource damageSource, HitResult hitResult)
+        {
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK)
+            {
+                return;
+            }
+            if (hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
+            {
+                return;
+            }
+            if (attacker.Team == owner.Team)
+            {
+                return;
+            }
+            damageAmount = 0f;
+            SpellBuffRemove(owner, nameof(PantheonpassiveShield), attacker, 0);
+            Say(owner, "game_lua_Aegis_Block");
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (GetBuffCountFromCaster(owner, owner, nameof(PantheonpassiveCounter)) < 4)
+            {
+                return;
+            }
+            if (owner is not ObjAIBase body)
+            {
+                return;
+            }
+            AddBuff(body, owner, new PantheonpassiveShield(), 1, 1, 25000,
+                BuffAddType.REPLACE_EXISTING, BuffType.AURA, 0, true, false, false);
+            SpellBuffClear(owner, nameof(PantheonpassiveCounter));
+        }
+    }
+
+    public class PantheonRJump : BuffScript
+    {
+        private float hideAt;
+        private bool hidden;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "Pantheon Grand Skyfall",
+            BuffTextureName = "Pantheon_GrandSkyfall.dds",
+        };
+
+        public override void OnActivate()
+        {
+            hideAt = GetGameTime() + 0.15f;
+        }
+
+        public override void OnUpdateStats()
+        {
+            if (GetGameTime() < hideAt)
+            {
+                return;
+            }
+            hidden = true;
+            SetCanAttack(owner, false);
+            SetTargetable(owner, false);
+            SetNoRender(owner, true);
+            SetInvulnerable(owner, true);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (!hidden)
+            {
+                return;
+            }
+            SetCanAttack(owner, true);
+            SetTargetable(owner, true);
+            SetNoRender(owner, false);
+            SetInvulnerable(owner, false);
+        }
+    }
+
+    public class PantheonSkyfallSlow : BuffScript
+    {
+        private readonly float moveSpeedMod;
+
+        public PantheonSkyfallSlow(float moveSpeedMod = -0.35f)
+        {
+            this.moveSpeedMod = moveSpeedMod;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateEffect = new[] { "GLOBAL_SLOW.TROY" },
+            BuffName = "PantheonSkyfallSlow",
+            BuffTextureName = "Pantheon_GrandSkyfall.dds",
+            PopupMessage = new[] { "game_floatingtext_Slowed" },
+        };
+
+        public override void OnUpdateStats()
+        {
+            IncPercentMultiplicativeMovementSpeedMod(owner, moveSpeedMod);
+        }
+    }
+}
+
+namespace CharScripts
+{
+    public class CharScriptPantheon : CharScript
+    {
+        public override void OnActivate()
+        {
+            ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
+            ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+            Spells.PantheonKit.EnsureCertainDeath(owner);
+        }
+
+        public override void OnUpdateActions()
+        {
+            float bonusAd = GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner);
+            SetSpellToolTipVar(bonusAd * owner.Spells.Q.Data.Coefficient, 1, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner);
+            SetSpellToolTipVar(bonusAd * owner.Spells.E.Data.Coefficient, 1, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner);
+        }
+
+        public override void OnLevelUpSpell(int slot)
+        {
+            if (slot == 2)
+            {
+                Spells.PantheonKit.EnsureCertainDeath(owner);
+            }
+        }
+
+        public override void OnSpellCast(Spell spell, string spellName, SpellScriptMetadata spellVars)
+        {
+            if (spellName is nameof(Spells.PantheonQ) or nameof(Spells.PantheonE))
+            {
+                Spells.PantheonKit.AddCounter(owner);
+            }
+        }
+
+        public override void OnLaunchAttack(AttackableUnit target)
+        {
+            Spells.PantheonKit.AddCounter(owner);
+        }
+    }
+}

@@ -1,0 +1,5 @@
+{
+    "clientLocation": "__ROOT__/Client/RADS/solutions/lol_game_client_sln/releases/0.0.1.68/deploy",
+    "syncDravenHud": true,
+    "autoStartClient": true
+}

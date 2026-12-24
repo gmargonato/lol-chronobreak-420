@@ -1,0 +1,464 @@
+// Adapted for Chronobreak from PatateslerinAdami/TestGrounds 35cf3aba.
+// Numbers come from the 4.20 spell data. EffectNAmount is 1-based (index 0 is Level0).
+// DianaArcThrow is a circle missile: the engine never calls TargetExecute for CastType 4,
+// so the crescent hit is a proximity test on the missile while it sweeps.
+using System;
+using GameServerCore;
+using Chronobreak.GameServer.GameObjects.SpellNS;
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
+
+namespace Spells
+{
+    static class DianaKit
+    {
+        public const SpellDataFlags Enemies =
+            SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
+        public static readonly Dictionary<uint, HashSet<uint>> ArcHits = new();
+        public static readonly Dictionary<uint, int> OrbsPopped = new();
+        public static readonly Dictionary<uint, float> ShieldBase = new();
+        public static readonly Dictionary<uint, float> ShieldEnd = new();
+        public static readonly HashSet<uint> PoppedMissiles = new();
+    }
+
+    public class DianaPassive : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+        };
+    }
+
+    // ExtraSpell2 & ExtraSpell3 — basic attack animation slots (passive cleave is handled in CharScriptDiana.OnHitUnit).
+    public class DianaBasicAttack2 : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+        };
+    }
+
+    public class DianaBasicAttack3 : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+        };
+    }
+
+    // Q — Crescent Strike. ExtraSpell1 is the sweeping bolt. ExtraSpell7 is a visual outer band.
+    public class DianaArc : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            DianaKit.ArcHits[owner.NetId] = new HashSet<uint>();
+            Vector3 start = GetUnitPosition(owner);
+            Vector3 end = GetCastSpellTargetPos(spell);
+            Vector3 delta = end - start;
+            delta.Y = 0;
+            const float reach = 900f;
+            if (delta.Length() > reach && delta.Length() > 1f)
+            {
+                end = start + Vector3.Normalize(delta) * reach;
+                end.Y = start.Y;
+            }
+            FaceDirection(owner, end);
+            SpellCast(owner, default, end, end, 0, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+            SpellCast(owner, default, end, end, 6, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+        }
+    }
+
+    public class DianaArcThrow : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void OnMissileUpdate(SpellMissile missile)
+        {
+            if (!DianaKit.ArcHits.TryGetValue(owner.NetId, out HashSet<uint> hit))
+            {
+                hit = DianaKit.ArcHits[owner.NetId] = new HashSet<uint>();
+            }
+            var data = owner.Spells.Q.Data;
+            int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
+            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, missile.Position3D, 160f, DianaKit.Enemies, default, true))
+            {
+                if (unit.Stats.IsDead || !hit.Add(unit.NetId))
+                {
+                    continue;
+                }
+                ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
+                AddBuff(owner, unit, new Buffs.DianaMoonlight(), 1, 1, data.Effect4Amount[rank],
+                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
+            }
+        }
+
+        public override void OnMissileEnd(string spellName, Vector3 missileEndPosition)
+        {
+            AddPosPerceptionBubble(owner.Team, 400f, missileEndPosition, 2f, null, false);
+        }
+    }
+
+    public class DianaArcThrowOuter : SpellScript
+    {
+    }
+
+    // W — Pale Cascade. Three orbs are circle missiles parked around Diana.
+    public class DianaOrbs : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float shield = data.Effect3Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient2;
+            DianaKit.OrbsPopped[owner.NetId] = 0;
+            DianaKit.ShieldBase[owner.NetId] = shield;
+            DianaKit.ShieldEnd[owner.NetId] = GetTime() + data.Effect1Amount[rank];
+            AddBuff(owner, owner, new Buffs.DianaOrbs(), 1, 1, data.Effect1Amount[rank],
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            AddBuff(owner, owner, new Buffs.DianaShield(shield), 1, 1, data.Effect1Amount[rank],
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            for (int i = 0; i < 3; i++)
+            {
+                Vector3 pos = GetPointByUnitFacingOffset(owner, 150f, i * 120f);
+                SpellCast(owner, default, pos, pos, 3, SpellSlotType.ExtraSlots, level, true, true, false, false, false, true, pos);
+            }
+        }
+    }
+
+    public class DianaOrbsMissile : SpellScript
+    {
+        public override void OnMissileUpdate(SpellMissile missile)
+        {
+            if (missile.TimeSinceCreation < 0.4f || !DianaKit.PoppedMissiles.Add(missile.NetId))
+            {
+                return;
+            }
+            bool armed = false;
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, missile.Position3D, 150f, DianaKit.Enemies, default, true))
+            {
+                if (!unit.Stats.IsDead)
+                {
+                    armed = true;
+                    break;
+                }
+            }
+            if (!armed)
+            {
+                DianaKit.PoppedMissiles.Remove(missile.NetId);
+                return;
+            }
+            var data = owner.Spells.W.Data;
+            int rank = Math.Clamp(owner.Spells.W.Level, 1, 5);
+            float damage = data.Effect2Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, missile.Position3D, 175f, DianaKit.Enemies, default, true))
+            {
+                if (!unit.Stats.IsDead)
+                {
+                    ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
+                }
+            }
+            DestroyMissile(missile);
+            int popped = DianaKit.OrbsPopped.TryGetValue(owner.NetId, out int n) ? n + 1 : 1;
+            DianaKit.OrbsPopped[owner.NetId] = popped;
+            if (popped < 3 || !DianaKit.ShieldBase.TryGetValue(owner.NetId, out float shield))
+            {
+                return;
+            }
+            float left = DianaKit.ShieldEnd.TryGetValue(owner.NetId, out float end) ? Math.Max(0.1f, end - GetTime()) : 1f;
+            SpellBuffRemove(owner, nameof(Buffs.DianaShield), owner, 0);
+            AddBuff(owner, owner, new Buffs.DianaShield(shield * 2f), 1, 1, left,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+
+        public override void OnMissileEnd(SpellMissile missile) => DianaKit.PoppedMissiles.Remove(missile.NetId);
+    }
+
+    // E — Moonfall. Pull, then the ini slow. The old 0.5s stun is not stacked on top of that.
+    public class DianaVortex : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            if (target is BaseTurret || target.Stats.IsDead)
+            {
+                return;
+            }
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            Vector3 from = GetUnitPosition(target);
+            Vector3 to = GetUnitPosition(owner);
+            Vector3 delta = to - from;
+            delta.Y = 0;
+            float length = delta.Length();
+            if (length > 100f)
+            {
+                Vector3 land = from + delta / length * (length - 100f);
+                land.Y = from.Y;
+                target.DashToLocation(land.ToVector2(), 1200f, 0, false, false);
+            }
+            AddBuff(owner, target, new Buffs.DianaVortexStun(-data.Effect1Amount[rank] / 100f), 1, 1, data.Effect2Amount[rank],
+                BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+        }
+    }
+
+    // R — Lunar Rush.
+    public class DianaTeleport : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+        };
+
+        public override bool CanCast() => GetCanMove(owner) && GetCanCast(owner);
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            float damage = spell.Data.Effect2Amount[rank] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+            bool marked = GetBuffCountFromCaster(target, owner, nameof(Buffs.DianaMoonlight)) > 0;
+            Vector3 start = GetUnitPosition(owner);
+            Vector3 destination = LandShort(start, GetUnitPosition(target), 75f);
+            Vector3 flat = destination - start;
+            flat.Y = 0;
+            float distance = flat.Length();
+            if (distance > 1f)
+            {
+                owner.DashToLocation(destination.ToVector2(), 2500f, 0, false, false);
+            }
+            AttackableUnit victim = target;
+            Spell rush = spell;
+            CreateTimer(Math.Max(0.05f, distance / 2500f), () =>
+            {
+                if (!victim.Stats.IsDead)
+                {
+                    ApplyDamage(owner, victim, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
+                }
+                if (marked)
+                {
+                    rush.SetCooldown(0);
+                }
+                foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, 2500f, DianaKit.Enemies, default, true))
+                {
+                    if (GetBuffCountFromCaster(unit, owner, nameof(Buffs.DianaMoonlight)) > 0)
+                    {
+                        SpellBuffRemove(unit, nameof(Buffs.DianaMoonlight), owner, 0);
+                    }
+                }
+            }, false, false);
+        }
+
+        static Vector3 LandShort(Vector3 from, Vector3 to, float stopShort)
+        {
+            Vector3 delta = to - from;
+            delta.Y = 0;
+            float length = delta.Length();
+            if (length <= stopShort || length < 1f)
+            {
+                return from;
+            }
+            Vector3 land = from + delta / length * (length - stopShort);
+            land.Y = from.Y;
+            return land;
+        }
+    }
+}
+
+namespace Buffs
+{
+    public class DianaPassive : BuffScript
+    {
+        private static readonly float[] CleaveBaseDamage =
+        {
+            20, 25, 30, 35, 40, 50, 60, 70, 80, 90, 105, 120, 135, 155, 175, 200, 225, 250
+        };
+
+        public static float GetCleaveDamage(ObjAIBase diana)
+        {
+            int championLevel = Math.Clamp(GetLevel(diana), 1, 18);
+            return CleaveBaseDamage[championLevel - 1] + GetFlatMagicDamageMod(diana) * 0.8f;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "DianaPassive",
+            BuffTextureName = "Diana_Passive_LunarBlade.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnUpdateStats()
+        {
+            IncPercentAttackSpeedMod(owner, 0.2f);
+        }
+
+        public override void OnUpdateActions()
+        {
+            SetBuffToolTipVar(1, GetCleaveDamage((ObjAIBase)owner));
+        }
+    }
+
+    public class DianaCombatBuff : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "DianaCombatBuff",
+            BuffTextureName = "Diana_Passive_LunarBlade.dds",
+            NonDispellable = true,
+        };
+
+    }
+
+    public class DianaMoonlight : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "DianaMoonlight",
+            BuffTextureName = "Diana_Q_MoonsEdge.dds",
+        };
+    }
+
+    public class DianaOrbs : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "DianaOrbs",
+            BuffTextureName = "Diana_W_LunarShower.dds",
+        };
+    }
+
+    public class DianaShield : BuffScript
+    {
+        readonly float amount;
+        Shield shield;
+
+        public DianaShield(float amount = 0)
+        {
+            this.amount = amount;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "DianaShield",
+            BuffTextureName = "Diana_W_LunarShower.dds",
+        };
+
+        public override void OnActivate() => shield = AddShield((ObjAIBase)owner, owner, amount, true, true);
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (shield != null)
+            {
+                RemoveShield(owner, shield);
+            }
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (shield != null && shield.Amount <= 0f)
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
+        }
+    }
+
+    public class DianaVortexStun : BuffScript
+    {
+        readonly float slow;
+
+        public DianaVortexStun(float slow = 0)
+        {
+            this.slow = slow;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateEffect = new[] { "Global_Slow.troy" },
+            BuffName = "DianaVortex",
+            BuffTextureName = "Diana_E_MoonFall.dds",
+            PopupMessage = new[] { "game_floatingtext_Slowed" },
+        };
+
+        public override void OnUpdateStats() => IncPercentMultiplicativeMovementSpeedMod(owner, slow);
+    }
+}
+
+namespace CharScripts
+{
+    public class CharScriptDiana : CharScript
+    {
+        int hits;
+        float lastHitTime;
+
+        public override void OnActivate()
+        {
+            ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+            ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
+            AddBuff(owner, owner, new Buffs.DianaPassive(), 1, 1, 25000, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+        }
+
+        public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
+        {
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target is BaseTurret)
+            {
+                return;
+            }
+            if (hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
+            {
+                return;
+            }
+            float now = GetTime();
+            if (now - lastHitTime > 3.5f)
+            {
+                hits = 0;
+            }
+            lastHitTime = now;
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.DianaCombatBuff)) > 0)
+            {
+                float bonus = Buffs.DianaPassive.GetCleaveDamage(owner);
+                ApplyDamage(owner, target, bonus, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_PROC, 1, 0, 0, false, true, owner);
+                foreach (AttackableUnit unit in GetUnitsInArea(owner, target.Position3D, 200f, Spells.DianaKit.Enemies, default, true))
+                {
+                    if (unit != target && unit is not BaseTurret && !unit.Stats.IsDead)
+                    {
+                        ApplyDamage(owner, unit, bonus, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, true, owner);
+                    }
+                }
+                SpellBuffRemove(owner, nameof(Buffs.DianaCombatBuff), owner, 0);
+                hits = 0;
+                return;
+            }
+            hits++;
+            if (hits >= 2)
+            {
+                AddBuff(owner, owner, new Buffs.DianaCombatBuff(), 1, 1, 3.5f, BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            }
+        }
+    }
+}

@@ -1,0 +1,552 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Chronobreak.GameServer.GameObjects.SpellNS;
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
+
+namespace Spells
+{
+    // Patch 4.20 Nasus — Soul Eater, Siphoning Strike, Wither, Spirit Fire, Fury of the Sands.
+    public class NasusPassive : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+        };
+    }
+
+    // Q — Siphoning Strike
+    public class NasusQ : SpellScript
+    {
+        // Bots: never as a defensive button, and not again while it is loaded (the cooldown only starts on the hit).
+        public override bool? BotWantsCast(AttackableUnit target) => 
+            target == owner || HasBuff(owner, nameof(Buffs.NasusQ)) ? false : null;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            CancelAutoAttack(owner, true);
+            AddBuff(owner, owner, new Buffs.NasusQ(rank), 1, 1, 10f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            SetSlotSpellCooldownTimeVer2(0f, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner, false);
+        }
+    }
+
+    // ExtraSpell1 — Siphoning Strike attack slot (handled cleanly by Buffs.NasusQ.OnHitUnit)
+    public class NasusQAttack : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+    }
+
+    // W — Wither
+    public class NasusW : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = false,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = false,
+            NotSingleTargetSpell = false,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            if (target == null || IsDead(target)) return;
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float initialSlow = (data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : 35f) / 100f;
+            float maxSlow = (data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (35f + 12f * rank)) / 100f;
+            float duration = data.Effect3Amount[rank] > 0 ? data.Effect3Amount[rank] : 5f;
+
+            BreakSpellShields(target);
+            AddBuff(owner, target, new Buffs.NasusW(initialSlow, maxSlow, duration), 1, 1, duration,
+                BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+            ApplyAssistMarker(owner, target, 10f);
+        }
+    }
+
+    // E — Spirit Fire
+    public class NasusE : SpellScript
+    {
+        private const float MaxRange = 650f;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float radius = data.CastRadius[0] > 0 ? data.CastRadius[0] : 380f;
+            float duration = data.Effect3Amount[rank] > 0 ? data.Effect3Amount[rank] : 5f;
+            float ap = GetFlatMagicDamageMod(owner);
+            float initialDmg = (data.Effect4Amount[rank] > 0 ? data.Effect4Amount[rank] : (15f + 40f * rank))
+                + ap * (data.Coefficient2 > 0 ? data.Coefficient2 : 0.6f);
+            float dotDmg = (data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (3f + 8f * rank))
+                + ap * (data.Coefficient > 0 ? data.Coefficient : 0.12f);
+            float armorShred = data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : (15f + 5f * rank);
+
+            Vector3 start = GetUnitPosition(owner);
+            Vector3 targetPos = GetCastSpellTargetPos(spell);
+            Vector3 delta = targetPos - start;
+            delta.Y = 0;
+            if (delta.Length() > MaxRange)
+            {
+                targetPos = start + Vector3.Normalize(delta) * MaxRange;
+            }
+            targetPos.Y = start.Y;
+
+            SpellEffectCreate(out _, out _, "Nasus_Base_E_SpiritFire.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, targetPos, default, default, targetPos,
+                true, false, false, false, false);
+
+            foreach (var unit in GetUnitsInArea(owner, targetPos, radius,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
+                default, true))
+            {
+                if (IsDead(unit)) continue;
+                BreakSpellShields(unit);
+                ApplyDamage(owner, unit, initialDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, owner);
+                AddBuff(owner, unit, new Buffs.NasusEArmorShred(armorShred), 1, 1, 1.1f,
+                    BuffAddType.RENEW_EXISTING, BuffType.SHRED, 0, true, false, false);
+            }
+
+            AddBuff(owner, owner, new Buffs.NasusEZone(targetPos, radius, dotDmg, armorShred), 1, 1, duration,
+                BuffAddType.STACKS_AND_OVERLAPS, BuffType.INTERNAL, 0, true, false, true);
+        }
+    }
+
+    // R — Fury of the Sands
+    public class NasusR : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            var data = spell.Data;
+            float bonusHp = data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (150f + 150f * rank);
+            float bonusRange = data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : 50f;
+            float pctPerSec = ((data.Effect3Amount[rank] > 0 ? data.Effect3Amount[rank] : (2f + rank))
+                + GetFlatMagicDamageMod(owner) * 0.01f) / 100f;
+            float maxPerSec = data.Effect5Amount[rank] > 0 ? data.Effect5Amount[rank] : 240f;
+
+            SpellEffectCreate(out _, out _, "Nasus_Base_R_Transform.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
+                true, false, false, false, false);
+
+            AddBuff(owner, owner, new Buffs.NasusR(bonusHp, bonusRange, pctPerSec, maxPerSec), 1, 1, 15f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+    }
+}
+
+namespace Buffs
+{
+    public class NasusPassive : BuffScript
+    {
+        private static readonly Dictionary<uint, int> QStacks = new();
+
+        public static int GetStacks(uint netId) => QStacks.TryGetValue(netId, out int s) ? s : 0;
+
+        public static int AddStacks(ObjAIBase nasus, int delta)
+        {
+            int next = GetStacks(nasus.NetId) + delta;
+            QStacks[nasus.NetId] = next;
+            SetSpellToolTipVar(next, 1, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nasus);
+            return next;
+        }
+
+        public static void Reset(uint netId) => QStacks[netId] = 0;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NasusPassive",
+            BuffTextureName = "Nasus_Passive.dds",
+            PersistsThroughDeath = true,
+            NonDispellable = true,
+        };
+
+        public override void OnUpdateStats()
+        {
+            int lvl = GetLevel(owner);
+            float lifesteal = lvl >= 13 ? 0.20f : (lvl >= 7 ? 0.15f : 0.10f);
+            IncPercentLifeStealMod(owner, lifesteal);
+        }
+
+        // A bot doesn't press Q before a last hit. When one would kill, use it here: same mana, damage, stacks and cooldown.
+        public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
+        {
+            if (owner is not ObjAIBase { IsBot: true } nasus || target is not Minion || target.Team == nasus.Team
+                || damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss
+                || HasBuff(nasus, nameof(NasusQ)))
+            {
+                return;
+            }
+            var q = nasus.Spells.Q;
+            if (q.Level < 1 || q.State != SpellState.READY || q.CurrentCooldown > 0 || nasus.Stats.CurrentMana < q.ManaCost
+                || damageAmount + NasusQ.Bonus(nasus, q.Level) < target.Stats.CurrentHealth)
+            {
+                return;
+            }
+            IncPAR(nasus, -q.ManaCost, PrimaryAbilityResourceType.MANA);
+            NasusQ.Strike(nasus, target, q.Level, ref damageAmount);
+            NasusQ.StartCooldown(nasus, q.Level);
+        }
+    }
+
+    public class NasusQ : BuffScript
+    {
+        private readonly int rank;
+        private EffectEmitter? glow;
+        private bool consumed;
+
+        public NasusQ(int rank = 1)
+        {
+            this.rank = Math.Clamp(rank, 1, 5);
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NasusQ",
+            BuffTextureName = "Nasus_Q.dds",
+        };
+
+        public override void OnActivate()
+        {
+            SpellEffectCreate(out glow, out _, "Nasus_Base_Q_Buf.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, "weapon", default, owner, default, default,
+                false, false, false, false, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            glow?.SetToRemove();
+            if (owner is ObjAIBase nasus)
+            {
+                StartCooldown(nasus, rank);
+            }
+        }
+
+        internal static void StartCooldown(ObjAIBase nasus, int rank)
+        {
+            float cd = nasus.Spells.Q.Data.Cooldown[rank];
+            if (cd <= 0) cd = 9f - rank;
+            float cdr = GetPercentCooldownMod(nasus);
+            SetSlotSpellCooldownTimeVer2(cd * (1f + cdr), 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nasus, false);
+        }
+
+        internal static float Bonus(ObjAIBase nasus, int rank)
+        {
+            var data = nasus.Spells.Q.Data;
+            float baseBonus = data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (10f + 20f * rank);
+            return baseBonus + NasusPassive.GetStacks(nasus.NetId);
+        }
+
+        public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
+        {
+            if (consumed || damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target == null || owner is not ObjAIBase nasus)
+            {
+                return;
+            }
+            if (hitResult == HitResult.HIT_Dodge || hitResult == HitResult.HIT_Miss)
+            {
+                return;
+            }
+
+            consumed = true;
+            Strike(nasus, target, rank, ref damageAmount);
+            SpellBuffRemoveCurrent(owner);
+        }
+
+        internal static void Strike(ObjAIBase nasus, AttackableUnit target, int rank, ref float damageAmount)
+        {
+            var data = nasus.Spells.Q.Data;
+            float bonus = Bonus(nasus, rank);
+
+            if (target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding)
+            {
+                damageAmount += bonus;
+            }
+            else
+            {
+                float preHp = target.Stats.CurrentHealth;
+                damageAmount += bonus;
+                bool willKill = preHp > 0 && damageAmount >= preHp;
+                if (willKill)
+                {
+                    int perKill = data.Effect2Amount[rank] > 0 ? (int)data.Effect2Amount[rank] : 3;
+                    bool isLarge = target is Champion || IsLargeUnit(target);
+                    NasusPassive.AddStacks(nasus, isLarge ? perKill * 2 : perKill);
+                }
+            }
+
+            Chronobreak.GameServer.Scripting.Lua.Functions.SpellEffectCreate(out _, out _, "Nasus_Base_Q_Tar.troy", default, GetTeamID_CS(nasus), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, nasus, false, target, default, default, target, default, default,
+                true, false, false, false, false);
+        }
+
+        private static bool IsLargeUnit(AttackableUnit unit)
+        {
+            if (unit.Stats.HealthPoints.Total >= 750f) return true;
+            string name = unit.Name ?? string.Empty;
+            return name.Contains("Siege", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Super", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Dragon", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Baron", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Ancient", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Giant", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Lizard", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Golem", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public class NasusW : BuffScript
+    {
+        private readonly float initialSlow;
+        private readonly float maxSlow;
+        private readonly float duration;
+        private float startTime;
+        private EffectEmitter? fx;
+
+        public NasusW(float initialSlow = 0.35f, float maxSlow = 0.47f, float duration = 5f)
+        {
+            this.initialSlow = initialSlow;
+            this.maxSlow = maxSlow;
+            this.duration = duration > 0 ? duration : 5f;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NasusW",
+            BuffTextureName = "Nasus_W.dds",
+            PopupMessage = new[] { "game_floatingtext_Slowed" },
+        };
+
+        public override void OnActivate()
+        {
+            startTime = GetGameTime();
+            SpellEffectCreate(out fx, out _, "Nasus_Base_W_tar.troy", default, GetTeamID_CS(attacker), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
+                false, false, false, false, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            fx?.SetToRemove();
+        }
+
+        public override void OnUpdateStats()
+        {
+            float elapsed = Math.Clamp(GetGameTime() - startTime, 0f, duration);
+            float t = elapsed / duration;
+            float slow = initialSlow + (maxSlow - initialSlow) * t;
+            IncPercentMovementSpeedMod(owner, -slow);
+            IncPercentAttackSpeedMod(owner, -slow * 0.5f);
+        }
+    }
+
+    public class NasusEZone : BuffScript
+    {
+        private readonly Vector3 center;
+        private readonly float radius;
+        private readonly float dotDamage;
+        private readonly float armorShred;
+        private float nextTick;
+        private EffectEmitter? greenRing;
+        private EffectEmitter? redRing;
+
+        public NasusEZone(Vector3 center = default, float radius = 380f, float dotDamage = 11f, float armorShred = 20f)
+        {
+            this.center = center;
+            this.radius = radius;
+            this.dotDamage = dotDamage;
+            this.armorShred = armorShred;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NasusEZone",
+        };
+
+        public override void OnActivate()
+        {
+            nextTick = GetGameTime() + 1f;
+            SpellEffectCreate(out greenRing, out redRing, "Nasus_E_Green_Ring.troy", "Nasus_E_Red_Ring.troy",
+                GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, default, default, center,
+                default, default, center, false, false, false, false, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            greenRing?.SetToRemove();
+            redRing?.SetToRemove();
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (owner is not ObjAIBase nasus) return;
+            foreach (var unit in GetUnitsInArea(nasus, center, radius,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
+                default, true))
+            {
+                if (IsDead(unit)) continue;
+                AddBuff(nasus, unit, new NasusEArmorShred(armorShred), 1, 1, 0.5f,
+                    BuffAddType.RENEW_EXISTING, BuffType.SHRED, 0, true, false, false);
+            }
+
+            float now = GetGameTime();
+            if (now < nextTick) return;
+            nextTick = now + 1f;
+
+            foreach (var unit in GetUnitsInArea(nasus, center, radius,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
+                default, true))
+            {
+                if (IsDead(unit)) continue;
+                ApplyDamage(nasus, unit, dotDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, nasus);
+            }
+        }
+    }
+
+    public class NasusEArmorShred : BuffScript
+    {
+        private readonly float armorShred;
+
+        public NasusEArmorShred(float armorShred = 20f)
+        {
+            this.armorShred = armorShred;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NasusEArmorShred",
+            BuffTextureName = "Nasus_E.dds",
+        };
+
+        public override void OnUpdateStats()
+        {
+            IncFlatArmorMod(owner, -armorShred);
+        }
+    }
+
+    public class NasusR : BuffScript
+    {
+        private readonly float bonusHp;
+        private readonly float bonusRange;
+        private readonly float pctPerSec;
+        private readonly float maxPerSec;
+        private float bonusAd;
+        private float nextTick;
+        private EffectEmitter? auraFx;
+
+        public NasusR(float bonusHp = 300f, float bonusRange = 50f, float pctPerSec = 0.03f, float maxPerSec = 240f)
+        {
+            this.bonusHp = bonusHp;
+            this.bonusRange = bonusRange;
+            this.pctPerSec = pctPerSec;
+            this.maxPerSec = maxPerSec;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NasusR",
+            BuffTextureName = "Nasus_R.dds",
+        };
+
+        public override void OnActivate()
+        {
+            IncHealth(owner, bonusHp, owner);
+            nextTick = GetGameTime() + 1f;
+            SpellEffectCreate(out auraFx, out _, "Nasus_Base_R_Aura.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
+                false, false, false, false, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            auraFx?.SetToRemove();
+        }
+
+        public override void OnUpdateStats()
+        {
+            IncFlatHPPoolMod(owner, bonusHp);
+            IncFlatAttackRangeMod(owner, bonusRange);
+            if (bonusAd > 0f)
+            {
+                IncFlatPhysicalDamageMod(owner, bonusAd);
+            }
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (owner is not ObjAIBase nasus || IsDead(nasus)) return;
+            float now = GetGameTime();
+            if (now < nextTick) return;
+            nextTick = now + 1f;
+
+            float totalDealt = 0f;
+            foreach (var unit in GetUnitsInArea(nasus, GetUnitPosition(nasus), 350f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
+                default, true))
+            {
+                if (IsDead(unit)) continue;
+                float dmg = Math.Min(maxPerSec, GetMaxHealth(unit) * pctPerSec);
+                ApplyDamage(nasus, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, nasus);
+                totalDealt += dmg;
+            }
+            bonusAd = Math.Min(300f, bonusAd + totalDealt * 0.06375f);
+        }
+    }
+}
+
+namespace CharScripts
+{
+    public class CharScriptNasus : CharScript
+    {
+        public override void OnActivate()
+        {
+            Buffs.NasusPassive.Reset(owner.NetId);
+            ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
+            ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+            AddBuff(owner, owner, new Buffs.NasusPassive(), 1, 1, 25000,
+                BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+        }
+
+        public override void OnDisconnect()
+        {
+            SpellCast(owner, owner, owner.Position3D, owner.Position3D, 6, SpellSlotType.InventorySlots, 1,
+                true, false, false, false, false, false);
+        }
+    }
+}

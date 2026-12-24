@@ -1,0 +1,688 @@
+// Adapted for Chronobreak from PatateslerinAdami/TestGrounds 35cf3aba
+// (Content/LeagueSandbox-Scripts/Characters/Fiora).
+// Numbers come from the 4.20 spell data: FioraQ.ini, FioraRiposte.ini, FioraFlurry.ini, FioraDance.ini.
+// EffectNAmount is 1-based (index 0 is EffectNLevel0Amount). Cooldown[rank] is CooldownN.
+using GameServerCore;
+using Chronobreak.GameServer.GameObjects.SpellNS;
+using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+
+namespace Spells
+{
+    public static class FioraKit
+    {
+        public const SpellDataFlags Enemies =
+            SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectMinions | SpellDataFlags.AffectNeutral;
+
+        public const SpellDataFlags EnemyChamps = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes;
+
+        public static readonly HashSet<uint> StruckDanceTargets = new();
+
+        public static Vector2 StopShort(AttackableUnit from, AttackableUnit to)
+        {
+            Vector2 delta = to.Position - from.Position;
+            float dist = delta.Length();
+            if (dist < 1f)
+            {
+                return to.Position;
+            }
+            float travel = System.MathF.Max(0f, dist - from.CollisionRadius - to.CollisionRadius);
+            return from.Position + delta / dist * travel;
+        }
+
+        public static void Lunge(ObjAIBase caster, AttackableUnit victim, int rank, float speed)
+        {
+            var data = caster.Spells.Q.Data;
+            bool second = GetBuffCountFromCaster(caster, caster, nameof(Buffs.FioraQCD)) > 0;
+            float bonusAd = GetTotalAttackDamage(caster) - GetBaseAttackDamage(caster);
+            float damage = data.Effect1Amount[rank] + bonusAd * data.Coefficient;
+            if (second)
+            {
+                SpellBuffRemove(caster, nameof(Buffs.FioraQCD), caster);
+                float manaCost = data.ManaCost[rank];
+                if (manaCost > 0f)
+                {
+                    IncPAR(caster, manaCost, PrimaryAbilityResourceType.MANA);
+                }
+            }
+            else
+            {
+                AddBuff(caster, caster, new Buffs.FioraQCD(), 1, 1, data.Effect2Amount[rank],
+                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+                CreateTimer(0.05f, () =>
+                {
+                    if (GetBuffCountFromCaster(caster, caster, nameof(Buffs.FioraQCD)) > 0)
+                    {
+                        SetSlotSpellCooldownTime(caster, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, 0.5f);
+                    }
+                }, false);
+            }
+
+            Vector2 dest = StopShort(caster, victim);
+            if (Vector2.Distance(caster.Position, dest) < 15f)
+            {
+                ApplyDamage(caster, victim, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, caster);
+                return;
+            }
+
+            AddBuff(caster, caster, new Buffs.FioraQDash(victim, damage), 1, 1, 2f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            FaceDirection(caster, victim.Position3D);
+            PlayAnimation("Spell1", 1f, caster, false, false, false);
+            caster.DashToLocation(dest, speed, 0, false, true);
+        }
+    }
+
+    public class FioraQ : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            float speed = spell.Data.MissileSpeed > 1f ? spell.Data.MissileSpeed : 2200f;
+            FioraKit.Lunge(owner, target, rank, speed);
+        }
+    }
+
+    public class FioraQLunge : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = System.Math.Clamp(owner.Spells.Q.Level, 1, 5);
+            float speed = owner.Spells.Q.Data.MissileSpeed > 1f ? owner.Spells.Q.Data.MissileSpeed : 2200f;
+            FioraKit.Lunge(owner, target, rank, speed);
+        }
+    }
+
+    public class FioraRiposte : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            DoesntBreakShields = true,
+            CastingBreaksStealth = true,
+        };
+
+        public override void SelfExecute()
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            AddBuff(attacker, owner, new Buffs.FioraRiposte(), 1, 1, spell.Data.Effect2Amount[rank],
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+    }
+
+    public class FioraRiposteMissile : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            var data = owner.Spells.W.Data;
+            int rank = System.Math.Clamp(owner.Spells.W.Level, 1, 5);
+            // Reflect uses the parent W spell (Effect3 + Coefficient AP), not the missile's own numbers.
+            float damage = data.Effect3Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
+        }
+    }
+
+    public class FioraRiposteMissileTower : FioraRiposteMissile
+    {
+    }
+
+    public class FioraRiposteMissileTowerChs : FioraRiposteMissile
+    {
+    }
+
+    public class FioraRiposteMissileTowerDom : FioraRiposteMissile
+    {
+    }
+
+    public class FioraBasicAttack2 : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            NotSingleTargetSpell = false,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            if (hitResult is HitResult.HIT_Miss or HitResult.HIT_Dodge)
+            {
+                return;
+            }
+            ApplyDamage(owner, target, GetBaseAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL,
+                DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 1, false, false, owner);
+        }
+    }
+
+    public class FioraBasicAttackFast : FioraBasicAttack2
+    {
+    }
+
+    public class FioraFlurry : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            DoesntBreakShields = true,
+            CastingBreaksStealth = true,
+        };
+
+        public override void SelfExecute()
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            AddBuff(attacker, owner, new Buffs.FioraFlurry(), 1, 1, spell.Data.Effect2Amount[rank],
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+    }
+
+    public class FioraFlurryDummy : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+        };
+    }
+
+    public class FioraDance : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = System.Math.Clamp(level, 1, 3);
+            FioraKit.StruckDanceTargets.Clear();
+            AddBuff(attacker, owner, new Buffs.FioraDance(target, rank), 1, 1, 3f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+    }
+
+    public class FioraDanceStrike : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            if (IsDead(target))
+            {
+                return;
+            }
+            var data = owner.Spells.R.Data;
+            int rank = System.Math.Clamp(owner.Spells.R.Level, 1, 3);
+            float bonusAd = GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner);
+            float damage = data.Effect2Amount[rank] + bonusAd * data.Coefficient;
+            float repeatRatio = data.Effect3Amount[rank] > 0f ? data.Effect3Amount[rank] / 100f : 0.4f;
+            if (!FioraKit.StruckDanceTargets.Add(target.NetId))
+            {
+                damage *= repeatRatio;
+            }
+
+            Vector2 delta = target.Position - owner.Position;
+            float dist = delta.Length();
+            Vector2 land = dist < 1f
+                ? target.Position
+                : target.Position + delta / dist * (target.CollisionRadius + 175f);
+            TeleportToPosition(owner, land.ToVector3(owner.Position3D.Y));
+            FaceDirection(owner, target.Position3D);
+            ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
+        }
+    }
+}
+
+namespace Buffs
+{
+    public class FioraQDash : BuffScript
+    {
+        readonly AttackableUnit _victim;
+        readonly float _damage;
+        bool _done;
+
+        public FioraQDash(AttackableUnit victim = null, float damage = 0)
+        {
+            _victim = victim;
+            _damage = damage;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "FioraQDash",
+            BuffTextureName = "Fiora_Lunge.dds",
+        };
+
+        public override void OnActivate()
+        {
+            SetGhosted(owner, true);
+        }
+
+        public override void OnUpdateStats()
+        {
+            SetGhosted(owner, true);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetGhosted(owner, false);
+        }
+
+        public override void OnMoveSuccess()
+        {
+            Land();
+        }
+
+        public override void OnMoveFailure()
+        {
+            _done = true;
+            SpellBuffRemoveCurrent(owner);
+        }
+
+        void Land()
+        {
+            if (_done || _victim == null)
+            {
+                return;
+            }
+            _done = true;
+            if (!IsDead(_victim))
+            {
+                float gap = owner.CollisionRadius + _victim.CollisionRadius + 125f;
+                if (Vector2.Distance(owner.Position, _victim.Position) <= gap)
+                {
+                    var caster = (ObjAIBase)owner;
+                    ApplyDamage(caster, _victim, _damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, caster);
+                }
+            }
+            SpellBuffRemoveCurrent(owner);
+        }
+    }
+
+    public class FioraQCD : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "FioraQCD",
+            BuffTextureName = "Fiora_Lunge.dds",
+        };
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (owner is not ObjAIBase fiora)
+            {
+                return;
+            }
+            int rank = System.Math.Clamp(fiora.Spells.Q.Level, 1, 5);
+            float cd = fiora.Spells.Q.Data.Cooldown[rank] * (1f + GetPercentCooldownMod(fiora));
+            CreateTimer(0.05f, () =>
+            {
+                SetSlotSpellCooldownTime(fiora, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, cd);
+            }, false);
+        }
+    }
+
+    public class FioraRiposte : BuffScript
+    {
+        bool _used;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "FioraRiposte",
+            BuffTextureName = "Fiora_Parry.dds",
+            AutoBuffActivateEffect = new[] { "Fiora_Parry_buf.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "C_BUFFBONE_GLB_CHEST_LOC" },
+        };
+
+        public override void OnBeingHit(ObjAIBase hitter, ref float damageAmount, DamageType damageType, DamageSource damageSource, HitResult hitResult)
+        {
+            if (_used || damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || owner is not ObjAIBase fiora)
+            {
+                return;
+            }
+            _used = true;
+            damageAmount = 0;
+            CancelAutoAttack(hitter, true);
+            int slot = hitter is BaseTurret ? 4 : 3;
+            int rank = System.Math.Clamp(fiora.Spells.W.Level, 1, 5);
+            SpellCast(fiora, hitter, hitter.Position3D, hitter.Position3D, slot, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+            SpellBuffRemoveCurrent(owner);
+        }
+    }
+
+    public class FioraRiposteBuff : BuffScript
+    {
+        readonly float _bonusAd;
+
+        public FioraRiposteBuff(float bonusAd = 0)
+        {
+            _bonusAd = bonusAd;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "FioraRiposteBuff",
+            BuffTextureName = "Fiora_Parry.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnUpdateStats()
+        {
+            IncFlatPhysicalDamageMod(owner, _bonusAd);
+        }
+    }
+
+    public class FioraFlurry : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "FioraFlurry",
+            BuffTextureName = "Fiora_BurstofSpeed.dds",
+            AutoBuffActivateEffect = new[] { "Fiora_Flurry_AS.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "BUFFBONE_GLB_WEAPON_1" },
+        };
+
+        public override void OnUpdateStats()
+        {
+            if (owner is not ObjAIBase fiora)
+            {
+                return;
+            }
+            int rank = System.Math.Clamp(fiora.Spells.E.Level, 1, 5);
+            IncPercentAttackSpeedMod(owner, fiora.Spells.E.Data.Effect1Amount[rank] / 100f);
+        }
+
+        public override void OnLaunchAttack(AttackableUnit target)
+        {
+            AddDummy();
+        }
+
+        public override void OnSpellCast(Spell spell, string spellName, SpellScriptMetadata spellVars)
+        {
+            if (spellName is nameof(Spells.FioraQ) or nameof(Spells.FioraQLunge))
+            {
+                AddDummy();
+            }
+        }
+
+        void AddDummy()
+        {
+            if (owner is not ObjAIBase fiora)
+            {
+                return;
+            }
+            int rank = System.Math.Clamp(fiora.Spells.E.Level, 1, 5);
+            var data = fiora.Spells.E.Data;
+            float duration = data.Effect4Amount[rank] > 0f ? data.Effect4Amount[rank] : 3f;
+            int maxStacks = data.Effect5Amount[rank] > 0f ? (int)data.Effect5Amount[rank] : 3;
+            AddBuff(fiora, fiora, new FioraFlurryDummy(), maxStacks, 1, duration,
+                BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+    }
+
+    public class FioraFlurryDummy : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "FioraFlurryDummy",
+            BuffTextureName = "Fiora_BurstofSpeed.dds",
+            AutoBuffActivateEffect = new[] { "Fiora_Flurry_MS.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "root" },
+        };
+
+        public override void OnUpdateStats()
+        {
+            if (owner is not ObjAIBase fiora)
+            {
+                return;
+            }
+            int rank = System.Math.Clamp(fiora.Spells.E.Level, 1, 5);
+            float bonus = fiora.Spells.E.Data.Effect3Amount[rank] / 100f;
+            IncPercentMovementSpeedMod(owner, bonus);
+        }
+    }
+
+    public class FioraDance : BuffScript
+    {
+        readonly AttackableUnit _primary;
+        readonly int _rank;
+        int _done;
+        float _next = 0.35f;
+
+        public FioraDance(AttackableUnit primary = null, int rank = 1)
+        {
+            _primary = primary;
+            _rank = rank;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "FioraDance",
+            BuffTextureName = "Fiora_DanceofDeath.dds",
+            NonDispellable = true,
+        };
+
+        public override void OnActivate()
+        {
+            Lock(true);
+            PlayAnimation("Spell4", 1f, owner, false, true, true);
+            Strike();
+        }
+
+        public override void OnUpdateStats()
+        {
+            Lock(true);
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (lifeTime < _next)
+            {
+                return;
+            }
+            _next += 0.35f;
+            Strike();
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            Lock(false);
+            UnlockAnimation(owner, true);
+        }
+
+        void Strike()
+        {
+            if (owner is not ObjAIBase fiora || _done >= 5 || _primary == null || IsDead(_primary))
+            {
+                SpellBuffRemoveCurrent(owner);
+                return;
+            }
+            _done++;
+            AttackableUnit victim = _primary;
+            int strikes = fiora.Spells.R.Data.Effect1Amount[_rank] > 0
+                ? (int)fiora.Spells.R.Data.Effect1Amount[_rank]
+                : 5;
+            if (_done > 1 && _done < strikes)
+            {
+                var pool = GetUnitsInArea(fiora, fiora.Position3D, 400f, Spells.FioraKit.EnemyChamps)
+                    .Where(unit => unit is Champion && unit != fiora && !IsDead(unit))
+                    .ToList();
+                if (pool.Count > 0)
+                {
+                    victim = pool[System.Random.Shared.Next(pool.Count)];
+                }
+            }
+            int rank = System.Math.Clamp(fiora.Spells.R.Level, 1, 3);
+            SpellCast(fiora, victim, victim.Position3D, victim.Position3D, 1, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false);
+            if (_done >= strikes)
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
+        }
+
+        void Lock(bool state)
+        {
+            if (owner is not ObjAIBase fiora)
+            {
+                return;
+            }
+            for (int slot = 0; slot < 4; slot++)
+            {
+                SealSpellSlot(slot, SpellSlotType.SpellSlots, fiora, state, SpellbookType.SPELLBOOK_CHAMPION);
+            }
+            SealSpellSlot(0, SpellSlotType.SummonerSpellSlots, fiora, state, SpellbookType.SPELLBOOK_SUMMONER);
+            SealSpellSlot(1, SpellSlotType.SummonerSpellSlots, fiora, state, SpellbookType.SPELLBOOK_SUMMONER);
+            SetCanMove(owner, !state);
+            SetCanAttack(owner, !state);
+            SetGhosted(owner, state);
+            SetTargetable(owner, !state);
+        }
+    }
+
+    public class FioraDuelistHotParticle : BuffScript
+    {
+        float _tick;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "FioraDuelistHotParticle",
+            BuffTextureName = "Fiora_Duelist.dds",
+            AutoBuffActivateEffect = new[] { "Fiora_heal_buf.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "root" },
+        };
+
+        public override void OnUpdateActions()
+        {
+            if (ExecutePeriodically(1f, ref _tick, false) && !IsDead(owner))
+            {
+                IncHealth(owner, (7f + GetLevel(owner)) / 6f, owner);
+            }
+        }
+    }
+
+    public class FioraDuelistHotParticle2 : BuffScript
+    {
+        float _tick;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "FioraDuelistHotParticle2",
+            BuffTextureName = "Fiora_Duelist.dds",
+            AutoBuffActivateEffect = new[] { "Fiora_heal2_buf.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "root" },
+        };
+
+        public override void OnUpdateActions()
+        {
+            if (ExecutePeriodically(1f, ref _tick, false) && !IsDead(owner))
+            {
+                IncHealth(owner, (7f + GetLevel(owner)) / 6f, owner);
+            }
+        }
+    }
+}
+
+namespace CharScripts
+{
+    public class CharScriptFiora : CharScript
+    {
+        public override void OnActivate()
+        {
+            ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
+            ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+            RefreshParryAd();
+        }
+
+        public override void OnLevelUpSpell(int slot)
+        {
+            if (slot == 1)
+            {
+                RefreshParryAd();
+            }
+        }
+
+        public override void OnDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        {
+            if (damageAmount <= 0f || target == null || target.Team == owner.Team)
+            {
+                return;
+            }
+            if (target is Champion)
+            {
+                if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.FioraDuelistHotParticle2)) > 0)
+                {
+                    SpellBuffRemove(owner, nameof(Buffs.FioraDuelistHotParticle2), owner);
+                    AddBuff(owner, owner, new Buffs.FioraDuelistHotParticle(), 4, 2, 6f,
+                        BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+                }
+                else
+                {
+                    AddBuff(owner, owner, new Buffs.FioraDuelistHotParticle(), 4, 1, 6f,
+                        BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+                }
+            }
+            else if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.FioraDuelistHotParticle)) == 0)
+            {
+                AddBuff(owner, owner, new Buffs.FioraDuelistHotParticle2(), 1, 1, 6f,
+                    BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            }
+        }
+
+        public override void OnKill(AttackableUnit target)
+        {
+            if (target is not Champion || owner.Spells.E.Level <= 0)
+            {
+                return;
+            }
+            SetSlotSpellCooldownTime(owner, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, 0f);
+        }
+
+        public override void OnAssist(ObjAIBase attacker, AttackableUnit target)
+        {
+            if (target is not Champion || owner.Spells.E.Level <= 0)
+            {
+                return;
+            }
+            int rank = System.Math.Clamp(owner.Spells.E.Level, 1, 5);
+            float halfBase = owner.Spells.E.Data.Cooldown[rank] * 0.5f;
+            float current = GetSlotSpellCooldownTime(owner, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
+            SetSlotSpellCooldownTime(owner, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, System.MathF.Max(0f, current - halfBase));
+        }
+
+        void RefreshParryAd()
+        {
+            int rank = owner.Spells.W.Level;
+            if (rank <= 0)
+            {
+                return;
+            }
+            rank = System.Math.Clamp(rank, 1, 5);
+            float bonus = owner.Spells.W.Data.Effect1Amount[rank];
+            AddBuff(owner, owner, new Buffs.FioraRiposteBuff(bonus), 1, 1, 25000f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+    }
+}

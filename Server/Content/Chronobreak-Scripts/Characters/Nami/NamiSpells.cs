@@ -1,0 +1,569 @@
+// Adapted for Chronobreak from PatateslerinAdami/TestGrounds 35cf3aba
+// (Content/LeagueSandbox-Scripts/Characters/Nami).
+// Numbers come from the 4.20 spell data: NamiQ.ini, NamiW.ini, NamiE.ini, NamiR.ini.
+// EffectNAmount is 1-based (index 0 is EffectNLevel0Amount).
+// The buff added as "Nami passive" resolves to Buffs.Nami_passive.
+using GameServerCore;
+using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+
+namespace Spells
+{
+    public static class NamiKit
+    {
+        public const SpellDataFlags Enemies =
+            SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectMinions | SpellDataFlags.AffectNeutral;
+
+        public const SpellDataFlags EnemyChamps = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes;
+        public const SpellDataFlags AllyChamps = SpellDataFlags.AffectFriends | SpellDataFlags.AffectHeroes;
+
+        static readonly Dictionary<uint, List<uint>> Hits = new();
+
+        public static void Begin(ObjAIBase nami)
+        {
+            Hits[nami.NetId] = new List<uint>();
+        }
+
+        public static void ApplyTide(ObjAIBase nami, AttackableUnit unit)
+        {
+            AddBuff(nami, unit, new Buffs.Nami_passive(), 1, 1, 1.5f,
+                BuffAddType.RENEW_EXISTING, BuffType.HASTE, 0, true, false, false);
+        }
+
+        public static void Bounce(ObjAIBase nami, AttackableUnit unit, bool reset)
+        {
+            if (reset)
+            {
+                Begin(nami);
+            }
+            if (!Hits.TryGetValue(nami.NetId, out List<uint> list))
+            {
+                list = new List<uint>();
+                Hits[nami.NetId] = list;
+            }
+            if (unit == null || IsDead(unit) || list.Contains(unit.NetId) || list.Count >= 3)
+            {
+                return;
+            }
+            int index = list.Count;
+            list.Add(unit.NetId);
+
+            int rank = System.Math.Clamp(nami.Spells.W.Level, 1, 5);
+            var data = nami.Spells.W.Data;
+            float ap = GetFlatMagicDamageMod(nami);
+            float bounceFactor = System.MathF.Max(0.1f, 0.85f + 0.075f * ap / 100f);
+            float mod = System.MathF.Pow(bounceFactor, index);
+            if (unit.Team == nami.Team)
+            {
+                float heal = (data.Effect3Amount[rank] + ap * data.Coefficient2) * mod;
+                IncHealth(unit, heal, nami);
+                ApplyTide(nami, unit);
+                if (unit != nami)
+                {
+                    ApplyAssistMarker(nami, unit, 10);
+                }
+            }
+            else
+            {
+                float damage = (data.Effect1Amount[rank] + ap * data.Coefficient) * mod;
+                ApplyDamage(nami, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, nami);
+            }
+            if (list.Count >= 3)
+            {
+                return;
+            }
+            bool nextIsAlly = unit.Team != nami.Team;
+            float radius = data.BounceRadius > 0 ? data.BounceRadius : 725f;
+            AttackableUnit next = GetUnitsInArea(nami, unit.Position3D, radius, nextIsAlly ? AllyChamps : EnemyChamps)
+                .Where(candidate => candidate is Champion && !IsDead(candidate) && !list.Contains(candidate.NetId))
+                .OrderBy(candidate => Vector2.DistanceSquared(candidate.Position, unit.Position))
+                .FirstOrDefault();
+            if (next == null)
+            {
+                return;
+            }
+            int slot = next.Team == nami.Team ? 4 : 3;
+            SpellCast(nami, next, next.Position3D, next.Position3D, slot, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+        }
+
+        public static void Kill(AttackableUnit unit, ObjAIBase killer)
+        {
+            SetInvulnerable(unit, false);
+            SetTargetable(unit, true);
+            unit.Die(new DeathData
+            {
+                Unit = unit,
+                Killer = killer,
+                DieType = DieType.MINION_DIE,
+                DamageType = DamageType.DAMAGE_TYPE_TRUE,
+                DamageSource = DamageSource.DAMAGE_SOURCE_INTERNALRAW,
+                DeathDuration = 0.1f,
+            });
+        }
+    }
+
+    public class NamiQ : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            Vector3 pos = GetCastSpellTargetPos(spell);
+            int rank = System.Math.Clamp(level, 1, 5);
+            Minion bubble = SpawnMinion("NamiQ", "TestCube", "", pos, owner.Team, true, true, true, true, true, true, 0f);
+            SpellCast(owner, bubble, pos, pos, 5, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+        }
+    }
+
+    // ExtraSpell2 — Aqua Prison dummy missile slot.
+    public class NamiQDummyMissile : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+        };
+    }
+
+    public class NamiQMissile : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            Vector3 pos = target.Position3D;
+            int rank = System.Math.Clamp(owner.Spells.Q.Level, 1, 5);
+            var data = owner.Spells.Q.Data;
+            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float stun = data.Effect2Amount[rank];
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, pos, 200f, NamiKit.Enemies).ToList())
+            {
+                if (unit.Team == owner.Team || IsDead(unit) || unit == target)
+                {
+                    continue;
+                }
+                ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
+                ApplyStun(owner, unit, stun);
+                AddBuff(owner, unit, new Buffs.NamiQDebuff(), 1, 1, stun,
+                    BuffAddType.REPLACE_EXISTING, BuffType.STUN, 0, true, false, false);
+            }
+            foreach (AttackableUnit ally in GetUnitsInArea(owner, pos, 225f, NamiKit.AllyChamps).ToList())
+            {
+                if (ally is Champion && !IsDead(ally))
+                {
+                    NamiKit.ApplyTide(owner, ally);
+                }
+            }
+            if (target is Minion)
+            {
+                NamiKit.Kill(target, owner);
+            }
+        }
+    }
+
+    public class NamiW : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            NamiKit.Bounce(owner, target, true);
+        }
+    }
+
+    public class NamiWAlly : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            NamiKit.Bounce(owner, target, false);
+        }
+    }
+
+    public class NamiWEnemy : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            NamiKit.Bounce(owner, target, false);
+        }
+    }
+
+    public class NamiWMissileAlly : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            NamiKit.Bounce(owner, target, false);
+        }
+    }
+
+    public class NamiWMissileEnemy : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            NamiKit.Bounce(owner, target, false);
+        }
+    }
+
+    public class NamiE : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            DoesntBreakShields = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float ap = GetFlatMagicDamageMod(owner);
+            float magic = data.Effect1Amount[rank] + ap * data.Coefficient;
+            float slow = -(data.Effect2Amount[rank] / 100f + ap / 100f * data.Coefficient2);
+            float slowDuration = data.Effect3Amount[rank];
+            int charges = System.Math.Max(1, (int)data.Effect4Amount[rank]);
+            float duration = data.Effect5Amount[rank];
+            AddBuff(owner, target, new Buffs.NamiEbuff(magic, slow, slowDuration, charges), 1, 1, duration,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            NamiKit.ApplyTide(owner, target);
+            if (target != owner)
+            {
+                ApplyAssistMarker(owner, target, 10);
+            }
+        }
+    }
+
+    public class NamiR : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            Vector3 pos = GetCastSpellTargetPos(spell);
+            int rank = System.Math.Clamp(level, 1, 3);
+            SpellCast(owner, default, pos, pos, 0, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+        }
+    }
+
+    public class NamiRMissile : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            if (IsDead(target) || target == owner)
+            {
+                return;
+            }
+            var data = owner.Spells.R.Data;
+            int rank = System.Math.Clamp(level, 1, 3);
+            if (target.Team == owner.Team)
+            {
+                if (target is Champion)
+                {
+                    NamiKit.ApplyTide(owner, target);
+                    ApplyAssistMarker(owner, target, 10);
+                }
+                return;
+            }
+            float ap = GetFlatMagicDamageMod(owner);
+            float damage = data.Effect1Amount[rank] + ap * data.Coefficient;
+            ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
+            Vector3 start = missileNetworkID != null ? missileNetworkID.StartPoint : owner.Position3D;
+            float distance = Vector3.Distance(start, target.Position3D);
+            float ramp = System.Math.Clamp(distance / 2750f, 0f, 1f);
+            float slowDuration = 2f + 2f * ramp;
+            float slow = -data.Effect4Amount[rank] / 100f;
+            AddBuff(owner, target, new Buffs.NamiRKnockup(), 1, 1, 0.5f,
+                BuffAddType.REPLACE_EXISTING, BuffType.STUN, 0, true, false, false);
+            AddBuff(owner, target, new Buffs.NamiRSlow(slow), 1, 1, slowDuration,
+                BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+            AddBuff(owner, target, new Buffs.NamiRVision(), 1, 1, 0.5f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
+        }
+    }
+}
+
+namespace Buffs
+{
+    public class Nami_passive : BuffScript
+    {
+        float _speed;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "Nami passive",
+            BuffTextureName = "NamiE.dds",
+        };
+
+        public override void OnActivate()
+        {
+            _speed = 40f + 0.1f * GetFlatMagicDamageMod(attacker);
+        }
+
+        public override void OnUpdateStats()
+        {
+            int steps = (int)System.MathF.Floor(lifeTime / 0.375f);
+            float remain = System.MathF.Max(0f, 1f - 0.25f * steps);
+            IncFlatMovementSpeedMod(owner, _speed * remain);
+        }
+    }
+
+    public class SurgingTides : Nami_passive
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "SurgingTides",
+            BuffTextureName = "NamiE.dds",
+        };
+    }
+
+    public class NamiQDebuff : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NamiQDebuff",
+            BuffTextureName = "NamiQ.dds",
+            PopupMessage = new[] { "game_floatingtext_Stunned" },
+        };
+
+        public override void OnActivate()
+        {
+            SetCanAttack(owner, false);
+            SetCanMove(owner, false);
+            SetCanCast(owner, false);
+        }
+
+        public override void OnUpdateStats()
+        {
+            SetCanAttack(owner, false);
+            SetCanMove(owner, false);
+            SetCanCast(owner, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetCanAttack(owner, true);
+            SetCanMove(owner, true);
+            SetCanCast(owner, true);
+        }
+    }
+
+    public class NamiEbuff : BuffScript
+    {
+        readonly float _magic;
+        readonly float _slow;
+        readonly float _slowDuration;
+        int _left;
+
+        public NamiEbuff(float magic = 0, float slow = 0, float slowDuration = 1f, int charges = 3)
+        {
+            _magic = magic;
+            _slow = slow;
+            _slowDuration = slowDuration;
+            _left = charges;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NamiEbuff",
+            BuffTextureName = "NamiE.dds",
+            AutoBuffActivateEffect = new[] { "Nami_E_buf.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "BUFFBONE_GLB_WEAPON_1" },
+        };
+
+        public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
+        {
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK
+                || hitResult == HitResult.HIT_Dodge
+                || hitResult == HitResult.HIT_Miss
+                || target is BaseTurret
+                || _left <= 0
+                || attacker is not ObjAIBase nami)
+            {
+                return;
+            }
+            _left--;
+            ApplyDamage(nami, target, _magic, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_PROC, 1, 0, 0, false, false, nami);
+            AddBuff(nami, target, new NamiEHitParticle(), 1, 1, 0.25f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            AddBuff(nami, target, new NamiESlow(_slow), 1, 1, _slowDuration,
+                BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+            if (_left <= 0)
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
+        }
+    }
+
+    public class NamiEHitParticle : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NamiEHitParticle",
+            BuffTextureName = "NamiE.dds",
+            AutoBuffActivateEffect = new[] { "Nami_E_tar.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "root" },
+        };
+    }
+
+    public class NamiESlow : BuffScript
+    {
+        readonly float _slow;
+
+        public NamiESlow(float slow = -0.15f)
+        {
+            _slow = slow;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NamiESlow",
+            BuffTextureName = "NamiE.dds",
+            AutoBuffActivateEffect = new[] { "Global_Slow.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "head" },
+            PopupMessage = new[] { "game_floatingtext_Slowed" },
+        };
+
+        public override void OnUpdateStats()
+        {
+            IncPercentMultiplicativeMovementSpeedMod(owner, _slow);
+        }
+    }
+
+    public class NamiRKnockup : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NamiRKnockup",
+            BuffTextureName = "NamiR.dds",
+            PopupMessage = new[] { "game_floatingtext_Knockup" },
+        };
+
+        public override void OnActivate()
+        {
+            Hold(false);
+        }
+
+        public override void OnUpdateStats()
+        {
+            Hold(false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            Hold(true);
+        }
+
+        void Hold(bool canAct)
+        {
+            SetCanAttack(owner, canAct);
+            SetCanCast(owner, canAct);
+            SetCanMove(owner, canAct);
+        }
+    }
+
+    public class NamiRSlow : BuffScript
+    {
+        readonly float _slow;
+
+        public NamiRSlow(float slow = -0.5f)
+        {
+            _slow = slow;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NamiRSlow",
+            BuffTextureName = "NamiR.dds",
+            AutoBuffActivateEffect = new[] { "Global_Slow.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "head" },
+            PopupMessage = new[] { "game_floatingtext_Slowed" },
+        };
+
+        public override void OnUpdateStats()
+        {
+            IncPercentMultiplicativeMovementSpeedMod(owner, _slow);
+        }
+    }
+
+    public class NamiRVision : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NamiRVision",
+            BuffTextureName = "NamiR.dds",
+        };
+
+        public override void OnActivate()
+        {
+            SetRevealSpecificUnit(owner, true);
+        }
+
+        public override void OnUpdateStats()
+        {
+            SetRevealSpecificUnit(owner, true);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetRevealSpecificUnit(owner, false);
+        }
+    }
+}
+
+namespace CharScripts
+{
+    public class CharScriptNami : CharScript
+    {
+        public override void OnActivate()
+        {
+            ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
+            ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+        }
+    }
+}

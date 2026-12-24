@@ -1,0 +1,323 @@
+// Adapted for Chronobreak from PatateslerinAdami/TestGrounds 35cf3aba.
+// Numbers come from the 4.20 spell data on the parent spell, not the vestigial missile ini.
+// EffectNAmount is 1-based (index 0 is Level0).
+using System;
+using Chronobreak.GameServer.GameObjects.SpellNS;
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
+
+namespace Spells
+{
+    static class EzrealKit
+    {
+        public static void Stack(ObjAIBase owner)
+        {
+            AddBuff(owner, owner, new Buffs.EzrealRisingSpellForce(), 5, 1, 6f,
+                BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+
+        public static Vector3 Clamp(ObjAIBase owner, Vector3 end, float max)
+        {
+            Vector3 start = GetUnitPosition(owner);
+            Vector3 delta = end - start;
+            delta.Y = 0;
+            if (delta.Length() > max && delta.Length() > 1f)
+            {
+                end = start + Vector3.Normalize(delta) * max;
+            }
+            end.Y = start.Y;
+            return end;
+        }
+    }
+
+    // Passive slot. Stacks are granted by the spells.
+    public class EzrealRisingSpellForceBuff : SpellScript
+    {
+    }
+
+    // Q — Mystic Shot. ExtraSpell1 (slot 0) is the line missile.
+    public class EzrealMysticShot : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            Vector3 end = EzrealKit.Clamp(owner, GetCastSpellTargetPos(spell), 1150f);
+            FaceDirection(owner, end);
+            SpellCast(owner, default, end, end, 0, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+        }
+    }
+
+    public class EzrealMysticShotMissile : SpellScript
+    {
+        bool reduced;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+        };
+
+        public override void SelfExecute() => reduced = false;
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            var data = owner.Spells.Q.Data;
+            int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
+            float damage = data.Effect1Amount[rank] + GetTotalAttackDamage(owner) * data.Coefficient + GetFlatMagicDamageMod(owner) * data.Coefficient2;
+            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, true, attacker);
+            if (!reduced)
+            {
+                reduced = true;
+                for (int slot = 0; slot < 4; slot++)
+                {
+                    float cooldown = GetSlotSpellCooldownTime(owner, slot, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
+                    if (cooldown > 0f)
+                    {
+                        SetSlotSpellCooldownTimeVer2(Math.Max(0f, cooldown - 1f), slot, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner, false);
+                    }
+                }
+                EzrealKit.Stack(owner);
+            }
+            if (missileNetworkID != null)
+            {
+                DestroyMissile(missileNetworkID);
+            }
+        }
+    }
+
+    // ExtraSpell4 — Pulsefire Mystic Shot missile (ported locally so no CBProject-Converted fallback remains).
+    public class EzrealMysticShotPulseMissile : EzrealMysticShotMissile
+    {
+    }
+
+    // W — Essence Flux. ExtraSpell3 is slot 2. Allies are hasted; enemies are damaged and slowed in attack speed.
+    public class EzrealEssenceFlux : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            Vector3 end = EzrealKit.Clamp(owner, GetCastSpellTargetPos(spell), 1000f);
+            FaceDirection(owner, end);
+            SpellCast(owner, default, end, end, 2, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+        }
+    }
+
+    public class EzrealEssenceFluxMissile : SpellScript
+    {
+        bool stacked;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute() => stacked = false;
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            if (target is not Champion)
+            {
+                return;
+            }
+            var data = owner.Spells.W.Data;
+            int rank = Math.Clamp(owner.Spells.W.Level, 1, 5);
+            float attackSpeed = data.Effect2Amount[rank] / 100f;
+            if (target.Team == owner.Team)
+            {
+                AddBuff(owner, target, new Buffs.EzrealEssenceFlux(attackSpeed), 1, 1, 5f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            }
+            else
+            {
+                float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+                ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, attacker);
+            }
+            if (!stacked)
+            {
+                stacked = true;
+                EzrealKit.Stack(owner);
+            }
+        }
+    }
+
+    // E — Arcane Shift. Blink, then ExtraSpell2 (slot 1) at the nearest visible enemy.
+    public class EzrealArcaneShift : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            Vector3 destination = EzrealKit.Clamp(owner, GetCastSpellTargetPos(spell), 475f);
+            TeleportToPosition(owner, destination);
+            AttackableUnit nearest = null;
+            float best = 750f;
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, 750f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (unit.Stats.IsDead || !unit.IsVisibleByTeam(owner.Team))
+                {
+                    continue;
+                }
+                float distance = DistanceBetweenObjectAndPoint(unit, owner.Position3D);
+                if (distance <= best)
+                {
+                    best = distance;
+                    nearest = unit;
+                }
+            }
+            if (nearest != null)
+            {
+                SpellCast(owner, nearest, nearest.Position3D, nearest.Position3D, 1, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+            }
+        }
+    }
+
+    public class EzrealArcaneShiftMissile : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            var data = owner.Spells.E.Data;
+            int rank = Math.Clamp(owner.Spells.E.Level, 1, 5);
+            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, attacker);
+            EzrealKit.Stack(owner);
+            if (missileNetworkID != null)
+            {
+                DestroyMissile(missileNetworkID);
+            }
+        }
+    }
+
+    // R — Trueshot Barrage. CastType 3, so this class is the missile.
+    public class EzrealTrueshotBarrage : SpellScript
+    {
+        int hits;
+        bool stacked;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            hits = 0;
+            stacked = false;
+        }
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            var data = spell.Data;
+            float falloff = 1f - 0.1f * Math.Min(hits, 7);
+            hits++;
+            float bonusAd = GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner);
+            // The ini coefficient 0.9 is the AP ratio. Bonus AD stays at 1.0.
+            float damage = (data.Effect1Amount[rank] + bonusAd + GetFlatMagicDamageMod(owner) * data.Coefficient) * falloff;
+            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
+            if (!stacked)
+            {
+                stacked = true;
+                EzrealKit.Stack(owner);
+            }
+        }
+    }
+}
+
+namespace Buffs
+{
+    public class EzrealRisingSpellForce : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "EzrealRisingSpellForce",
+            BuffTextureName = "Ezreal_RisingSpellForce.dds",
+        };
+
+        public override void OnActivate()
+        {
+            int count = Math.Max(1, GetBuffCountFromAll(owner, nameof(EzrealRisingSpellForce)));
+            SetBuffToolTipVar(1, count * 10f);
+        }
+
+        public override void OnUpdateStats()
+        {
+            int count = Math.Max(1, GetBuffCountFromAll(owner, nameof(EzrealRisingSpellForce)));
+            IncPercentAttackSpeedMod(owner, 0.1f * count);
+            SetBuffToolTipVar(1, count * 10f);
+        }
+    }
+
+    public class EzrealEssenceFlux : BuffScript
+    {
+        readonly float attackSpeed;
+
+        public EzrealEssenceFlux(float attackSpeed = 0)
+        {
+            this.attackSpeed = attackSpeed;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "EzrealEssenceFluxBuff",
+            BuffTextureName = "Ezreal_EssenceFlux.dds",
+        };
+
+        public override void OnUpdateStats() => IncPercentAttackSpeedMod(owner, attackSpeed);
+    }
+
+    public class EzrealEssenceFluxMissile : BuffScript
+    {
+        readonly float attackSpeed;
+
+        public EzrealEssenceFluxMissile(float attackSpeed = 0)
+        {
+            this.attackSpeed = attackSpeed;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "EzrealEssenceFluxDebuff",
+            BuffTextureName = "Ezreal_EssenceFlux.dds",
+        };
+
+        public override void OnUpdateStats() => IncPercentAttackSpeedMod(owner, attackSpeed);
+    }
+}
+
+namespace CharScripts
+{
+    public class CharScriptEzreal : CharScript
+    {
+        public override void OnActivate()
+        {
+            ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+            ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
+        }
+    }
+}

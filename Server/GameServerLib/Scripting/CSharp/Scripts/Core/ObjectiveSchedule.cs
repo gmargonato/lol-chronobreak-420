@@ -1,0 +1,66 @@
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using System.Numerics;
+using Chronobreak.GameServer.GameObjects;
+using GameServerCore.Enums;
+
+namespace Chronobreak.GameServer.Scripting.CSharp;
+
+/// <summary>Public opening schedule and witnessed deaths. Never consult a hidden monster's
+/// state or the engine's respawn clock to decide whether to prepare.</summary>
+internal static class ObjectiveSchedule
+{
+    private static readonly Dictionary<(TeamId, int), float> Respawns = [];
+    internal static void Reset() => Respawns.Clear();
+
+    internal static void WitnessDeath(NeutralMinion target, float now)
+    {
+        if (target.Camp is not { } camp || JungleCamps.Kind(camp) != JungleCampKind.Epic) return;
+        foreach (var team in new[] { TeamId.TEAM_ORDER, TeamId.TEAM_CHAOS })
+            if (target.IsVisibleByTeam(team))
+                Respawns[(team, camp.CampIndex)] = now + JungleCamps.RespawnSeconds(camp);
+    }
+
+    internal static ObjectiveDuty Assignment(BotRole role, bool preparing, bool leader = false) =>
+        leader || role == BotRole.Jungle ? ObjectiveDuty.Smite :
+        role == BotRole.Support ? (preparing ? ObjectiveDuty.Vision : ObjectiveDuty.Protect) :
+        preparing ? ObjectiveDuty.Wave : ObjectiveDuty.Damage;
+
+    internal static bool Due(TeamId team, int index, float now, PacingConfig pacing)
+    {
+        // Map 1's 100 second initial delay plus GroupDelaySpawnTime (50 or 800).
+        float spawn = Respawns.GetValueOrDefault((team, index), index switch
+        {
+            6 => pacing.FirstDragonSeconds ?? 150,
+            12 => pacing.FirstBaronSeconds ?? 900,
+            _ => -1
+        });
+        return spawn - now is > 0 and <= 40;
+    }
+}
+
+public partial class GenericBot
+{
+    internal Vector2? PreparingPit(float now)
+    {
+        if (Game.Map.Id != 1 || _voluntaryRecall || HealthRatio(Owner) < .55f
+            || _trading.Stance is LaneStance.Flee or LaneStance.AllIn || _trading.Danger >= BotSettings.Current.DangerLimit
+            || (Owner.BotRole == BotRole.Jungle && !_jungle.FirstClearDone)
+            || _lane is { EnemyFront: >= 0 } lane && lane.EnemyFront < lane.AllyTurretProgress + 1100) return null;
+
+        var pacing = Game.Config?.Pacing ?? PacingConfig.Default;
+        if (!ObjectiveSchedule.Due(Owner.Team, 6, now, pacing)
+            && !ObjectiveSchedule.Due(Owner.Team, 12, now, pacing)) return null;
+        foreach (var camp in JungleCamps.AllCamps())
+        {
+            if (JungleCamps.Kind(camp) != JungleCampKind.Epic
+                || !ObjectiveSchedule.Due(Owner.Team, camp.CampIndex, now, pacing)
+                || Vector2.Distance(Owner.Position, camp.Position) > 4500) continue;
+            if (!Game.ObjectManager.GetAllChampions().Any(e => e.Team != Owner.Team
+                && e.IsVisibleByTeam(Owner.Team) && !e.Stats.IsDead
+                && Vector2.Distance(e.Position, camp.Position) < 1650)) return camp.Position;
+        }
+        return null;
+    }
+}

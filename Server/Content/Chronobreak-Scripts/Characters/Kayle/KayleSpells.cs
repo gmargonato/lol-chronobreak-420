@@ -1,0 +1,324 @@
+// Adapted for Chronobreak from PatateslerinAdami/TestGrounds 35cf3aba
+// (Content/LeagueSandbox-Scripts/Characters/Kayle). Numbers come from the 4.20 spell data:
+// JudicatorReckoning.ini, JudicatorDivineBlessing.ini, JudicatorRighteousFury.ini,
+// JudicatorIntervention.ini. EffectNAmount is 1-based (index 0 is EffectNLevel0Amount).
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
+
+namespace Spells
+{
+    // Q — Reckoning. Missile comes from the spell data; this runs when it hits.
+    public class JudicatorReckoning : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float bonusAd = GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner);
+            float ap = GetFlatMagicDamageMod(owner);
+            // Coefficient is the AP ratio (0.6). Coefficient2 is the bonus-AD ratio (1.0).
+            float damage = data.Effect1Amount[rank] + ap * data.Coefficient + bonusAd * data.Coefficient2;
+            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, attacker);
+
+            float slow = -data.Effect2Amount[rank] / 100f;
+            AddBuff(attacker, target, new Buffs.JudicatorReckoning(slow), 1, 1, data.Effect3Amount[rank],
+                BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+
+            if (target is Champion)
+            {
+                AddBuff(attacker, target, new Buffs.JudicatorHolyFervorDebuff(), 5, 1, 5,
+                    BuffAddType.STACKS_AND_RENEWS, BuffType.SHRED, 0, true, false, false);
+            }
+        }
+    }
+
+    // W — Divine Blessing. Heal plus a short move-speed buff.
+    public class JudicatorDivineBlessing : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float ap = GetFlatMagicDamageMod(owner);
+            float heal = data.Effect1Amount[rank] + ap * data.Coefficient;
+            // Effect2 is the percent (18-30). Coefficient2 (0.07) is extra percent per 1 AP.
+            float moveSpeed = (data.Effect2Amount[rank] + ap * data.Coefficient2) / 100f;
+            IncHealth(target, heal, owner);
+            AddBuff(attacker, target, new Buffs.JudicatorDivineBlessing(moveSpeed), 1, 1, data.Effect3Amount[rank],
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            if (target != owner)
+            {
+                ApplyAssistMarker(attacker, target, 10);
+            }
+        }
+    }
+
+    // E — Righteous Fury. The splash lives on the overridden attack spell.
+    public class JudicatorRighteousFury : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            AddBuff(attacker, owner, new Buffs.JudicatorRighteousFury(400f), 1, 1, 10,
+                BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+    }
+
+    public class JudicatorRighteousFuryAttack : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = System.Math.Clamp(GetSlotSpellLevel(owner, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
+            var data = owner.Spells.E.Data;
+            float magic = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float cleave = GetTotalAttackDamage(owner) * data.Effect3Amount[rank];
+
+            ApplyDamage(owner, target, GetTotalAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL,
+                DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 1, false, false, attacker);
+
+            foreach (var unit in GetUnitsInArea(owner, target.Position3D, 300,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectTurrets,
+                default, true))
+            {
+                if (target is BaseTurret || unit is BaseTurret)
+                {
+                    continue;
+                }
+                float splash = unit == target ? magic : magic + cleave;
+                ApplyDamage(owner, unit, splash, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 1, false, false, attacker);
+            }
+        }
+    }
+
+    public class JudicatorRighteousFuryAttack2 : JudicatorRighteousFuryAttack
+    {
+    }
+
+    // R — Intervention. Effect1 is the invulnerability duration (2 / 2.5 / 3).
+    public class JudicatorIntervention : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = true,
+            CastingBreaksStealth = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = System.Math.Clamp(level, 1, 3);
+            AddBuff(attacker, target, new Buffs.JudicatorIntervention(), 1, 1, spell.Data.Effect1Amount[rank],
+                BuffAddType.REPLACE_EXISTING, BuffType.INVULNERABILITY, 0, true, false, false);
+            if (target != owner)
+            {
+                ApplyAssistMarker(attacker, target, 10);
+            }
+        }
+    }
+}
+
+namespace Buffs
+{
+    public class JudicatorReckoning : BuffScript
+    {
+        private readonly float moveSpeedMod;
+
+        public JudicatorReckoning(float moveSpeedMod = 0)
+        {
+            this.moveSpeedMod = moveSpeedMod;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateAttachBoneName = new[] { "head" },
+            AutoBuffActivateEffect = new[] { "Global_Slow.troy" },
+            BuffName = "JudicatorReckoning",
+            BuffTextureName = "Judicator_Reckoning.dds",
+            PopupMessage = new[] { "game_floatingtext_Slowed" },
+        };
+
+        public override void OnActivate()
+        {
+            ApplyAssistMarker(attacker, owner, 10);
+        }
+
+        public override void OnUpdateStats()
+        {
+            IncPercentMultiplicativeMovementSpeedMod(owner, moveSpeedMod);
+        }
+    }
+
+    public class JudicatorDivineBlessing : BuffScript
+    {
+        private readonly float moveSpeedMod;
+
+        public JudicatorDivineBlessing(float moveSpeedMod = 0)
+        {
+            this.moveSpeedMod = moveSpeedMod;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateAttachBoneName = new[] { null, "root" },
+            AutoBuffActivateEffect = new[] { "InterventionHeal_buf.troy", "Interventionspeed_buf.troy" },
+            BuffName = "JudicatorDivineBlessing",
+            BuffTextureName = "Judicator_AngelicEmbrace.dds",
+        };
+
+        public override void OnUpdateStats()
+        {
+            IncPercentMovementSpeedMod(owner, moveSpeedMod);
+        }
+    }
+
+    public class JudicatorRighteousFury : BuffScript
+    {
+        private readonly float attackRangeIncrease;
+
+        public JudicatorRighteousFury(float attackRangeIncrease = 400f)
+        {
+            this.attackRangeIncrease = attackRangeIncrease;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateAttachBoneName = new[] { "weapon", "head" },
+            AutoBuffActivateEffect = new[] { "Flamesword.troy", "RighteousFuryHalo_buf.troy" },
+            BuffName = "JudicatorRighteousFury",
+            BuffTextureName = "Judicator_RighteousFury.dds",
+        };
+
+        public override void OnDeactivate(bool expired)
+        {
+            RemoveOverrideAutoAttack(owner, true);
+            CancelAutoAttack(owner, false);
+        }
+
+        public override void OnUpdateStats()
+        {
+            IncFlatAttackRangeMod(owner, attackRangeIncrease);
+            OverrideAutoAttack(0, SpellSlotType.ExtraSlots, owner, 1, false);
+        }
+    }
+
+    public class JudicatorIntervention : BuffScript
+    {
+        private EffectEmitter? self;
+        private EffectEmitter? castFx;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "JudicatorIntervention",
+            BuffTextureName = "Judicator_EyeforanEye.dds",
+        };
+
+        public override void OnActivate()
+        {
+            SetInvulnerable(owner, true);
+            if (attacker == owner)
+            {
+                SpellEffectCreate(out var created, out _, "eyeforaneye_self.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, target, default, default, false, default, default, false, false);
+                self = created;
+            }
+            else
+            {
+                SpellEffectCreate(out var created, out _, "eyeforaneye_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, target, default, default, false, default, default, false, false);
+                castFx = created;
+            }
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetInvulnerable(owner, false);
+            self?.SetToRemove();
+            castFx?.SetToRemove();
+        }
+
+        public override void OnUpdateStats()
+        {
+            SetInvulnerable(owner, true);
+        }
+    }
+
+    // Passive marker. Attacks apply the shred; Reckoning applies it for the spell hit.
+    public class JudicatorHolyFervor : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "JudicatorHolyFervor",
+            BuffTextureName = "Judicator_DivineBlessing.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
+            DamageSource damageSource, ref HitResult hitResult)
+        {
+            if (target is Champion)
+            {
+                AddBuff(attacker, target, new Buffs.JudicatorHolyFervorDebuff(), 5, 1, 5,
+                    BuffAddType.STACKS_AND_RENEWS, BuffType.SHRED, 0, true, false, false);
+            }
+        }
+    }
+
+    public class JudicatorHolyFervorDebuff : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "JudicatorHolyFervorDebuff",
+            BuffTextureName = "Judicator_DivineBlessing.dds",
+        };
+
+        public override void OnUpdateStats()
+        {
+            int stacks = System.Math.Max(1, GetBuffCountFromCaster(owner, attacker, nameof(JudicatorHolyFervorDebuff)));
+            IncPercentArmorMod(owner, -0.03f * stacks);
+            IncPercentSpellBlockMod(owner, -0.03f * stacks);
+        }
+    }
+}
+
+namespace CharScripts
+{
+    public class CharScriptKayle : CharScript
+    {
+        public override void OnActivate()
+        {
+            ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
+            ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+            AddBuff(owner, owner, new Buffs.JudicatorHolyFervor(), 1, 1, 25000, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+        }
+
+        public override void OnDisconnect()
+        {
+            SpellCast(owner, owner, owner.Position3D, owner.Position3D, 6, SpellSlotType.InventorySlots, 1, true, false, false, false, false, false);
+        }
+    }
+}

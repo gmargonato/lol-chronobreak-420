@@ -1,0 +1,348 @@
+using System;
+using GameServerCore;
+using GameServerLib.Services;
+using Syndra;
+using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+
+namespace Spells
+{
+    public class SyndraW : SpellScript
+    {
+        // Bots: only with a sphere to pick up; an empty grab still costs mana.
+        public override bool? BotWantsCast(AttackableUnit target) => SyndraPackage.GetActiveSpheres(owner)
+            .Any(s => Vector2.Distance(owner.Position, s.Position) <= GrabRange) ? null : false;
+
+        private const float GrabRange = 925f;
+        private const float CursorPickRadius = 250f;
+        private const float HoldDuration = 5.0f;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = false,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            Vector3 targetPos = GetCastSpellTargetPos(spell);
+            Vector2 cursor = targetPos.ToVector2();
+
+            // 1. Check for a Dark Sphere near cursor first, or enemy minion/neutral monster near cursor,
+            //    or fallback to nearest active Dark Sphere within GrabRange of Syndra.
+            AttackableUnit? picked = null;
+            bool isSphere = false;
+
+            var spheres = SyndraPackage.GetActiveSpheres(owner);
+            float bestSphereDistSq = float.MaxValue;
+            Minion? cursorSphere = null;
+            Minion? nearestSphere = null;
+            float bestCursorSphereDistSq = CursorPickRadius * CursorPickRadius;
+
+            foreach (var s in spheres)
+            {
+                float distToSyndra = Vector2.Distance(owner.Position, s.Position);
+                if (distToSyndra > GrabRange)
+                {
+                    continue;
+                }
+                float dCursorSq = Vector2.DistanceSquared(cursor, s.Position);
+                if (dCursorSq < bestCursorSphereDistSq)
+                {
+                    bestCursorSphereDistSq = dCursorSq;
+                    cursorSphere = s;
+                }
+                if (dCursorSq < bestSphereDistSq)
+                {
+                    bestSphereDistSq = dCursorSq;
+                    nearestSphere = s;
+                }
+            }
+
+            if (cursorSphere is not null)
+            {
+                picked = cursorSphere;
+                isSphere = true;
+            }
+            else
+            {
+                // Look for an enemy minion or neutral monster near cursor within GrabRange of Syndra.
+                float bestUnitDistSq = CursorPickRadius * CursorPickRadius;
+                foreach (var unit in GetUnitsInArea(owner, targetPos, CursorPickRadius, SyndraPackage.GrabbableUnits))
+                {
+                    if (unit is null || IsDead(unit) || unit is Champion || unit is BaseTurret || unit is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding)
+                    {
+                        continue;
+                    }
+                    if (Vector2.Distance(owner.Position, unit.Position) > GrabRange)
+                    {
+                        continue;
+                    }
+                    float dSq = Vector2.DistanceSquared(cursor, unit.Position);
+                    if (dSq < bestUnitDistSq)
+                    {
+                        bestUnitDistSq = dSq;
+                        picked = unit;
+                        isSphere = false;
+                    }
+                }
+            }
+
+            if (picked is null && nearestSphere is not null)
+            {
+                picked = nearestSphere;
+                isSphere = true;
+            }
+
+            if (picked is null)
+            {
+                owner.Spells.W.SetCooldown(0.25f);
+                return;
+            }
+
+            if (isSphere && picked is Minion sphereMinion)
+            {
+                // Refresh sphere lifetime so it won't expire while held.
+                SyndraPackage.RefreshSphereLifetime(owner, sphereMinion, HoldDuration + SyndraPackage.SphereDuration);
+            }
+
+            var state = SyndraPackage.GetWState(owner);
+            state.HeldUnit = picked;
+            state.IsSphere = isSphere;
+            state.Rank = rank;
+            state.CastTime = GetGameTime();
+            state.Active = true;
+
+            AddBuff(owner, picked, new Buffs.SyndraWHeld(owner, isSphere), 1, 1, HoldDuration,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+
+            SpellEffectCreate(out _, out _, "syndra_base_w_pull.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, picked, false, picked, default, default, picked, default, default,
+                true, false, false, false, false);
+
+            SetSpell(owner, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, "SyndraWCast");
+            owner.Spells.W.SetCooldown(0.25f);
+
+            ObjAIBase syndra = owner;
+            float castStamp = state.CastTime;
+            CreateTimer(HoldDuration, () =>
+            {
+                var cur = SyndraPackage.GetWState(syndra);
+                if (cur.Active && Math.Abs(cur.CastTime - castStamp) < 0.01f)
+                {
+                    if (cur.IsSphere && cur.HeldUnit is Minion s && !IsDead(s))
+                    {
+                        SyndraPackage.RefreshSphereLifetime(syndra, s, SyndraPackage.SphereDuration);
+                    }
+                    SyndraPackage.ClearHeld(syndra);
+                }
+            }, false, false);
+        }
+    }
+
+    public class SyndraWCast : SpellScript
+    {
+        private const float ThrowRange = 950f;
+        private const float ImpactRadius = 210f;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            var state = SyndraPackage.GetWState(owner);
+            int rank = Math.Clamp(state.Rank > 0 ? state.Rank : level, 1, 5);
+            bool maxRank = rank >= 5;
+            AttackableUnit? held = state.HeldUnit;
+            bool isSphere = state.IsSphere;
+
+            state.Active = false;
+            state.HeldUnit = null;
+            SyndraPackage.RestoreWSlot(owner, rank);
+
+            if (held is null || IsDead(held))
+            {
+                return;
+            }
+
+            SpellBuffRemove(held, nameof(Buffs.SyndraWHeld), owner, 0);
+
+            Vector3 startPos = owner.Position3D;
+            Vector3 rawTarget = GetCastSpellTargetPos(spell);
+            Vector3 delta = rawTarget - startPos;
+            delta.Y = 0;
+            float dist = delta.Length();
+            Vector3 landPos = dist > ThrowRange
+                ? startPos + (delta / dist) * ThrowRange
+                : rawTarget;
+            landPos.Y = startPos.Y;
+
+            owner.FaceDirection(landPos, true, 0);
+
+            SpellEffectCreate(out _, out _, "Syndra_Base_W_throw.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
+                true, false, false, false, false);
+
+            float travelTime = Math.Clamp(dist / 1600f, 0.20f, 0.45f);
+            ObjAIBase syndra = owner;
+            float baseDmg = 40f + 40f * rank; // 80/120/160/200/240
+            float damage = baseDmg + GetFlatMagicDamageMod(syndra) * 0.70f;
+            float slowAmount = (20f + 5f * rank) / 100f; // 25/30/35/40/45%
+            float slowDuration = maxRank ? 2.0f : 1.5f; // Transcendent W rank 5: +33% slow duration (2.0s)
+
+            CreateTimer(travelTime, () =>
+            {
+                if (!IsDead(held))
+                {
+                    held.TeleportTo(landPos.ToVector2(), true);
+                }
+
+                string explodeFxName = maxRank ? "Syndra_Base_W_Lv5_aoe_explode.troy" : "syndra_base_w_aoe_explode.troy";
+                var explodeFx = new EffectEmitter(
+                    "Syndra",
+                    explodeFxName,
+                    syndra,
+                    default,
+                    default,
+                    "",
+                    "",
+                    landPos.ToVector2(),
+                    syndra.Direction,
+                    landPos.ToVector2(),
+                    flags: (FXFlags)48);
+                SpecialEffectService.SpawnFx([explodeFx], syndra.NetId);
+
+                foreach (var unit in GetUnitsInArea(syndra, landPos, ImpactRadius, SyndraPackage.Enemies))
+                {
+                    if (unit is null || IsDead(unit))
+                    {
+                        continue;
+                    }
+                    ApplyDamage(syndra, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                        1, 0, 0, false, false, syndra);
+                    AddBuff(syndra, unit, new Buffs.SyndraWDebuff(slowAmount), 1, 1, slowDuration,
+                        BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+
+                    SpellEffectCreate(out _, out _, "syndra_base_w_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                        TeamId.TEAM_UNKNOWN, default, unit, false, unit, default, default, unit, default, default,
+                        true, false, false, false, false);
+                }
+
+                if (isSphere && held is Minion sphereMinion && !IsDead(sphereMinion))
+                {
+                    // Refresh sphere 6s lifetime upon landing.
+                    SyndraPackage.RefreshSphereLifetime(syndra, sphereMinion, SyndraPackage.SphereDuration);
+                }
+            }, false, false);
+        }
+    }
+}
+
+namespace Buffs
+{
+    public class SyndraWHeld : BuffScript
+    {
+        private readonly ObjAIBase syndra;
+        private readonly bool isSphere;
+        private EffectEmitter? holdFx;
+
+        public SyndraWHeld(ObjAIBase syndra = null!, bool isSphere = false)
+        {
+            this.syndra = syndra;
+            this.isSphere = isSphere;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "SyndraWHeld",
+            BuffTextureName = "SyndraW.dds",
+        };
+
+        public override void OnActivate()
+        {
+            if (!isSphere)
+            {
+                SetCanMove(owner, false);
+                SetCanAttack(owner, false);
+                SetCanCast(owner, false);
+                SetTargetable(owner, false);
+                SetInvulnerable(owner, true);
+            }
+            SpellEffectCreate(out holdFx, out _, "Syndra_Base_W_heldTarget_buf_01.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
+                false, false, false, false, false);
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (syndra is null || IsDead(syndra) || IsDead(owner))
+            {
+                return;
+            }
+            Vector2 dir = new Vector2(syndra.Direction.X, syndra.Direction.Z);
+            if (dir.LengthSquared() < 0.001f)
+            {
+                dir = Vector2.UnitX;
+            }
+            else
+            {
+                dir = Vector2.Normalize(dir);
+            }
+            Vector2 followPos = syndra.Position - dir * 120f;
+            owner.TeleportTo(followPos, true);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (!isSphere)
+            {
+                SetCanMove(owner, true);
+                SetCanAttack(owner, true);
+                SetCanCast(owner, true);
+                SetTargetable(owner, true);
+                SetInvulnerable(owner, false);
+            }
+            if (holdFx is not null)
+            {
+                SpellEffectRemove(holdFx);
+                holdFx = null;
+            }
+        }
+    }
+
+    public class SyndraWDebuff : BuffScript
+    {
+        private readonly float slowAmount;
+
+        public SyndraWDebuff(float slowAmount = 0.25f)
+        {
+            this.slowAmount = slowAmount;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateEffect = new[] { "Global_Slow.troy" },
+            BuffName = "SyndraWDebuff",
+            BuffTextureName = "SyndraW.dds",
+            PopupMessage = new[] { "game_floatingtext_Slowed" },
+        };
+
+        public override void OnActivate()
+        {
+            ApplyAssistMarker(attacker, owner, 10);
+        }
+
+        public override void OnUpdateStats()
+        {
+            IncPercentMultiplicativeMovementSpeedMod(owner, -slowAmount);
+        }
+    }
+}

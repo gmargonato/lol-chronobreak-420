@@ -1,0 +1,27 @@
+# Never commit the game client, replays or packet captures
+/Client/
+*.rofl
+InPackets/
+OutPackets/
+
+# Built server, logs and old backups: rebuild with tools/setup.ps1
+/Runtime/
+Logs/
+*.log
+
+# Machine-specific settings: created from Settings/*.example.json
+/Settings/*
+!/Settings/*.example.json
+ContentCache.json
+
+# Build output and editor files
+bin/
+obj/
+/Launcher/dist/
+.vs/
+.idea/
+node_modules/
+*.user
+*.suo
+*.bak
+*.orig

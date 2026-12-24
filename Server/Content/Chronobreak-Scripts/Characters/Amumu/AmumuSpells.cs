@@ -1,0 +1,403 @@
+// Patch 4.20 Gold Standard — Amumu
+// Verified against Amumu.ini, BandageToss.ini, AuraofDespair.ini, Tantrum.ini, CurseoftheSadMummy.ini, and 4.20 tooltips.
+using System;
+using Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings;
+using Chronobreak.GameServer.GameObjects.SpellNS;
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
+
+namespace Spells
+{
+    // Q — Bandage Toss (fires ExtraSpell1: SadMummyBandageToss)
+    public class BandageToss : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override bool CanCast()
+        {
+            return GetCanMove(owner);
+        }
+
+        public override void SelfExecute()
+        {
+            Vector3 targetPos = GetSpellTargetPos(spell);
+            FaceDirection(owner, targetPos);
+            targetPos = GetPointByUnitFacingOffset(owner, 1100f, 0f);
+            SpellCast(owner, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false);
+        }
+    }
+
+    // ExtraSpell1 — Bandage Toss missile
+    public class SadMummyBandageToss : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = false,
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override bool CanCast()
+        {
+            return GetCanMove(owner);
+        }
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            if (GetStealthed(target) && target is not Champion && !CanSeeTarget(owner, target))
+            {
+                return;
+            }
+
+            TeamId teamID = GetTeamID_CS(attacker);
+            var qData = owner.Spells.Q.Data;
+            int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
+            float damage = qData.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * qData.Coefficient;
+
+            float distance = DistanceBetweenObjects(target, attacker);
+            Vector3 landPos = GetUnitPosition(target);
+
+            SpellEffectCreate(out EffectEmitter beam, out _, "Bandage_beam.troy", default, teamID, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, attacker, "spine", default, target, "R_hand", default, true, false, false, false, false);
+            Move(attacker, landPos, 1350f, 5f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, distance, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+            AddBuff((ObjAIBase)target, attacker, new Buffs.SadMummyBandageToss(beam), 1, 1, 1f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+
+            BreakSpellShields(target);
+            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, attacker);
+            ApplyStun(attacker, target, 1f);
+            SpellEffectCreate(out _, out _, "BandageToss_tar.troy", default, teamID, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, target, "spine", default, target, default, default, true, false, false, false, false);
+
+            if (missileNetworkID != null)
+            {
+                DestroyMissile(missileNetworkID);
+            }
+        }
+    }
+
+    // W — Despair (Toggle)
+    public class AuraofDespair : SpellScript
+    {
+        public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.AuraofDespair)), 300f, Waves: true);
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.AuraofDespair)) > 0)
+            {
+                SpellBuffRemove(owner, nameof(Buffs.AuraofDespair), owner, 0);
+            }
+            else
+            {
+                AddBuff(owner, owner, new Buffs.AuraofDespair(), 1, 1, 25000f, BuffAddType.REPLACE_EXISTING, BuffType.AURA, 0, true, false, false);
+            }
+        }
+    }
+
+    // E — Tantrum (Active AoE magic damage; passive DR + AA CD reduction handled by Buffs.Tantrum)
+    public class Tantrum : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            var data = spell.Data;
+            int rank = Math.Clamp(level, 1, 5);
+            float damage = data.Effect2Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float radius = data.CastRadius[0] > 0 ? data.CastRadius[0] : 350f;
+
+            SpellEffectCreate(out _, out _, "Tantrum_cas.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
+
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, radius,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
+            {
+                BreakSpellShields(unit);
+                ApplyDamage(attacker, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
+            }
+        }
+    }
+
+    // R — Curse of the Sad Mummy (550-radius 2s entangle: root + disarm + magic damage)
+    public class CurseoftheSadMummy : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            CastingBreaksStealth = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            var data = spell.Data;
+            int rank = Math.Clamp(level, 1, 3);
+            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float radius = data.CastRadius[0] > 0 ? data.CastRadius[0] : 550f;
+
+            SpellEffectCreate(out _, out _, "CurseBandages_cas1.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
+
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, radius,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
+            {
+                BreakSpellShields(unit);
+                ApplyDamage(attacker, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
+                AddBuff(attacker, unit, new Buffs.CurseoftheSadMummy(), 1, 1, 2f, BuffAddType.REPLACE_EXISTING, BuffType.SNARE, 0, true, false, false);
+            }
+        }
+    }
+}
+
+namespace Buffs
+{
+    public class CursedTouchMarker : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "CursedTouchMarker",
+            BuffTextureName = "SadMummy_CorpseExplosion.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnUpdateActions()
+        {
+            int lvl = GetLevel(owner);
+            float reduction = lvl >= 13 ? 25f : (lvl >= 7 ? 20f : 15f);
+            SetBuffToolTipVar(1, reduction);
+        }
+    }
+
+    public class CursedTouch : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "CursedTouch",
+            BuffTextureName = "SadMummy_CorpseExplosion.dds",
+        };
+
+        private readonly float magicResistReduction;
+
+        public CursedTouch(float magicResistReduction = -15f)
+        {
+            this.magicResistReduction = magicResistReduction;
+        }
+
+        public override void OnUpdateStats()
+        {
+            IncFlatSpellBlockMod(owner, magicResistReduction);
+        }
+    }
+
+    public class SadMummyBandageToss : BuffScript
+    {
+        private readonly EffectEmitter particleID;
+
+        public SadMummyBandageToss(EffectEmitter particleID = default)
+        {
+            this.particleID = particleID;
+        }
+
+        public override void OnActivate()
+        {
+            PlayAnimation("Spell2", 0, owner, true, false, true);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            UnlockAnimation(owner, true);
+            if (particleID != null)
+            {
+                SpellEffectRemove(particleID);
+            }
+        }
+
+        public override void OnMoveEnd()
+        {
+            SpellBuffRemoveCurrent(owner);
+        }
+
+        public override void OnMoveSuccess()
+        {
+            if (attacker is Champion)
+            {
+                IssueOrder(owner, OrderType.AttackTo, default, attacker);
+            }
+        }
+    }
+
+    public class AuraofDespair : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateAttachBoneName = new[] { "head", "" },
+            AutoBuffActivateEffect = new[] { "Despair_buf.troy", "Despairpool_tar.troy" },
+            BuffName = "AuraofDespair",
+            BuffTextureName = "SadMummy_AuraofDespair.dds",
+            SpellToggleSlot = 2,
+        };
+
+        private float lastTimeExecuted;
+
+        public override void OnActivate()
+        {
+            DealDespairTick();
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (ExecutePeriodically(1f, ref lastTimeExecuted, false))
+            {
+                var ai = (ObjAIBase)owner;
+                int rank = Math.Clamp(GetSlotSpellLevel(ai, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
+                float manaCost = ai.Spells.W.Data.ManaCost[rank];
+                if (GetPAR(owner, PrimaryAbilityResourceType.MANA) < manaCost)
+                {
+                    SpellBuffRemoveCurrent(owner);
+                    return;
+                }
+                IncPAR(owner, -manaCost, PrimaryAbilityResourceType.MANA);
+                DealDespairTick();
+            }
+        }
+
+        private void DealDespairTick()
+        {
+            var ai = (ObjAIBase)owner;
+            int rank = Math.Clamp(GetSlotSpellLevel(ai, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
+            var data = ai.Spells.W.Data;
+            float flatDamage = data.Effect2Amount[rank];
+            float pctMaxHp = (data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient) / 100f;
+            float radius = data.CastRadius[0] > 0 ? data.CastRadius[0] : 300f;
+
+            foreach (AttackableUnit unit in GetUnitsInArea(ai, owner.Position3D, radius,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
+            {
+                float maxHp = GetMaxHealth(unit, PrimaryAbilityResourceType.MANA);
+                float totalDamage = flatDamage + maxHp * pctMaxHp;
+                ApplyDamage(ai, unit, totalDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, ai);
+            }
+        }
+    }
+
+    public class Tantrum : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "Tantrum",
+            BuffTextureName = "SadMummy_Tantrum.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnUpdateStats()
+        {
+            var ai = (ObjAIBase)owner;
+            int rank = GetSlotSpellLevel(ai, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
+            if (rank >= 1)
+            {
+                float reduction = ai.Spells.E.Data.Effect1Amount[Math.Clamp(rank, 1, 5)];
+                IncFlatPhysicalReduction(owner, reduction);
+            }
+        }
+
+        public override void OnBeingHit(ObjAIBase attacker, ref float damageAmount, DamageType damageType,
+            DamageSource damageSource, HitResult hitResult)
+        {
+            var ai = (ObjAIBase)owner;
+            float cooldown = GetSlotSpellCooldownTime(ai, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
+            if (cooldown > 0f)
+            {
+                SetSlotSpellCooldownTime(ai, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, Math.Max(0f, cooldown - 0.5f));
+            }
+        }
+    }
+
+    public class CurseoftheSadMummy : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateEffect = new[] { "CurseBandages.troy" },
+            BuffName = "CurseoftheSadMummy",
+            BuffTextureName = "SadMummy_BandAidThingy.dds",
+            PopupMessage = new[] { "game_floatingtext_Snared" },
+        };
+
+        public override void OnActivate()
+        {
+            SetCanMove(owner, false);
+            SetCanAttack(owner, false);
+            ApplyAssistMarker(attacker, owner, 10);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetCanMove(owner, true);
+            SetCanAttack(owner, true);
+        }
+
+        public override void OnUpdateStats()
+        {
+            SetCanMove(owner, false);
+            SetCanAttack(owner, false);
+        }
+    }
+}
+
+namespace CharScripts
+{
+    public class CharScriptAmumu : CharScript
+    {
+        public override void OnActivate()
+        {
+            AddBuff(owner, owner, new Buffs.CursedTouchMarker(), 1, 1, 25000f, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+            ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
+            ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+        }
+
+        public override void OnUpdateActions()
+        {
+            int eLevel = GetSlotSpellLevel(owner, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
+            if (eLevel >= 1 && GetBuffCountFromCaster(owner, owner, nameof(Buffs.Tantrum)) == 0)
+            {
+                AddBuff(owner, owner, new Buffs.Tantrum(), 1, 1, 25000f, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+            }
+        }
+
+        public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
+            DamageSource damageSource, ref HitResult hitResult)
+        {
+            if (hitResult != HitResult.HIT_Dodge && hitResult != HitResult.HIT_Miss
+                && target is ObjAIBase && target is not BaseTurret && target is not ObjBuilding)
+            {
+                int lvl = GetLevel(owner);
+                float reduction = lvl >= 13 ? -25f : (lvl >= 7 ? -20f : -15f);
+                AddBuff(owner, target, new Buffs.CursedTouch(reduction), 1, 1, 3f, BuffAddType.REPLACE_EXISTING, BuffType.SHRED, 0, true, false, false);
+            }
+        }
+
+        public override void OnDisconnect()
+        {
+            SpellCast(owner, owner, owner.Position3D, owner.Position3D, 6, SpellSlotType.InventorySlots, 1, true, false, false, false, false, false);
+        }
+    }
+}
