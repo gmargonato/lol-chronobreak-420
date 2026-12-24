@@ -15,6 +15,8 @@ internal sealed record BotSettings
     internal float DecisionInterval { get; private init; } = 0.1f;
     internal float SightRange { get; private init; } = 1200f;
     internal float LastHitWalk { get; private init; } = 160f;
+    /// <summary>Chance per minion of a deliberately early or late last hit, by skill level 0, 1 and 2.</summary>
+    internal IReadOnlyList<float> LastHitMistakeChance { get; private init; } = [0.12f, 0.07f, 0.03f];
     internal float TradeCooldown { get; private init; } = 3.5f;
     internal float LostTradeCooldown { get; private init; } = 7f;
     internal float WardTripSeconds { get; private init; } = 9f;
@@ -76,6 +78,7 @@ internal sealed record BotSettings
                 "dangerLimit" => settings with { DangerLimit = Number(value, 0, 1) },
                 "commitmentSeconds" => settings with { CommitmentSeconds = Number(value, 0, 5) },
                 "switchMargin" => settings with { SwitchMargin = Number(value, 0, 100) },
+                "lastHitMistakeChance" => settings with { LastHitMistakeChance = Chances(value) },
                 "aimMistakeChance" => settings with { AimMistakeChance = Chances(value) },
                 "aimMistakeMargin" => settings with { AimMistakeMargin = Number(value, 10, 400) },
                 "roles" => settings with { Roles = ReadRoles(value) },

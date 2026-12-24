@@ -33,6 +33,8 @@ public partial class GenericBot : BehaviourTree
     private readonly Random _mechanics;
     /// <summary>Aiming error only, so it does not shift any other draw.</summary>
     private readonly Random _aimRandom;
+    /// <summary>Deliberate last-hit mistakes only, for the same reason.</summary>
+    private readonly Random _lastHitRandom;
     private readonly Reactions _reactions;
     private readonly Random _random, _jungleRng;
 
@@ -65,6 +67,7 @@ public partial class GenericBot : BehaviourTree
         _skill = id == 0 ? BotSkill.Expert : BotSkill.For(BotMatch.Stream(BotMatch.Seed, id, 3).Next(3));
         _mechanics = BotMatch.Stream(BotMatch.Seed, id, 4);
         _aimRandom = BotMatch.Stream(BotMatch.Seed, id, 6);
+        _lastHitRandom = BotMatch.Stream(BotMatch.Seed, id, 7);
         _dance = new(this, BotMatch.Stream(BotMatch.Seed, id, 5));
         _reactions = new(this);
         _nextDecision = _random.NextSingle() * DecisionInterval;
@@ -122,6 +125,7 @@ public partial class GenericBot : BehaviourTree
             _farming.WatchLastHitOutcome(now); // GenericBot.Lane.cs: trace only
             if (BotCsTrace.Enabled) CsSample(now); // GenericBot.CsTrace.cs: reads the previous tick's gate
             _csGate = null;
+            _farming.PlanLastHits(now); // GenericBot.LastHit.cs: before deciding, so nothing spends the attack
         }
         LevelUpAbilities();
 
@@ -154,7 +158,8 @@ public partial class GenericBot : BehaviourTree
                 return;
             }
         }
-        if (IsLaner && _lane is not null && _mode == Mode.Lane && !_combat.TickChannel()
+        // Last hits are not the lane mode's business alone: a safe one is taken on a trip or between trades too.
+        if (IsLaner && _lane is not null && !_combat.TickChannel()
             && !Support.IsChampionRecalling(Owner))
         {
             _farming.LaneFastTick(now); // GenericBot.Lane.cs
@@ -261,6 +266,8 @@ public partial class GenericBot : BehaviourTree
             _teamPlay.Withdraw();
             return;
         }
+        // A safe last hit about to be due beats poking, trading, pushing and leaving on a trip.
+        if (lane && !fleeing && _farming.HoldForLastHit()) return;
         _actions.Begin(now);
         if (lane)
         {

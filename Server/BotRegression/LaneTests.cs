@@ -13,7 +13,7 @@ using GameServerCore.Enums;
 using GameServerLib.GameObjects;
 using static Check;
 
-internal static class LaneTests
+internal static partial class LaneTests
 {
     private static readonly Vector2 LaneCenter = new(1000, 1000);
     private static Type PersonalityType => typeof(Personality);
@@ -43,6 +43,8 @@ internal static class LaneTests
             TradeLossMemory();
             AdcWithAndWithoutSupport();
             LastHitOrders();
+            LastHitPrediction();
+            LastHitReservation();
             MovementOrders();
             TurretSiegeAndOrbwalk();
             CombatAndKills();
@@ -424,6 +426,7 @@ internal static class LaneTests
         Set(owner, "ChampionStatistics", new ChampionStatistics());
         Set(owner, "Waypoints", new List<Vector2> { owner.Position });
         var bot = new GenericBot { Owner = owner };
+        Set(bot, "_lastHitRandom", new NoMistake());
         var lane = Activator.CreateInstance(typeof(GenericBot).GetNestedType("LaneView", BindingFlags.NonPublic)!)!;
         Set(lane, "Path", new List<Vector2> { new(0, 1000), new(3000, 1000) });
         Set(lane, "PathLength", new[] { 0f, 3000f });
@@ -471,6 +474,12 @@ internal static class LaneTests
         var map = Blank<MapHandler>();
         Set(map, "NavigationGrid", grid);
         return map;
+    }
+
+    /// <summary>Never rolls a deliberate last-hit mistake, so order fixtures stay deterministic.</summary>
+    private sealed class NoMistake : Random
+    {
+        public override double NextDouble() => 0.999;
     }
 
     private sealed class OrderRecorder : AiScript

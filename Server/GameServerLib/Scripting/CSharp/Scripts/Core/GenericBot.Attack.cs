@@ -7,6 +7,7 @@ using GameServerCore.Enums;
 using Chronobreak.GameServer.GameObjects.AttackableUnits;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using Chronobreak.GameServer.GameObjects.SpellNS;
+using Chronobreak.GameServer.GameObjects.SpellNS.Missile;
 
 namespace Chronobreak.GameServer.Scripting.CSharp;
 
@@ -26,7 +27,7 @@ public partial class GenericBot
             _pendingHits.Clear();
             _viaPoints.Clear();
             _viaDest = new(float.NaN, float.NaN);
-            _myNextAttackReady = 0;
+            _aggressors.Clear();
             bot.ClearUnitAIAttackTarget();
             bot.ResetOrderThrottle();
         }
@@ -40,24 +41,27 @@ public partial class GenericBot
             public float ReleaseTime; // wind-up end: melee damage lands here, a ranged missile leaves here
             public float LandTime;
             public float Damage;
+            public Spell? Swing;
+            /// <summary>The engine's missile for this swing: it says exactly how far the hit still has to fly.</summary>
+            public SpellMissile? Missile;
+            public float Speed;
         }
+
+        /// <summary>A hit due in <see cref="Tick"/> engine ticks (0: later this tick).</summary>
+        internal readonly record struct Hit(int Tick, float Damage);
 
         /// <summary>What an attacker was last seen doing, for predicting its next attacks on the same target.</summary>
         private sealed class AttackerState
         {
             public required AttackableUnit Target;
             public float CastStart;
-            public float Period;
-            public float Windup;
-            public float Travel;
-            public float Damage;
         }
 
         private const float TrackRadius = 2200f;
         private readonly List<PendingHit> _pendingHits = [];
         private readonly Dictionary<ObjAIBase, AttackerState> _attackers = [];
-        private float _myAttackStart = float.MinValue;
-        private float _myNextAttackReady;
+        /// <summary>Visible units that have a target, attacking it now or about to.</summary>
+        private readonly List<ObjAIBase> _aggressors = [];
         internal float LastTrackTime { get; private set; }
 
         #region Timing and damage
@@ -73,10 +77,23 @@ public partial class GenericBot
             return aps > 0.01f ? 1f / aps : 2f;
         }
 
+        /// <summary>Seconds per engine tick. Every hit happens on a tick, so hit times are counted in ticks.</summary>
+        internal static float TickSeconds => Game.Time.DeltaTime > 0 ? Game.Time.DeltaTime / 1000f : 1f / 30f;
+
+        /// <summary>Ticks it takes for <paramref name="seconds"/> to pass.</summary>
+        internal static int Ticks(float seconds) => Math.Max(0, (int)MathF.Ceiling(seconds / TickSeconds - 0.01f));
+
+        /// <summary>Ticks from the start of a swing to its release.</summary>
+        internal static int WindupTicks(ObjAIBase unit) => Math.Max(1, Ticks(AttackWindup(unit)));
+
+        /// <summary>Ticks a missile needs after its release; it flies to the target's centre.</summary>
+        internal static int FlightTicks(float distance, float speed) => speed > 0 ? Math.Max(1, Ticks(distance / speed)) : 0;
+
         /// <summary>Basic-attack missile speed (0 for melee units, whose hit lands at the end of the wind-up).</summary>
         private static float AttackMissileSpeed(ObjAIBase unit)
         {
-            if (unit.IsMelee || unit.AutoAttackSpell is null)
+            if (unit.IsMelee || unit.AutoAttackSpell is null
+                || unit.AutoAttackSpell.Data?.CastType == CastType.CAST_Instant && unit.AutoAttackSpell.Script is not IBasicAttackProjectile)
             {
                 return 0f;
             }
@@ -92,8 +109,7 @@ public partial class GenericBot
             {
                 return 0f;
             }
-            float distance = Math.Max(0, Vector2.Distance(from ?? attacker.Position, target.Position) - target.CollisionRadius);
-            return distance / speed;
+            return FlightTicks(Vector2.Distance(from ?? attacker.Position, target.Position), speed) * TickSeconds;
         }
 
         /// <summary>
@@ -135,18 +151,7 @@ public partial class GenericBot
         {
             LastTrackTime = now;
 
-            // Our own attack clock.
-            var myAa = bot.Owner.AutoAttackSpell;
-            if (myAa is not null && myAa.State == SpellState.CASTING)
-            {
-                float start = now - myAa.CurrentCastTime;
-                if (Math.Abs(start - _myAttackStart) > 0.02f)
-                {
-                    _myAttackStart = start;
-                    _myNextAttackReady = start + AttackPeriod(bot.Owner);
-                }
-            }
-
+            _aggressors.Clear();
             foreach (var unit in Game.ObjectManager.GetUnitsInRange(bot.Owner.Position, TrackRadius, true))
             {
                 if (unit is not ObjAIBase ai || ai.Stats.IsDead || ai.AutoAttackSpell is null)
@@ -154,7 +159,7 @@ public partial class GenericBot
                     continue;
                 }
                 var aa = ai.AutoAttackSpell;
-                if (aa.State != SpellState.CASTING || ai.TargetUnit is not { } target || target.Stats.IsDead)
+                if (ai.TargetUnit is not { } target || target.Stats.IsDead)
                 {
                     continue;
                 }
@@ -162,61 +167,49 @@ public partial class GenericBot
                 {
                     continue; // fair play: an attacker in the fog is unknown to us
                 }
+                _aggressors.Add(ai);
+                if (aa.State != SpellState.CASTING)
+                {
+                    continue;
+                }
                 float castStart = now - aa.CurrentCastTime;
                 if (_attackers.TryGetValue(ai, out var known) && known.Target == target && Math.Abs(known.CastStart - castStart) < 0.02f)
                 {
                     continue; // already recorded this swing
                 }
-                float windup = AttackWindup(ai);
-                float travel = AttackTravelTime(ai, target);
-                float damage = AutoDamage(ai, target);
-                _attackers[ai] = new AttackerState
-                {
-                    Target = target,
-                    CastStart = castStart,
-                    Period = AttackPeriod(ai),
-                    Windup = windup,
-                    Travel = travel,
-                    Damage = damage
-                };
+                float windup = WindupTicks(ai) * TickSeconds;
+                var missile = aa.CurrentCastInfo?.Missile as SpellMissile;
+                float speed = missile?.Speed ?? AttackMissileSpeed(ai);
+                _attackers[ai] = new AttackerState { Target = target, CastStart = castStart };
                 _pendingHits.Add(new PendingHit
                 {
                     Attacker = ai,
                     Target = target,
                     CastStart = castStart,
                     ReleaseTime = castStart + windup,
-                    LandTime = castStart + windup + travel,
-                    Damage = damage
+                    LandTime = castStart + windup + AttackTravelTime(ai, target),
+                    Damage = AutoDamage(ai, target),
+                    Swing = aa,
+                    Missile = missile,
+                    Speed = speed
                 });
             }
 
             // Drop hits that landed, whose target died, or whose swing was cancelled before release.
             _pendingHits.RemoveAll(h =>
             {
-                if (h.Target.Stats.IsDead || now > h.LandTime + 0.1f)
+                if (h.Target.Stats.IsDead || now > h.LandTime + 0.5f || TicksUntil(h, now) is null)
                 {
                     return true;
                 }
-                if (now < h.ReleaseTime - 0.034f && Visible(h.Attacker))
-                {
-                    var aa = h.Attacker.AutoAttackSpell;
-                    bool stillSwinging = !h.Attacker.Stats.IsDead && aa is not null && aa.State == SpellState.CASTING
-                        && h.Attacker.TargetUnit == h.Target;
-                    if (!stillSwinging)
-                    {
-                        if (h.Attacker == bot.Owner)
-                        {
-                            _myNextAttackReady = now; // a cancelled swing does not put the attack on cooldown
-                        }
-                        return true;
-                    }
-                }
-                return false;
+                // A swing stopped before its release never hits.
+                return now < h.ReleaseTime - 0.034f && Visible(h.Attacker)
+                    && (h.Attacker.Stats.IsDead || !StillSwinging(h) || h.Attacker.TargetUnit != h.Target);
             });
 
             // Forget attackers that died or stopped attacking a while ago.
             foreach (var key in _attackers.Where(kv => kv.Key.Stats.IsDead || kv.Value.Target.Stats.IsDead
-                         || now - kv.Value.CastStart > kv.Value.Period * 2.5f + 0.5f).Select(kv => kv.Key).ToList())
+                         || now - kv.Value.CastStart > AttackPeriod(kv.Key) * 2.5f + 0.5f).Select(kv => kv.Key).ToList())
             {
                 _attackers.Remove(key);
             }
@@ -226,48 +219,83 @@ public partial class GenericBot
 
         #region Health prediction
 
+        private static bool StillSwinging(PendingHit hit) =>
+            hit.Swing is { State: SpellState.CASTING } swing && Math.Abs(Game.Time.GameTime / 1000f - swing.CurrentCastTime - hit.CastStart) < 0.02f;
+
+        /// <summary>Ticks until a swing already under way hits; null once it has, so no hit is counted twice.</summary>
+        private static int? TicksUntil(PendingHit hit, float now)
+        {
+            bool swinging = StillSwinging(hit);
+            int release = swinging ? Math.Max(0, Ticks(hit.ReleaseTime - hit.CastStart - hit.Swing!.CurrentCastTime)) : 0;
+            if (hit.Missile is { } missile)
+            {
+                if (missile.IsToRemove()) return null;
+                return release + FlightTicks(Vector2.Distance(missile.Position, hit.Target.Position), hit.Speed);
+            }
+            if (hit.Speed <= 0)
+            {
+                return swinging ? release : null; // melee damage lands at the release
+            }
+            if (swinging) return release + FlightTicks(Vector2.Distance(hit.Attacker.Position, hit.Target.Position), hit.Speed);
+            // A projectile a script fired in place of the attack missile: only the clock tells.
+            return now > hit.LandTime ? null : Ticks(hit.LandTime - now);
+        }
+
+        private const int OverdueTicks = 6;
+
         /// <summary>
-        /// <paramref name="unit"/>'s health <paramref name="seconds"/> from now, after every tracked basic attack that lands
-        /// by then. With <paramref name="includeFuture"/>, minions and turrets that keep attacking it are assumed to keep
-        /// swinging at their attack speed (champions are not: they are unpredictable).
+        /// Every basic-attack hit expected on <paramref name="unit"/> within <paramref name="horizon"/> ticks, soonest
+        /// first. With <paramref name="includeFuture"/>, minions and turrets keep swinging at their attack speed, and
+        /// those that have just picked this target start at once (champions are unpredictable: one more swing at most).
         /// </summary>
-        internal float PredictHealth(AttackableUnit unit, float seconds, bool includeFuture = true)
+        internal List<Hit> IncomingHits(AttackableUnit unit, int horizon, bool includeFuture = true, ObjAIBase? except = null)
         {
             float now = LastTrackTime;
-            float horizon = now + Math.Max(0, seconds);
-            float hp = unit.Stats.CurrentHealth;
+            var hits = new List<Hit>();
             foreach (var hit in _pendingHits)
             {
-                if (hit.Target == unit && hit.LandTime <= horizon && hit.LandTime >= now - 0.05f)
+                if (hit.Target == unit && hit.Attacker != except && TicksUntil(hit, now) is { } due && due <= horizon)
                 {
-                    hp -= hit.Damage;
+                    hits.Add(new(due, hit.Damage));
                 }
             }
-            if (!includeFuture)
+            if (includeFuture)
             {
-                return hp;
+                foreach (var attacker in _aggressors)
+                {
+                    if (attacker == except || attacker.TargetUnit != unit || attacker.Stats.IsDead || attacker.AutoAttackSpell is null) continue;
+                    bool swung = _attackers.TryGetValue(attacker, out var state);
+                    bool champion = attacker is Champion;
+                    if (champion && (!swung || state!.Target != unit)) continue;
+                    float distance = Vector2.Distance(attacker.Position, unit.Position);
+                    if ((!swung || state!.Target != unit) && distance > attacker.GetTotalAttackRange(unit)) continue; // still walking up
+                    int period = Math.Max(1, Ticks(AttackPeriod(attacker)));
+                    int first = swung ? (int)MathF.Round((state!.CastStart - now) / TickSeconds) + period : 0;
+                    // Long overdue on the same target: it is walking or held, so its swings cannot be counted on.
+                    if (swung && state!.Target == unit && first < -OverdueTicks) continue;
+                    int land = Math.Max(0, first) + WindupTicks(attacker) + FlightTicks(distance, AttackMissileSpeed(attacker));
+                    if (land > horizon) continue;
+                    float damage = AutoDamage(attacker, unit);
+                    for (int k = 0; k < (champion ? 1 : 12) && land <= horizon; k++, land += period)
+                    {
+                        hits.Add(new(land, damage));
+                    }
+                }
             }
-            foreach (var (attacker, state) in _attackers)
+            hits.Sort(static (a, b) => a.Tick.CompareTo(b.Tick));
+            return hits;
+        }
+
+        /// <summary>
+        /// <paramref name="unit"/>'s health <paramref name="seconds"/> from now, after every basic attack that lands by
+        /// then (see <see cref="IncomingHits"/>).
+        /// </summary>
+        internal float PredictHealth(AttackableUnit unit, float seconds, bool includeFuture = true, ObjAIBase? except = null)
+        {
+            float hp = unit.Stats.CurrentHealth;
+            foreach (var hit in IncomingHits(unit, (int)MathF.Floor(Math.Max(0, seconds) / TickSeconds + 0.01f), includeFuture, except))
             {
-                if (state.Target != unit || !Visible(attacker) || attacker.Stats.IsDead || attacker.TargetUnit != unit)
-                {
-                    continue;
-                }
-                // A champion can retarget any time: count only its very next swing on this minion (an enemy laner
-                // auto-attacking the wave), not a whole string of future ones.
-                int maxSwings = attacker is Champion ? 2 : 12;
-                for (int k = 1; k < maxSwings; k++)
-                {
-                    float land = state.CastStart + k * state.Period + state.Windup + state.Travel;
-                    if (land > horizon)
-                    {
-                        break;
-                    }
-                    if (land >= now)
-                    {
-                        hp -= state.Damage;
-                    }
-                }
+                hp -= hit.Damage;
             }
             return hp;
         }
@@ -280,7 +308,7 @@ public partial class GenericBot
             {
                 if (state.Target == unit && Visible(attacker) && attacker.TargetUnit == unit && !attacker.Stats.IsDead && (filter is null || filter(attacker)))
                 {
-                    dps += state.Damage / Math.Max(0.1f, state.Period);
+                    dps += AutoDamage(attacker, unit) / Math.Max(0.1f, AttackPeriod(attacker));
                 }
             }
             return dps;
@@ -303,8 +331,8 @@ public partial class GenericBot
         /// <summary>True while the bot's basic attack is winding up (moving now would cancel it).</summary>
         internal bool IsWindingUp => bot.Owner.AutoAttackSpell?.State == SpellState.CASTING;
 
-        /// <summary>Seconds until the bot may start its next basic attack (0 if it can now).</summary>
-        internal float MyAttackCooldown => Math.Max(0, _myNextAttackReady - LastTrackTime);
+        /// <summary>Seconds until the bot may start its next basic attack (0 if it can now), from the engine's own clock.</summary>
+        internal float MyAttackCooldown => Math.Max(0, bot.Owner.AutoAttackCooldownLeft);
 
         /// <summary>True if the bot can start a basic attack this tick (not winding up, attack off cooldown, able to attack).</summary>
         internal bool CanAttackNow => !IsWindingUp && MyAttackCooldown <= 0.001f && bot.Owner.CanAttack();
@@ -318,11 +346,15 @@ public partial class GenericBot
             float walk = Math.Max(0, Vector2.Distance(bot.Owner.Position, target.Position) - MyAttackReach(target));
             // Walking up to a minion in the middle of a wave is never a straight line.
             float walkTime = walk / Math.Max(100f, bot.Owner.Stats.MoveSpeed.Total) + (walk > 40f ? 0.12f : 0f);
-            float start = Math.Max(MyAttackCooldown, walkTime);
+            float start = Math.Max(Ticks(MyAttackCooldown), Ticks(walkTime)) * TickSeconds;
             Vector2 away = bot.Owner.Position - target.Position;
             Vector2 from = walk > 0 && away.LengthSquared() > 1 ? target.Position + Vector2.Normalize(away) * MyAttackReach(target) : bot.Owner.Position;
-            return start + AttackWindup(bot.Owner) + AttackTravelTime(bot.Owner, target, from);
+            return start + WindupTicks(bot.Owner) * TickSeconds + AttackTravelTime(bot.Owner, target, from);
         }
+
+        /// <summary>Seconds until a swing of ours that is <paramref name="elapsed"/> seconds old reaches <paramref name="target"/>.</summary>
+        internal float RemainingHitTime(AttackableUnit target, float elapsed) =>
+            Math.Max(0, WindupTicks(bot.Owner) * TickSeconds - elapsed) + AttackTravelTime(bot.Owner, target);
 
         /// <summary>The bot's own basic-attack damage against <paramref name="target"/>.</summary>
         internal float MyAutoDamage(AttackableUnit target) => AutoDamage(bot.Owner, target);
@@ -330,6 +362,10 @@ public partial class GenericBot
         /// <summary>Starts (or keeps) a basic attack on <paramref name="target"/>.</summary>
         internal bool AttackUnit(AttackableUnit target)
         {
+            if (!bot._farming.AllowsAttack(target))
+            {
+                return HoldPosition(); // that swing would leave us on cooldown when the reserved minion dies
+            }
             bot.SetUnitAIAttackTarget(target);
             return bot.IssueAttackOrder();
         }
@@ -345,7 +381,7 @@ public partial class GenericBot
             {
                 return true; // let the hit go out
             }
-            if (target is not null && !target.Stats.IsDead)
+            if (target is not null && !target.Stats.IsDead && bot._farming.AllowsAttack(target))
             {
                 bool inRange = InAttackRange(target);
                 if (CanAttackNow && inRange)

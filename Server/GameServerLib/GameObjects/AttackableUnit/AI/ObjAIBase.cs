@@ -44,6 +44,8 @@ public class ObjAIBase : AttackableUnit
     /// Variable storing all the data related to this AI's current auto attack. *NOTE*: Will be deprecated as the spells system gets finished.
     /// </summary>
     public Spell AutoAttackSpell { get; protected set; }
+    /// <summary>Seconds left before the next basic attack may start (bot last hits time themselves by it).</summary>
+    internal float AutoAttackCooldownLeft => _autoAttackCurrentCooldown;
     /// <summary>
     /// Spell this AI is currently channeling.
     /// </summary>

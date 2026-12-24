@@ -20,7 +20,7 @@ public partial class GenericBot
     {
         internal void Propose(float now)
         {
-            if (!PreparingObjective && now >= _wardRetryAt && !bot._farming.LastHitCommitted && bot.InLaningPhase
+            if (!PreparingObjective && now >= _wardRetryAt && !bot._farming.LastHitCommitted && bot._farming.Reserved is null && bot.InLaningPhase
                 && (Destination.HasValue || bot._farming.Wave != WaveIntent.Siege))
                 bot._actions.Offer(new(BotAction.Ward, 45, "vision gap", Point: Destination, Rule: Interruption.Commit));
         }

@@ -38,12 +38,11 @@ public partial class GenericBot
             Wave = WaveIntent.None;
             _lastHitUntil = 0;
             LastHitIsReal = false;
+            ForgetLastHits();
             _recallSpotCache = null;
             _recallDecidedAt = float.MinValue;
         }
 
-        /// <summary>Safety margin so a last hit isn't attempted on a sliver that a stray hit could miss.</summary>
-        private float LastHitMargin => bot._skill.LastHitMargin;
         /// <summary>How far past attack range a laner rests from the enemy wave, and may walk for a last hit.</summary>
         private static float LastHitWalk => BotSettings.Current.LastHitWalk;
         private float _recallDecidedAt = float.MinValue;
@@ -65,79 +64,36 @@ public partial class GenericBot
         #region LaneFastTick — exact last hits, every engine tick
 
         /// <summary>
-        /// Every engine tick: if a minion is armed (our next attack would kill it, respecting travel/windup time) and it is
-        /// safe to hit, start the attack immediately. Never interrupts our own wind-up. Supports never last-hit.
+        /// Every engine tick, in any laner mode: starts the planned last hit on the tick its impact falls inside the
+        /// minion's kill window, if that is safe. Never interrupts our own wind-up. Supports never last-hit.
         /// </summary>
         internal void LaneFastTick(float now)
         {
             WatchLastHitOutcome(now);
+            bot._csGate = null;
+            if (bot._lane is null || bot.Owner.BotRole == BotRole.Support || !MayLastHit())
+            {
+                return; // whoever owns our orders (turret retreat, forced recall, all-in) keeps them
+            }
             bot._csGate = "fast-tick";
-            if (bot._lane is null || bot.Owner.BotRole == BotRole.Support || bot._navigation.IsWindingUp)
+            if (bot._navigation.IsWindingUp)
             {
                 return;
-            }
-            if (bot._trading.Stance is LaneStance.Flee or LaneStance.AllIn)
-            {
-                return; // the trade/flee module owns our orders this tick
-            }
-            if (bot._trading.Danger > 0.75f)
-            {
-                return; // a gank may be coming: positioning backs us off, no walking up for minions
             }
             if (_lastHitTarget is not null && (_lastHitTarget.Stats.IsDead || now > _lastHitUntil))
             {
                 _lastHitTarget = null;
             }
+            PlanLastHits(now);
             if (bot.IsCasting || TrySpellLastHit(now))
             {
                 bot._csGate = "casting";
                 return;
             }
-            if (!bot._navigation.CanAttackNow && bot._navigation.MyAttackCooldown > 0.35f)
-            {
-                return;
-            }
 
-            // Minions we can reach in time: in range, or a short walk away (MyHitTime includes the walk). Less walking
-            // when the lane is dangerous or we play passive.
-            // Never smaller than the gap PositionBehindWave leaves (LastHitWalk), so the resting spot is always in reach.
-            float walk = LastHitReachBeyondRange();
-            if (bot.SteppingAside) walk = 0; // finish walking round the obstacle first
-            bool turretFarming = Wave is WaveIntent.UnderTurret or WaveIntent.Siege;
-            var candidates = bot._lane.EnemyMinions
-                .Where(m => m != _spellTarget || now > _spellTargetUntil) // already dying to our own spell
-                .Where(m => m.IsVisibleByTeam(bot.Owner.Team) && !m.Stats.IsDead && Vector2.Distance(bot.Owner.Position, m.Position) <= bot._navigation.MyAttackReach(m) + walk)
-                .Where(m => turretFarming || !bot.InEnemyTurretRange(AttackSpotFor(m), 60))
-                .ToList();
-            if (candidates.Count == 0)
+            if (NextFire() is { } shot)
             {
-                return;
-            }
-
-            LaneMinion? best = null;
-            float bestEta = float.MaxValue;
-            int bestPriority = -1;
-            foreach (var m in candidates)
-            {
-                float eta = bot._navigation.MyHitTime(m);
-                // Other hits due at almost the same moment may land just before or just after ours: the kill has to work
-                // either way, or our hit leaves a sliver of health that the wave then finishes.
-                float hp = bot._navigation.PredictHealth(m, eta);
-                float hpIfOthersAreLate = bot._navigation.PredictHealth(m, Math.Max(0, eta - HitOrderSlack));
-                if (hp <= 0 || hpIfOthersAreLate > bot._navigation.MyAutoDamage(m) * LastHitMargin)
-                {
-                    continue; // not killable by our hit (either already dead or would overkill/underkill)
-                }
-                int priority = MinionPriority(m);
-                if (priority > bestPriority || (priority == bestPriority && eta < bestEta))
-                {
-                    best = m;
-                    bestEta = eta;
-                    bestPriority = priority;
-                }
-            }
-            if (best is not null)
-            {
+                var best = shot.Minion;
                 if (best == _lastHitTarget && bot.Owner.TargetUnit == best)
                 {
                     return; // already on its way
@@ -147,47 +103,42 @@ public partial class GenericBot
                 if (!repeated) LastHitsFired++;
                 if (!repeated && (LastHitsFired <= 12 || LastHitsFired % 10 == 0))
                 {
-                    bot.TraceEvent($"last hit fired #{LastHitsFired} on {MinionKindName(best)} hp {best.Stats.CurrentHealth:0} predicted {bot._navigation.PredictHealth(best, bestEta):0} dmg {bot._navigation.MyAutoDamage(best):0} eta {bestEta:0.00}s dist {Vector2.Distance(bot.Owner.Position, best.Position):0}");
+                    bot.TraceEvent($"last hit fired #{LastHitsFired} on {MinionKindName(best)} hp {best.Stats.CurrentHealth:0} predicted {bot._navigation.PredictHealth(best, shot.Eta):0} dmg {bot._navigation.MyAutoDamage(best):0} eta {shot.Eta:0.00}s dist {Vector2.Distance(bot.Owner.Position, best.Position):0}");
                 }
                 if (best != _lastHitTarget || _lastHitWatch is null)
                 {
                     _lastHitStartedAt = now;
-                    _lastHitEta = bestEta;
+                    _lastHitEta = shot.Eta;
                 }
                 _lastHitTarget = best;
                 LastHitIsReal = true;
-                _lastHitUntil = now + bestEta + 0.15f;
-                _lastHitWatch = (best, bot.Owner.ChampionStatistics.MinionsKilled, now + bestEta + 1.5f, bot._navigation.PredictHealth(best, bestEta));
+                _lastHitUntil = now + shot.Eta + 0.15f;
+                _lastHitWatch = (best, bot.Owner.ChampionStatistics.MinionsKilled, now + shot.Eta + 1.5f, bot._navigation.PredictHealth(best, shot.Eta));
                 bot._navigation.AttackUnit(best);
+                MarkFired(best, now);
                 return;
             }
-            if (!bot._navigation.CanAttackNow)
+
+            // The engine repeats an attack by itself: drop a target whose next swing would cost the reserved hit.
+            if (bot.Owner.TargetUnit is { } other && !AllowsAttack(other))
+            {
+                bot._navigation.HoldPosition();
+            }
+            if (!bot._navigation.CanAttackNow || Reserved is not null || bot._mode != Mode.Lane)
             {
                 return;
             }
 
-            // Prep hit: a minion that will die to others (turret/allied minions) soon unless we chip it now to open our
-            // own last-hit window (classic under-turret pattern). Only while we actually intend to farm here.
-            if (Wave is WaveIntent.Hold or WaveIntent.Freeze or WaveIntent.UnderTurret or WaveIntent.SlowPush)
+            // Prep hit: others will take this minion straight from too healthy to dead (a turret shot), unless we chip
+            // it now and so open a window for our next swing. Only while we actually intend to farm here.
+            if (Wave is WaveIntent.Hold or WaveIntent.Freeze or WaveIntent.UnderTurret or WaveIntent.SlowPush
+                && PrepTarget() is { } prep)
             {
-                foreach (var m in candidates.Where(c => bot._navigation.InAttackRange(c, slack: 10f)).OrderByDescending(MinionPriority))
-                {
-                    float hpNow = bot._navigation.PredictHealth(m, 0.05f);
-                    float hpAfterOthers = bot._navigation.PredictHealth(m, 1.2f);
-                    float hpIfWeHitNow = hpNow - bot._navigation.MyAutoDamage(m);
-                    // It would die to others before we could land a clean hit, but a hit now leaves exactly a window
-                    // for our next swing to finish it off.
-                    if (hpAfterOthers > 0 && hpIfWeHitNow > 0 && hpIfWeHitNow <= bot._navigation.MyAutoDamage(m) * 1.3f
-                        && bot._navigation.PredictHealth(m, Navigation.AttackPeriod(bot.Owner)) < hpNow)
-                    {
-                        bot.Doing($"prep hit {MinionKindName(m)}");
-                        _lastHitTarget = m;
-                        LastHitIsReal = true;
-                        _lastHitUntil = now + bot._navigation.MyHitTime(m) + 0.15f;
-                        bot._navigation.AttackUnit(m);
-                        return;
-                    }
-                }
+                bot.Doing($"prep hit {MinionKindName(prep)}");
+                _lastHitTarget = prep;
+                LastHitIsReal = true;
+                _lastHitUntil = now + bot._navigation.MyHitTime(prep) + 0.15f;
+                bot._navigation.AttackUnit(prep);
             }
         }
 
@@ -235,7 +186,9 @@ public partial class GenericBot
                 float level = Math.Max(1, spell.Level);
                 // Same generic estimate as EstimateBurst, a little conservative so the spell doesn't leave it alive.
                 float raw = 60f + 45f * (level - 1) + 0.6f * bot.Owner.Stats.AbilityPower.Total + 0.45f * bot.Owner.Stats.AttackDamage.Total;
-                float travel = spell.SpellData.MissileSpeed > 0 ? 1f / spell.SpellData.MissileSpeed : 0f;
+                // Only a missile has a flight: spells that hit at once carry a meaningless speed in their data.
+                float travel = spell.SpellData.CastType is CastType.CAST_TargetMissile or CastType.CAST_ChainMissile
+                    && spell.SpellData.MissileSpeed > 0 ? 1f / spell.SpellData.MissileSpeed : 0f;
                 foreach (var m in bot._lane!.EnemyMinions.OrderByDescending(MinionPriority))
                 {
                     if (!m.IsVisibleByTeam(bot.Owner.Team) || m.Stats.IsDead || Vector2.Distance(bot.Owner.Position, m.Position) > range
@@ -249,11 +202,9 @@ public partial class GenericBot
                     {
                         continue;
                     }
-                    // Only where the auto-attack can't do it: out of reach, or it dies to others before our hit lands.
-                    float autoEta = bot._navigation.MyHitTime(m);
-                    bool autoWorks = Vector2.Distance(bot.Owner.Position, m.Position) <= bot._navigation.MyAttackReach(m) + LastHitWalk * 2f
-                        && bot._navigation.PredictHealth(m, autoEta) > 0 && bot._navigation.PredictHealth(m, autoEta) <= bot._navigation.MyAutoDamage(m) * LastHitMargin;
-                    if (autoWorks)
+                    // Only where the auto-attack can't do it: out of reach, dead before our hit lands, or the second
+                    // of two that die together.
+                    if (InPlan(m) || Fumbled(m))
                     {
                         continue;
                     }
@@ -270,7 +221,6 @@ public partial class GenericBot
             return false;
         }
 
-        private const float HitOrderSlack = 0.13f;
         private float _shopWishSince;
         private float _lastHitStartedAt, _lastHitEta;
         private float _nextSpellLastHit;
@@ -291,7 +241,8 @@ public partial class GenericBot
             foreach (var m in lane.EnemyMinions)
             {
                 if (m.Stats.IsDead || !m.IsVisibleByTeam(bot.Owner.Team) || m == _spellTarget && GameSeconds < _spellTargetUntil) continue;
-                float damage = bot._navigation.MyAutoDamage(m) * LastHitMargin;
+                float damage = bot._navigation.MyAutoDamage(m) - SafetyMargin;
+                if (Fumbled(m)) continue;
                 float ready = 0f;
                 while (ready <= horizon && bot._navigation.PredictHealth(m, ready) > damage) ready += 0.25f;
                 if (ready > horizon) continue;
@@ -364,7 +315,7 @@ public partial class GenericBot
             _lastHitTarget is { Stats.IsDead: false } t && bot._navigation.LastTrackTime <= _lastHitUntil && bot.Owner.TargetUnit == t;
 
         /// <summary>
-        /// True when a reachable enemy minion will become last-hittable within <paramref name="horizonSeconds"/>,
+        /// True when a reachable enemy minion is last-hittable now or will be within <paramref name="horizonSeconds"/>,
         /// so the laner finishes securing CS before opening an optional new trade.
         /// </summary>
         internal bool HasImminentLastHit(float horizonSeconds = 1.1f)
@@ -372,13 +323,14 @@ public partial class GenericBot
             if (bot._lane is null || bot.Owner.BotRole == BotRole.Support) return false;
             float maxDist = bot.Owner.GetTotalAttackRange() + LastHitWalk * 1.5f;
             bool turretFarming = Wave is WaveIntent.UnderTurret or WaveIntent.Siege;
+            int horizon = Navigation.Ticks(horizonSeconds);
             foreach (var m in bot._lane.EnemyMinions)
             {
                 if (m.Stats.IsDead || !m.IsVisibleByTeam(bot.Owner.Team)) continue;
                 if (Vector2.Distance(bot.Owner.Position, m.Position) > maxDist) continue;
                 if (!turretFarming && bot.InEnemyTurretRange(AttackSpotFor(m), 60)) continue;
-                float hpAtHorizon = bot._navigation.PredictHealth(m, horizonSeconds);
-                if (hpAtHorizon > 0 && hpAtHorizon <= bot._navigation.MyAutoDamage(m) * LastHitMargin)
+                int eta = Navigation.Ticks(bot._navigation.MyHitTime(m));
+                if (WindowFor(m, eta + horizon) is { } window && window.Last >= eta && window.First <= eta + horizon)
                 {
                     return true;
                 }
@@ -689,14 +641,6 @@ public partial class GenericBot
                 bot._navigation.Orbwalk(null, bot._navigation.SafeWalkable(PointAt(lane, safeProg)));
                 return true;
             }
-            // A last hit on a minion still comes first (see LaneFastTick); hit it right here instead of retreating 900 units.
-            var lastHitMinion = lane.EnemyMinions.FirstOrDefault(m => !m.Stats.IsDead && bot._navigation.InAttackRange(m)
-                && bot._navigation.PredictHealth(m, bot._navigation.MyHitTime(m)) <= bot._navigation.MyAutoDamage(m) * LastHitMargin);
-            if (lastHitMinion is not null)
-            {
-                bot.Doing($"siege last hit {MinionKindName(lastHitMinion)}");
-                return bot._navigation.AttackUnit(lastHitMinion);
-            }
             bot.Doing("siege turret");
             // Issue AttackTo directly once close to the structure so the engine paths cleanly around the turret's
             // collision footprint and swings continuously at full attack speed without stopping between autos.
@@ -731,7 +675,8 @@ public partial class GenericBot
             // A support (it never farms) stands further back, beside the ADC's line.
             float behind = bot._trading.Stance switch
             {
-                LaneStance.Passive => reach + (HealthRatio(bot.Owner) < 0.45f ? 450f : 200f) + 500f * bot._trading.Danger,
+                // Healthy and unthreatened, even a passive laner rests where a last hit is still within its walk.
+                LaneStance.Passive => reach + (HealthRatio(bot.Owner) < 0.45f ? 450f : LastHitWalk * 0.6f) + 500f * bot._trading.Danger,
                 LaneStance.Aggressive => bot.Owner.IsMelee ? reach + 40f : reach - 60f,
                 _ => bot.Owner.IsMelee ? reach + LastHitWalk * 0.6f : reach - 30f
             } + 400f * Math.Max(0, bot._trading.Danger - 0.3f);

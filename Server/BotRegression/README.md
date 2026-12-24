@@ -30,4 +30,8 @@ Aimed attacks miss on purpose by skill level. The chances are listed for levels 
 
     { "aimMistakeChance": [0.15, 0.08, 0.04], "aimMistakeMargin": 60 }
 
+Laners also fumble a share of their last hits on purpose, early or late, decided once per minion. The chances are for levels 0, 1 and 2.
+
+    { "lastHitMistakeChance": [0.12, 0.07, 0.03] }
+
 [BotSettings](../GameServerLib/Configs/BotSettings.cs) defines accepted keys, ranges and validation. Invalid settings fail at startup. For a future authorized match, record `BOT_MATCH_SEED` and the tuning file alongside the roster. The `Chronobreak.GameServer.BotTrace` logger records activity and objective events. Debug logging includes selected, unavailable and lower-priority proposals.

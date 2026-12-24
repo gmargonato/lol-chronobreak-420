@@ -14,12 +14,12 @@ internal static class SkillTests
         var novice = BotSkill.For(0);
         var intermediate = BotSkill.For(1);
         var expert = BotSkill.For(2);
-        That(expert == BotSkill.Expert && expert.ReactionSeconds == 0f && expert.LastHitMargin == 0.98f,
-            "Expert keeps immediate reactions and the original last-hit margin.");
+        That(expert == BotSkill.Expert && expert.ReactionSeconds == 0f && expert.LastHitMistakeChance == 0.03f,
+            "Expert keeps immediate reactions and fumbles the fewest last hits.");
         That(novice.ReactionSeconds > intermediate.ReactionSeconds && intermediate.ReactionSeconds > expert.ReactionSeconds,
             "Reaction time improves independently with mastery.");
-        That(novice.LastHitMargin < intermediate.LastHitMargin && intermediate.LastHitMargin < expert.LastHitMargin,
-            "Last-hit precision increases the margin toward the original expert value.");
+        That(novice.LastHitMistakeChance == 0.12f && intermediate.LastHitMistakeChance == 0.07f,
+            "Fewer last hits are fumbled as mastery grows.");
         That(novice.Dodge < intermediate.Dodge && intermediate.Dodge < expert.Dodge,
             "Dodge skill improves from novice to expert.");
         ReplayCombo(novice, intermediate, expert);

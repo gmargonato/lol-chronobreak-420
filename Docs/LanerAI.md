@@ -16,7 +16,8 @@ Bots have no playstyle. Their aggression comes from the situation, and they use 
 | GenericBot.LaneView.cs | Lane picture: path, both waves, where they meet, wave balance, turrets, champions in lane. |
 | GenericBot.Laning.cs | Shared state (stance, wave intent, danger, aggression) and the contracts between modules. |
 | GenericBot.Trade.cs | Situational aggression and danger (enemy jungler last seen, missing laners, how far pushed). Stance: Passive / Neutral / Aggressive / AllIn / Flee. Kill check, short trades, kiting, fleeing (Flash only when lethal), joining an ally's gank, turret rules. |
-| GenericBot.Lane.cs | Exact last hits (fired on the tick the minion becomes killable), prep hits under turret. Wave intent: freeze / hold / slow push / fast push / under turret / siege. Positioning behind the wave, recall timing, recall spot. |
+| GenericBot.LastHit.cs | The last-hit reservation, rebuilt every engine tick: the ticks on which a hit would kill each nearby minion, a plan for the next two or three, the attack kept free for them, and one deliberate-mistake roll per minion (12 / 7 / 3 % by skill level). A safe last hit beats poking, trading, pushing and ward trips; dodging, fleeing, turret retreat, all-ins, finishing a champion and forced recalls beat it. |
+| GenericBot.Lane.cs | Last hits fired from that plan (any laner mode), prep hits under turret. Wave intent: freeze / hold / slow push / fast push / under turret / siege. Positioning behind the wave, recall timing, recall spot. |
 | GenericBot.Support.cs | Stays with the ADC and never farms. Pokes the enemy laners when they walk up to last hit, peels, shields, follows up all-ins. |
 | GenericBot.Ward.cs | Buys the trinket (all laners) and a Vision Ward (support). Wards river bushes, and the dragon area for the support. |
 | GenericBot.LegacyFarm.cs | The old farming logic, kept only for the jungler. |
