@@ -38,8 +38,15 @@ public sealed class GameProcess(string root, string clientFolder)
 
     public string? BuildInfo(ServerTarget target)
     {
-        string path = Path.Combine(Path.GetDirectoryName(ServerDll(target))!, "build-info.txt");
-        return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+        try
+        {
+            string path = Path.Combine(Path.GetDirectoryName(ServerDll(target))!, "build-info.txt");
+            return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
     }
 
     public int? SandboxMapOverride()
@@ -58,6 +65,12 @@ public sealed class GameProcess(string root, string clientFolder)
         return null;
     }
 
+    private static string ResolveDotnet()
+    {
+        string standard = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "dotnet.exe");
+        return File.Exists(standard) ? standard : "dotnet";
+    }
+
     public void Start(ServerTarget target = ServerTarget.Main)
     {
         if (target == ServerTarget.Main)
@@ -68,14 +81,25 @@ public sealed class GameProcess(string root, string clientFolder)
         }
         else
         {
-            string dll = ServerDll(ServerTarget.Sandbox);
             string workDir = Path.Combine(SandboxRoot, "Server", "GameServerConsole", "bin", "Debug", "net8.0");
             Directory.CreateDirectory(workDir);
-            string gameInfo = Path.Combine(root, "Settings", "GameInfo.json");
-            string serverSettings = Path.Combine(root, "Settings", "GameServerSettings.json");
-            string mapArg = SandboxMapOverride() is { } map ? $" --map {map}" : "";
-            string command = $"/c \"\"C:\\Program Files\\dotnet\\dotnet.exe\" \"{dll}\" --config \"{gameInfo}\" --config-gameserver \"{serverSettings}\"{mapArg} || pause\"";
-            Process.Start(new ProcessStartInfo("cmd.exe", command) { WorkingDirectory = workDir, UseShellExecute = true })?.Dispose();
+            var psi = new ProcessStartInfo(ResolveDotnet())
+            {
+                WorkingDirectory = workDir,
+                UseShellExecute = false,
+                CreateNoWindow = false
+            };
+            psi.ArgumentList.Add(ServerDll(ServerTarget.Sandbox));
+            psi.ArgumentList.Add("--config");
+            psi.ArgumentList.Add(Path.Combine(root, "Settings", "GameInfo.json"));
+            psi.ArgumentList.Add("--config-gameserver");
+            psi.ArgumentList.Add(Path.Combine(root, "Settings", "GameServerSettings.json"));
+            if (SandboxMapOverride() is { } map)
+            {
+                psi.ArgumentList.Add("--map");
+                psi.ArgumentList.Add(map.ToString());
+            }
+            Process.Start(psi)?.Dispose();
         }
         _startedAt = DateTime.UtcNow;
         _clientGoneAt = null;

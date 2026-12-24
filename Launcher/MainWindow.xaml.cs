@@ -171,27 +171,35 @@ public partial class MainWindow : Window
     }
 
     private ServerTarget SelectedTarget => TargetBox?.SelectedIndex == 1 ? ServerTarget.Sandbox : ServerTarget.Main;
+    private GameState? _lastTargetState;
+    private bool _cachedHasSandbox;
+    private string? _cachedMainInfo, _cachedSandboxInfo;
+    private int? _cachedSandboxMap;
 
-    private void UpdateTargetBox(bool stopped)
+    private void UpdateTargetBox(bool stopped, bool refreshMetadata = false)
     {
         if (TargetBox == null) return;
-        bool hasSandbox = _game.HasSandboxBuild;
-        SandboxTargetItem.IsEnabled = hasSandbox;
-        if (!hasSandbox && TargetBox.SelectedIndex == 1) TargetBox.SelectedIndex = 0;
-        string? mainInfo = _game.BuildInfo(ServerTarget.Main);
-        string? sandboxInfo = hasSandbox ? _game.BuildInfo(ServerTarget.Sandbox) : null;
-        int? sandboxMap = _game.SandboxMapOverride();
-        MainTargetItem.ToolTip = mainInfo ?? "Main server build";
-        SandboxTargetItem.ToolTip = !hasSandbox
+        if (refreshMetadata || _lastTargetState != _game.State)
+        {
+            _lastTargetState = _game.State;
+            _cachedHasSandbox = _game.HasSandboxBuild;
+            _cachedMainInfo = _game.BuildInfo(ServerTarget.Main);
+            _cachedSandboxInfo = _cachedHasSandbox ? _game.BuildInfo(ServerTarget.Sandbox) : null;
+            _cachedSandboxMap = _game.SandboxMapOverride();
+        }
+        SandboxTargetItem.IsEnabled = _cachedHasSandbox;
+        if (!_cachedHasSandbox && TargetBox.SelectedIndex == 1) TargetBox.SelectedIndex = 0;
+        MainTargetItem.ToolTip = _cachedMainInfo ?? "Main server build";
+        SandboxTargetItem.ToolTip = !_cachedHasSandbox
             ? "No Game-Sandbox server build found."
-            : $"{sandboxInfo ?? "Sandbox server build"}{(sandboxMap is { } m ? $" — Map {m}" : "")}";
+            : $"{_cachedSandboxInfo ?? "Sandbox server build"}{(_cachedSandboxMap is { } m ? $" — Map {m}" : "")}";
         TargetBox.IsEnabled = stopped;
         TargetBox.ToolTip = SelectedTarget == ServerTarget.Sandbox ? SandboxTargetItem.ToolTip : MainTargetItem.ToolTip;
     }
 
     private void Target_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (_game != null) UpdateTargetBox(_game.State == GameState.Stopped);
+        if (_game != null) UpdateTargetBox(_game.State == GameState.Stopped, refreshMetadata: true);
     }
 
     private SlotView ShowSlot(Slot slot, int index)

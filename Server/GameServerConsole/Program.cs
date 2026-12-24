@@ -57,18 +57,6 @@ namespace Chronobreak.GameServerConsole
             // Refer to ArgsOptions for all possible launch parameters
             _parsedArgs = ArgsOptions.Parse(args);
             _parsedArgs.GameInfoJson = LoadConfig(_parsedArgs.GameInfoJsonPath, _parsedArgs.GameInfoJson, Encoding.UTF8.GetString(Resources.GameInfo));
-            if (_parsedArgs.MapOverride > 0)
-            {
-                var gameInfo = Newtonsoft.Json.Linq.JObject.Parse(_parsedArgs.GameInfoJson);
-                if (gameInfo["game"] is not Newtonsoft.Json.Linq.JObject game)
-                {
-                    game = new Newtonsoft.Json.Linq.JObject();
-                    gameInfo["game"] = game;
-                }
-                game["map"] = _parsedArgs.MapOverride;
-                _parsedArgs.GameInfoJson = gameInfo.ToString();
-                _logger.Info($"Map overridden via --map: {_parsedArgs.MapOverride}");
-            }
         }
 
         private static void Banner()
@@ -105,6 +93,22 @@ namespace Chronobreak.GameServerConsole
         {
             try
             {
+                if (_parsedArgs.MapOverride < 0)
+                {
+                    throw new ArgumentException($"Invalid --map value: {_parsedArgs.MapOverride}. Expected a positive map id.");
+                }
+                if (_parsedArgs.MapOverride > 0)
+                {
+                    var gameInfo = Newtonsoft.Json.Linq.JObject.Parse(_parsedArgs.GameInfoJson);
+                    if (gameInfo["game"] is not Newtonsoft.Json.Linq.JObject game)
+                    {
+                        game = new Newtonsoft.Json.Linq.JObject();
+                        gameInfo["game"] = game;
+                    }
+                    game["map"] = _parsedArgs.MapOverride;
+                    _parsedArgs.GameInfoJson = gameInfo.ToString();
+                    _logger.Info($"Map overridden via --map: {_parsedArgs.MapOverride}");
+                }
                 _config = new Config(_parsedArgs.GameInfoJson);
             }
             catch (Exception ex)
