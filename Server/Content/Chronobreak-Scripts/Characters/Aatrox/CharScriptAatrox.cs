@@ -50,21 +50,6 @@ namespace Aatrox
 
         internal static float Now => Time.GameTime / 1000f;
 
-        private static readonly log4net.ILog Trace = log4net.LogManager.GetLogger("Chronobreak.GameServer.BotTrace");
-
-        // Aatrox sometimes ends up invisible on the player's screen. Record what the server knows around each leap.
-        internal static void TraceQ(ObjAIBase owner, string phase, Vector3 target, bool? landed = null)
-        {
-            if (!Chronobreak.GameServer.Game.Config.LogInPackets) return;
-            var move = owner.MovementParameters;
-            var enemy = owner.Team == TeamId.TEAM_ORDER ? TeamId.TEAM_CHAOS : TeamId.TEAM_ORDER;
-            Trace.Info($"AATROXQ {Now:0.000} {phase} pos {owner.Position} dashEnd {move?.FollowPosition.ToString() ?? "none"} " +
-                $"distance {Vector2.Distance(owner.Position, target.ToVector2()):0} speed {move?.PathSpeedOverride ?? 0:0} " +
-                $"landed {landed?.ToString() ?? "-"} dead {owner.Stats.IsDead} status {owner.Status} " +
-                $"noRender {owner.Status.HasFlag(StatusFlags.NoRender)} enemyVisible {owner.IsVisibleByTeam(enemy)} " +
-                $"model {owner.Model} skin {owner.SkinID}");
-        }
-
         internal static string Skin(AttackableUnit unit) => GetSkinID(unit) switch
         {
             1 => "Skin01", 2 => "Skin02", _ => "Base"

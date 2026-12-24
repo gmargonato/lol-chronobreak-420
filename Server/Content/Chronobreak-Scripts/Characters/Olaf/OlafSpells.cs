@@ -70,51 +70,26 @@ namespace Spells
 
         public static float RemainingCooldown(ObjAIBase olaf) => Math.Max(0f, For(olaf).CooldownEnd - GetTime());
 
-        // OLAF_RECALL is a temporary test switch (GameInfo "gameInfo"): which second spell the client is given,
-        // or "Aimed", where the slot keeps the throw and only its price and range change. Once one is chosen,
-        // remove the other modes: Aimed, RecallName and SetAimedRecall.
-        public static bool Aimed => Chronobreak.GameServer.Game.Config.OlafRecall == "Aimed";
-        private static string RecallName => Chronobreak.GameServer.Game.Config.OlafRecall;
-
-        private static void SetAimedRecall(ObjAIBase olaf, bool recall)
-        {
-            var q = olaf.Spells.Q;
-            q.ManaCostIncrease = recall ? -q.ManaCostBase : 0f;
-            // Recall from anywhere: the press must not be refused, or walked towards, for being far.
-            q.Script.MetaData.IgnoreCastRange = recall;
-        }
-
-        // Swaps the slot the same way Lee Sin's second casts do. The server always runs OlafAxeRecall.
-        private static void SwapQ(ObjAIBase olaf, string spellName, string clientName)
+        // Swaps the slot the same way Lee Sin's second casts do.
+        private static void SwapQ(ObjAIBase olaf, string spellName)
         {
             var q = olaf.Spells.Q;
             if (q.SpellName != spellName)
             {
-                olaf.SetSpell(spellName, q.Slot, !q.Sealed, clientName: clientName);
+                olaf.SetSpell(spellName, q.Slot, !q.Sealed);
             }
         }
 
         public static void ShowRecall(ObjAIBase olaf)
         {
-            if (Aimed)
-            {
-                SetAimedRecall(olaf, true);
-                olaf.Spells.Q.SetCooldown(0f);
-                return;
-            }
-            SwapQ(olaf, nameof(OlafAxeRecall), RecallName);
+            SwapQ(olaf, nameof(OlafAxeRecall));
             olaf.Spells.Q.SetCooldown(0.1f);
         }
 
         // The caller sets the cooldown: a freshly swapped spell has none.
         public static void ShowThrow(ObjAIBase olaf)
         {
-            if (Aimed)
-            {
-                SetAimedRecall(olaf, false);
-                return;
-            }
-            SwapQ(olaf, nameof(OlafAxeThrowCast), nameof(OlafAxeThrowCast));
+            SwapQ(olaf, nameof(OlafAxeThrowCast));
         }
 
         // The axe is back in Olaf's hands (or lost with his death): Q is a normal throw again.
@@ -193,7 +168,6 @@ namespace Spells
     }
 
     // Q — Undertow (Cast wrapper): Clamps throw distance to 400..1000 and fires ExtraSpell1 (OlafAxeThrow).
-    // In the Aimed test mode it also recalls the axe lying on the ground.
     public class OlafAxeThrowCast : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -210,19 +184,12 @@ namespace Spells
         public override bool CanCast()
         {
             var phase = OlafKit.For(owner).Phase;
-            return phase == OlafKit.AxePhase.Held || spell.CurrentCooldown > 0f
-                || OlafKit.Aimed && phase == OlafKit.AxePhase.Grounded;
+            return phase == OlafKit.AxePhase.Held || spell.CurrentCooldown > 0f;
         }
 
         public override void SelfExecute()
         {
             var state = OlafKit.For(owner);
-            if (state.Phase == OlafKit.AxePhase.Grounded)
-            {
-                OlafKit.Recall(owner, level);
-                return;
-            }
-
             // The engine has already started the cooldown of this throw.
             state.CooldownEnd = GetTime() + spell.CurrentCooldown;
             state.Phase = OlafKit.AxePhase.Thrown;
@@ -564,11 +531,6 @@ namespace Buffs
                 return;
             }
             var q = olaf.Spells.Q;
-            if (Spells.OlafKit.Aimed)
-            {
-                // Keeps the recall free if Q is ranked up meanwhile.
-                q.ManaCostIncrease = -q.ManaCostBase;
-            }
 
             // Not while the recall is being cast: picking the axe up then would turn that cast into a free throw.
             var state = Spells.OlafKit.For(olaf);

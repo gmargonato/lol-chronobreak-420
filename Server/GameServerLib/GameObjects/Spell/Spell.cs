@@ -394,7 +394,7 @@ public partial class Spell : IEventSource
             {
                 castedOrChanneled?.CancelCurrentState(false);
             }
-            bool infiniteRange = !IsVisibleSpell || Script.MetaData.IgnoreCastRange;
+            bool infiniteRange = !IsVisibleSpell;
             if (infiniteRange || Extensions.CheckCircleCollision(Caster.Position, castRange, targetPosition.ToVector2(), target?.CollisionRadius ?? 0))
             {
                 Cast();

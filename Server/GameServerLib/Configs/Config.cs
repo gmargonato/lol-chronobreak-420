@@ -43,8 +43,6 @@ namespace Chronobreak.GameServer
         internal bool LogOutPackets { get; private set; }
 
         public bool UseWickedBlades { get; private set; }
-        /// <summary>OLAF_RECALL test switch: how Olaf's Q recall is shown to the client. See OlafKit.</summary>
-        public string OlafRecall { get; private set; } = "OlafAxeRecall";
         public bool EnableContentLogs { get; set; }
         public bool UseCacheFile { get; set; }
 
@@ -123,11 +121,6 @@ namespace Chronobreak.GameServer
                 null or "LeagueOfDraven" => false,
                 _ => throw new JsonException("DRAVEN_PASSIVE must be WickedBlades or LeagueOfDraven.")
             };
-            OlafRecall = gameInfo?.Value<string>("OLAF_RECALL") ?? "OlafAxeRecall";
-            if (OlafRecall is not ("OlafAxeRecall" or "GragasQToggle" or "Aimed"))
-            {
-                throw new JsonException("OLAF_RECALL must be OlafAxeRecall, GragasQToggle or Aimed.");
-            }
             SetGameFeatures(FeatureFlags.EnableManaCosts, gameInfo?.Value<bool?>("MANACOSTS_ENABLED") ?? true);
             SetGameFeatures(FeatureFlags.EnableCooldowns, gameInfo?.Value<bool?>("COOLDOWNS_ENABLED") ?? true);
             SetGameFeatures(FeatureFlags.EnableLaneMinions, gameInfo?.Value<bool?>("MINION_SPAWNS_ENABLED") ?? true);

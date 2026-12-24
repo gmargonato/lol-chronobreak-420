@@ -29,8 +29,6 @@ namespace Chronobreak.GameServer.Scripting.CSharp
         /// so it can't fire by itself later.
         /// </summary>
         public bool DropRefusedCast { get; set; } = false;
-        /// <summary>The cast is accepted however far away the point is. A script may switch this while it runs.</summary>
-        public bool IgnoreCastRange { get; set; } = false;
         #endregion
 
         // Metadata found in League scripts.

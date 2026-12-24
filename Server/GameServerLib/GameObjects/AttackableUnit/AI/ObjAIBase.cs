@@ -760,9 +760,8 @@ public class ObjAIBase : AttackableUnit
     /// <param name="slot">Slot of the spell to replace.</param>
     /// <param name="enabled">Whether or not the new spell should be enabled.</param>
     /// <param name="networkOld">Whether or not to notify clients of this change using an older packet method.</param>
-    /// <param name="clientName">Spell the client is told is in the slot, when it differs from the server's.</param>
     /// <returns>Newly created spell set.</returns>
-    public Spell SetSpell(string name, int slot, bool enabled, bool networkOld = false, string clientName = null)
+    public Spell SetSpell(string name, int slot, bool enabled, bool networkOld = false)
     {
         if (Spells[slot] != null && Spells[slot].IsAutoAttack)
         {
@@ -792,10 +791,10 @@ public class ObjAIBase : AttackableUnit
         {
             int userId = Game.PlayerManager.GetClientInfoByChampion(champion).ClientId;
 
-            Game.PacketNotifier.NotifyChangeSlotSpellData(userId, champion, slot, ChangeSlotSpellDataType.SpellName, slot is 4 or 5, newName: clientName ?? name);
+            Game.PacketNotifier.NotifyChangeSlotSpellData(userId, champion, slot, ChangeSlotSpellDataType.SpellName, slot is 4 or 5, newName: name);
             if (networkOld)
             {
-                Game.PacketNotifier.NotifyS2C_SetSpellData(userId, NetId, clientName ?? name, slot);
+                Game.PacketNotifier.NotifyS2C_SetSpellData(userId, NetId, name, slot);
             }
 
             Game.PacketNotifier.NotifyS2C_SetSpellLevel(userId, champion.NetId, slot, Spells[slot].Level);
