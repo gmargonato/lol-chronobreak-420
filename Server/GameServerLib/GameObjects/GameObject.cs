@@ -258,7 +258,7 @@ public class GameObject
     {
         if (newDirection != Vector3.Zero && !float.IsNaN(newDirection.X) && !float.IsNaN(newDirection.Y) && !float.IsNaN(newDirection.Z))
         {
-            Direction = newDirection;
+            Direction = Vector3.Normalize(newDirection);
             if (Game.ObjectManager.GetObjectById(NetId) != null) //TODO: GameObject.IsAdded
             {
                 Game.PacketNotifier.NotifyFaceDirection(this, newDirection, isInstant, turnTime);

@@ -431,8 +431,7 @@ namespace Spells
                 IncHealth(owner, -actualCost, owner);
             }
 
-            SpellEffectCreate(out _, out _, "olaf_recklessStrike_cas.troy", default, GetTeamID_CS(owner), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true);
+            // Not olaf_recklessStrike_cas.troy: it is an oversized axe that never expires and stays stuck to Olaf.
             SpellEffectCreate(out _, out _, "olaf_recklessSwing_tar.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true);
 

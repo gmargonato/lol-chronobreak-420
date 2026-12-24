@@ -31,6 +31,7 @@ internal static class MinionWardTests
             Set(typeof(Game), "Map", OpenMap());
             Set(typeof(Game), "PacketNotifier", Blank<PacketDefinitions420.PacketNotifier>());
             ForcedMovement();
+            FacingIsUnitLength();
             CallForHelp();
             TimerAndTaunt();
             StructureReach();
@@ -42,6 +43,14 @@ internal static class MinionWardTests
             Set(typeof(Game.Time), "DeltaTime", oldDelta);
             Game.Time.GameTime = oldClock;
         }
+    }
+
+    // Aatrox's leap in place adds a multiple of his facing direction to his position.
+    private static void FacingIsUnitLength()
+    {
+        var unit = Unit<Minion>(TeamId.TEAM_ORDER, Center);
+        unit.FaceDirection(new Vector3(300, 0, 400));
+        That(Math.Abs(unit.Direction.Length() - 1f) < 0.001f, "facing is unit length");
     }
 
     private static void ForcedMovement()

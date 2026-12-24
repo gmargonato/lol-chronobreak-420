@@ -1228,7 +1228,12 @@ public class AttackableUnit : GameObject, IGoldOwner
             {
                 var dir = CurrentWaypoint - Position;
                 var dist = dir.Length();
-                Direction = dir.ToVector3(0);
+                if (dist > 0)
+                {
+                    // Scripts multiply this by a distance. Not unit length, a leap in place was sent to a point far off the
+                    // map, and the client threw the unit's model out of view.
+                    Direction = (dir / dist).ToVector3(0);
+                }
 
                 if (maxDist < dist)
                 {
