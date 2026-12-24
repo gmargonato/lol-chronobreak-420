@@ -33,6 +33,15 @@ internal static class ContentTests
             That(new SpellData(new INIContentFile(spellFile)).CastRange[0] == 600,
                 "The Vision Ward spell still loads the spell file");
 
+            // The engine asks with a lowercase name. The first basic attack is named after the file and its script is looked
+            // up case-sensitively: as "dravenBasicAttack" it became a generic attack that never threw a spinning axe.
+            foreach (var name in new[] { "Draven", "LeeSin" })
+            {
+                var file = Call<string?>(manager, "FindCharacterFile", name.ToLowerInvariant());
+                That(new CharData(new INIContentFile(file!)).BasicAttacks[0].Name == $"{name}BasicAttack",
+                    $"{name}'s first basic attack keeps the case of its script");
+            }
+
             paths["onlyincache.ini"] = "somewhere.ini";
             That(Call<string?>(manager, "FindCharacterFile", "onlyincache") == "somewhere.ini",
                 "A character without its own folder still uses the path cache");

@@ -428,8 +428,11 @@ internal class ContentManager
     private static string? FindCharacterFile(string characterName)
     {
         string name = characterName.EndsWith(".ini") ? characterName[..^4] : characterName;
-        string ownFile = Path.Join(CharactersPath, name, $"{name}.ini");
-        return File.Exists(ownFile) ? ownFile : ContentLoader.GetDataPath($"{name}.ini");
+        string folder = Path.Join(CharactersPath, name);
+        // Take the name from the disk, not from the caller (lowercase): the first basic attack is named after this file
+        // ("DravenBasicAttack"), and scripts are looked up case-sensitively.
+        string? ownFile = Directory.Exists(folder) ? Directory.EnumerateFiles(folder, $"{name}.ini").FirstOrDefault() : null;
+        return ownFile ?? ContentLoader.GetDataPath($"{name}.ini");
     }
 
     private static CharData? LoadCharacter(string characterName)

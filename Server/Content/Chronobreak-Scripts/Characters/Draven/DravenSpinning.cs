@@ -57,11 +57,6 @@ namespace Draven
             }
         }
         internal float HeldUntil;
-        // When each hand last threw, until the axe comes back. A bot counts these before asking for another axe.
-        internal float RightThrown = float.NegativeInfinity;
-        internal float LeftThrown = float.NegativeInfinity;
-        private const float LongestTrip = 2.2f; // out at full range, back in 1.2 s
-        internal int Owned(float now) => Held + (now - RightThrown < LongestTrip ? 1 : 0) + (now - LeftThrown < LongestTrip ? 1 : 0);
         internal int Generation;
         internal int Adoration;
         internal readonly System.Runtime.CompilerServices.ConditionalWeakTable<AttackableUnit, Buffs.DravenDot> Bleeds = new();
@@ -196,17 +191,6 @@ namespace Spells
 
     public class DravenSpinning : SpellScript
     {
-        // Bots: start one axe whenever there is something to throw it at, and add a second one only for real targets.
-        private int BotAxes => Draven.AxeStates.For(owner).Owned(Time.GameTime / 1000f);
-
-        public override bool BotKeepUp => BotAxes == 0 && Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS.GetUnitsInArea(owner, owner.Position3D, 900f,
-            SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
-            default, true).Any(u => !u.Stats.IsDead);
-
-        public override bool? BotWantsCast(AttackableUnit target) => target != owner
-            && BotAxes < (target is Champion or NeutralMinion ? 2 : 1)
-            && Vector2.Distance(owner.Position, target.Position) <= owner.GetTotalAttackRange() + 330f;
-
         public override void SelfExecute()
         {
             Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Draven cast {spell.Name}, rank {level}");
@@ -239,8 +223,8 @@ namespace Spells
             var state = Draven.AxeStates.For(owner);
             if (owner.Stats.IsDead) return;
             owner.HasAutoAttacked = true;
-            if (LeftAxe) { state.LeftHeld = false; state.LeftThrown = Time.GameTime / 1000f; }
-            else { state.RightHeld = false; state.RightThrown = Time.GameTime / 1000f; }
+            if (LeftAxe) state.LeftHeld = false;
+            else state.RightHeld = false;
             state.NextLeft = !LeftAxe;
             launched.Add(missile, new Throw(state.Generation, System.Math.Clamp(level, 1, 5) - 1));
         }
@@ -324,20 +308,15 @@ namespace Spells
             flights.Remove(missile);
             flight.Marker.SetToRemove();
             var state = Draven.AxeStates.For(owner);
-            if (LeftAxe) state.LeftThrown = float.NegativeInfinity;
-            else state.RightThrown = float.NegativeInfinity;
             if (state.Generation != flight.Generation || owner.Stats.IsDead ||
                 Vector2.DistanceSquared(missile.Position, missile.Destination) > 1f) return;
-            // Bots can't plan their steps around the landing spot, so every axe comes back to them.
-            bool reached = Draven.AxeLanding.InReach(owner.Position, missile.Destination);
-            if (!reached && !owner.IsBot) return;
+            if (!Draven.AxeLanding.InReach(owner.Position, missile.Destination)) return;
             if (LeftAxe && !state.LeftHeld) state.LeftHeld = true;
             else if (!LeftAxe && !state.RightHeld) state.RightHeld = true;
             else state.Held = System.Math.Min(2, state.Held + 1);
             state.HeldUntil = Time.GameTime / 1000f + 5.8f;
             if (!Buffs.DravenDot.Enabled) state.Adoration++;
-            // Only an axe he really stood under resets W.
-            if (reached) SetSlotSpellCooldownTimeVer2(0, 1, SpellSlotType.SpellSlots,
+            SetSlotSpellCooldownTimeVer2(0, 1, SpellSlotType.SpellSlots,
                 SpellbookType.SPELLBOOK_CHAMPION, owner, true);
             if (!owner.IsAttacking && owner.CastSpell == null)
                 owner.PlayAnimation(LeftAxe ? "spell1_Larm_catch" : "spell1_Rarm_catch");
@@ -390,13 +369,6 @@ namespace Buffs
         {
             var state = Draven.AxeStates.For((ObjAIBase)owner);
             float now = Time.GameTime / 1000f;
-            // A bot never lets its last axe run out. A second one still expires.
-            if (owner is ObjAIBase { IsBot: true } && state.Held > 0 && now >= state.HeldUntil - 0.25f)
-            {
-                state.Held = 0;
-                state.Held = 1;
-                state.HeldUntil = now + 5.8f;
-            }
             if (state.Held > 0 && now >= state.HeldUntil)
             {
                 state.Held = 0;
