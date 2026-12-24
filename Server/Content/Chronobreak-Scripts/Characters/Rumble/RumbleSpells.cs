@@ -148,6 +148,8 @@ namespace Spells
     // ---------------- E: Electro Harpoon ----------------
     public class RumbleGrenade : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

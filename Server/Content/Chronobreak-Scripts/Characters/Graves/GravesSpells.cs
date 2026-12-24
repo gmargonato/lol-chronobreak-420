@@ -95,6 +95,8 @@ namespace Spells
     // Q — Buckshot: Fires 3 bullets in a cone (ExtraSpell5, slot 4). Additional bullets deal 40% damage.
     public class GravesClusterShot : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "GravesClusterShotAttack", Range: 700, Fan: 17);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -187,6 +189,8 @@ namespace Spells
     // W — Smoke Screen: Fires canister to target area; explodes for magic damage and creates 4s nearsight/slow cloud.
     public class GravesSmokeGrenade : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1650, Range: 900, Radius: 250);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -249,6 +253,8 @@ namespace Spells
     // E — Quickdraw: 425-unit dash + Attack Speed buff for 4s (basic attacks reduce CD by 1s in CharScriptGraves).
     public class GravesMove : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -278,6 +284,8 @@ namespace Spells
     // R — Collateral Damage: Fires ExtraSpell1 (slot 0) GravesChargeShotShot.
     public class GravesChargeShot : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "GravesChargeShotShot", Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

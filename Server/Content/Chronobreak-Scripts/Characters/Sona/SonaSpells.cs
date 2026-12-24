@@ -190,6 +190,8 @@ namespace Spells
     // R — Crescendo (line stun + magic dmg; passive boosts Q/W/E auras)
     public class SonaR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Range: 1000, Radius: 140);
+
         private const float LineLength = 1000f;
         private const float HalfWidth = 140f;
 

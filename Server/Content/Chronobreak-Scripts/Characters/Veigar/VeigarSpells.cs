@@ -65,6 +65,8 @@ namespace Spells
     // W — Dark Matter
     public class VeigarDarkMatter : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 1.2f);
+
         private const float FallDelay = 1.2f;
         private const float Radius = 225f;
 

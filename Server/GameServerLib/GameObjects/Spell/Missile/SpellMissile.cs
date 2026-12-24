@@ -22,7 +22,6 @@ public abstract class SpellMissile : GameObject
     public override bool SpawnShouldBeHidden => true;
 
     public float CreationTime { get; internal set; }
-    protected bool StartOnSpawn { get; init; } = true;
     public float Lifetime => SpellOrigin.Data.MissileLifetime;
     public bool UseFixedTravelTime => SpellOrigin.Data.MissileFixedTravelTime > 0 && (SpellOrigin.Data.MissileGravity > 0 || SpellOrigin.Data.MissileUnblockable);
     public float TimeSinceCreation => Game.Time.GameTime / 1000.0f - CreationTime;
@@ -73,6 +72,8 @@ public abstract class SpellMissile : GameObject
         IsServerOnly = spell.Data.MissileEffect != "";
         SpellOrigin = spell;
         CastInfo = castInfo;
+        // Not in OnSpawn: that runs once per viewer, possibly much later, or never when no player sees the missile.
+        CreationTime = Game.Time.GameTime / 1000f;
         Flags = flags;
 
         TargetUnit = castInfo.Target?.Unit;
@@ -84,7 +85,6 @@ public abstract class SpellMissile : GameObject
 
     protected override void OnSpawn(int userId, TeamId team, bool doVision)
     {
-        if (StartOnSpawn) CreationTime = Game.Time.GameTime / 1000f;
         //if(!IsServerOnly)
         {
             Game.PacketNotifier.NotifyMissileReplication(this, userId);

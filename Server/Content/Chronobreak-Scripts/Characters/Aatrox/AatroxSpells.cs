@@ -139,6 +139,8 @@ namespace Spells
     // ---------------- E: Blades of Torment ----------------
     public class AatroxE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "AatroxEConeMissile", Range: 1000);
+
         private const float HealthCostPercent = 0.05f;
 
         public override SpellScriptMetadata MetaData { get; } = new()

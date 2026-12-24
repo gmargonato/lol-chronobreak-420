@@ -139,6 +139,8 @@ namespace Spells
     // ---------------- Q: Command: Attack ----------------
     public class OrianaIzunaCommand : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1200, Range: 825, Radius: 175);
+
         private static readonly float[] BaseDamage = { 60f, 90f, 120f, 150f, 180f };
 
         public override SpellScriptMetadata MetaData { get; } = new()

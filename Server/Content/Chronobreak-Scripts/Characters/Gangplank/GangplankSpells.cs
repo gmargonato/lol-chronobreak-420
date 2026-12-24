@@ -117,6 +117,8 @@ namespace Spells
     // R — Cannon Barrage (global 7s AoE magic waves + 25% slow)
     public class CannonBarrage : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.5f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

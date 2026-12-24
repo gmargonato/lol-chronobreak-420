@@ -11,6 +11,8 @@ namespace Spells
     // Q — Rocket Grab (fires ExtraSpell1: RocketGrabMissile)
     public class RocketGrab : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

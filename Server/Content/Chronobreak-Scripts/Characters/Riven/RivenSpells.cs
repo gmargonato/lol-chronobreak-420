@@ -90,6 +90,8 @@ namespace Spells
     // ---------------- Q: Broken Wings ----------------
     public class RivenTriCleave : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         // Bots: the second and third cast are the point of this ability.
         public override bool? BotWantsCast(AttackableUnit target) => HasBuff(owner, nameof(Buffs.RivenTriCleave)) ? true : null;
 

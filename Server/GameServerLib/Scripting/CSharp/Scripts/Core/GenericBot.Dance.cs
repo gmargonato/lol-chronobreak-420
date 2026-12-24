@@ -274,7 +274,7 @@ public partial class GenericBot
         private float MisstepChance()
         {
             // ~5% for cautious expert bots up to ~14% for greedy/novice bots (per stride, gated by cooldown).
-            return Math.Clamp(0.04f + (1f - bot._personality.Caution) * 0.055f + (1f - bot._skill.Accuracy) * 0.05f, 0.04f, 0.15f);
+            return Math.Clamp(0.04f + (1f - bot._personality.Caution) * 0.055f + bot._skill.Clumsiness * 0.05f, 0.04f, 0.15f);
         }
 
         private bool StillValidLaneSpot(LaneView lane, Vector2 p, LaneMinion? upcomingMinion, bool misstep)

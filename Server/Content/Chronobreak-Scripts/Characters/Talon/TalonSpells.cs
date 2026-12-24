@@ -48,6 +48,8 @@ namespace Spells
     // W — Rake. Extra slot 1 goes out, extra slot 2 comes back.
     public class TalonRake : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "TalonRakeMissileOne", Range: 700);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

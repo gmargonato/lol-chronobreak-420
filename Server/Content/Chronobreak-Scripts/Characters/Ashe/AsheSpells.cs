@@ -79,6 +79,8 @@ namespace Spells
     // W — Volley. Seven arrows along the clicked direction. ExtraSpell1 is VolleyAttack.
     public class Volley : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "VolleyAttack", Fan: 21, Radius: 20, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         static readonly float[] Angles = { -21f, -14f, -7f, 0f, 7f, 14f, 21f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -208,6 +210,8 @@ namespace Spells
     // R — Enchanted Crystal Arrow. Line missile on this spell; the first unit stops it.
     public class EnchantedCrystalArrow : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Range: 2500, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Champions);
+
         bool spent;
 
         public override SpellScriptMetadata MetaData { get; } = new()

@@ -99,6 +99,8 @@ namespace Spells
     // Human Q — Javelin Toss. Linear skillshot scaling 1x (<= 525) to 3x (>= 1300) magic damage + triggers Hunt.
     public class JavelinToss : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -295,6 +297,8 @@ namespace Spells
     // Cougar W — Pounce. Leaps 375 units (or up to 750 onto a Hunted champion) dealing AoE magic damage on landing.
     public class Pounce : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

@@ -155,6 +155,8 @@ namespace Spells
     // E — Sapling Toss. Lobbed sapling: landing dmg + 35s chasing sapling -> AoE explosion + 50% slow.
     public class MaokaiSapling2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1750, Delay: 0.25f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

@@ -11,6 +11,8 @@ namespace Spells
     // ZedShurikenMisThree exists as data but is not an extra slot, so the R shadow reuses MisTwo.
     public class ZedShuriken : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "ZedShurikenMisOne");
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -89,6 +91,8 @@ namespace Spells
     // W — Living Shadow. The missile is ExtraSpell5. Arrival spawns the shadow; a fallback covers a missile that never ends.
     public class ZedShadowDash : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

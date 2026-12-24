@@ -11,6 +11,8 @@ namespace Spells
     // Q — Bandage Toss (fires ExtraSpell1: SadMummyBandageToss)
     public class BandageToss : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "SadMummyBandageToss", Range: 1100, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

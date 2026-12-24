@@ -295,6 +295,8 @@ namespace Spells
     // E — CH-2 Electron Storm Grenade (or UPGRADE!!! CH-3X Lightning Grenade: 3 bounces).
     public class HeimerdingerE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1200);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

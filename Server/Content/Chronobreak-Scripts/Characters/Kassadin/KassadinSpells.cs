@@ -138,6 +138,8 @@ namespace Spells
     // R — Riftwalk. 700-range blink + AoE magic damage scaling with Max Mana & stacks (up to 4); doubles mana cost per stack.
     public class RiftWalk : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

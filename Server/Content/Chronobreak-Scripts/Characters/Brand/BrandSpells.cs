@@ -109,6 +109,8 @@ namespace Spells
     // 80/120/160/200/240 (+0.65 AP) magic damage. Stuns for 2s if target is Ablaze.
     public class BrandBlaze : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -177,6 +179,8 @@ namespace Spells
     // 0.625s delay, 240 radius: 75/120/165/210/255 (+0.60 AP) magic damage (+25% vs Ablaze targets).
     public class BrandFissure : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.625f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

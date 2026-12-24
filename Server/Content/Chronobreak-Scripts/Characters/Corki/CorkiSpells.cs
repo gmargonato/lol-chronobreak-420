@@ -91,6 +91,8 @@ namespace Spells
     // Q — Phosphorus Bomb. Lobbed skillshot revealing area + champions for 6s (no blind).
     public class PhosphorusBomb : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1125, Range: 825);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -170,6 +172,8 @@ namespace Spells
     // W — Valkyrie. Dash to target location leaving a burning trail.
     public class CarpetBomb : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -242,6 +246,8 @@ namespace Spells
     // R — Missile Barrage. 7-charge ammo system; every 3rd missile is a Big One (+50% dmg & 300 radius).
     public class MissileBarrage : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "MissileBarrageMissile", Delay: 0.17f, Range: 1225, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

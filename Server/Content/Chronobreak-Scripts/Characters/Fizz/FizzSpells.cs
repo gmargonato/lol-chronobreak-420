@@ -153,6 +153,8 @@ namespace Spells
     // E1 — Playful: Hop onto trident (untargetable for 0.75s), swap E to FizzJumpTwo; slam + slow if not recasted.
     public class FizzJump : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -260,6 +262,8 @@ namespace Spells
     // R — Chum the Waters: Fires ExtraSpell5 (slot 4) FizzMarinerDoomMissile.
     public class FizzMarinerDoom : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "FizzMarinerDoomMissile", Range: 1275, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Champions);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

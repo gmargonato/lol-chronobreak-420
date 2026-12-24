@@ -31,6 +31,8 @@ public partial class GenericBot : BehaviourTree
     private readonly Personality _personality;
     private readonly BotSkill _skill;
     private readonly Random _mechanics;
+    /// <summary>Aiming error only, so it does not shift any other draw.</summary>
+    private readonly Random _aimRandom;
     private readonly Reactions _reactions;
     private readonly Random _random, _jungleRng;
 
@@ -62,6 +64,7 @@ public partial class GenericBot : BehaviourTree
         _personality = Personality.For(_profile, traits);
         _skill = id == 0 ? BotSkill.Expert : BotSkill.For(BotMatch.Stream(BotMatch.Seed, id, 3).Next(3));
         _mechanics = BotMatch.Stream(BotMatch.Seed, id, 4);
+        _aimRandom = BotMatch.Stream(BotMatch.Seed, id, 6);
         _dance = new(this, BotMatch.Stream(BotMatch.Seed, id, 5));
         _reactions = new(this);
         _nextDecision = _random.NextSingle() * DecisionInterval;
@@ -169,6 +172,7 @@ public partial class GenericBot : BehaviourTree
 
         // Laners: read the lane and the situation first (GenericBot.LaneView.cs, GenericBot.Trade.cs).
         TrackEnemies(now);
+        _combat.WatchHeadings(EnemyChampions(SightRange), now);
         bool laner = IsLaner;
         if (laner)
         {

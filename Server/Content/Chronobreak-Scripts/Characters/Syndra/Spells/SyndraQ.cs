@@ -9,6 +9,8 @@ namespace Spells
 {
     public class SyndraQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.6f, Radius: 200);
+
         private const float MaxCastRange = 825f;
         private const float ExplosionRadius = 200f;
         private const float ExplosionDelay = 0.6f;

@@ -153,6 +153,8 @@ namespace Spells
     // Fires net (80/130/180/230/280 + 0.8 AP magic damage, 50% slow for 1/1.25/1.5/1.75/2s) and recoils Caitlyn backward.
     public class CaitlynEntrapment : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

@@ -14,8 +14,9 @@ using log4net;
 namespace Chronobreak.GameServer.Scripting.CSharp;
 
 /// <summary>
-/// BOT_AIM_LOG=1: follows every aimed bot cast to its outcome. Line missiles are compared with what the un-noised aim
-/// and the target's path at release would have done; anything else only gets a timed hit check.
+/// BOT_AIM_LOG=1: follows every aimed bot cast to its outcome. Line missiles are compared with the target's path at
+/// release; anything else is compared, through its shot profile, with where the target was when the damage was due.
+/// INTENDED is exactly the casts the bot made wide on purpose; BUG is a miss nothing explains.
 /// Read-only: event listeners and positions, so a traced match stays the same as an untraced one.
 /// </summary>
 internal static class BotAimTrace
@@ -23,7 +24,7 @@ internal static class BotAimTrace
     private static readonly ILog _trace = LogManager.GetLogger("Chronobreak.GameServer.BotTrace");
     /// <summary>Owner of every listener added here.</summary>
     private static readonly object _owner = new();
-    private const float GroundWindow = 2500f, ReleaseTimeout = 3000f, FollowTimeout = 6000f;
+    private const float DamageGrace = 350f, ReleaseTimeout = 3000f, FollowTimeout = 6000f;
 
     internal static bool Enabled { get; private set; }
 
@@ -47,9 +48,13 @@ internal static class BotAimTrace
         public required AttackableUnit Target;
         public required string Key;
         public required int Id;
-        public Vector2 Predicted, Aim;
+        public Vector2 Predicted, Aim, Origin;
+        public required ShotProfile Profile;
+        public bool Deliberate;
+        /// <summary>When the damage of a shot with no missile of its own is due.</summary>
+        public float Due;
         public float Time, Released = -1;
-        public bool Line, Hit, Damaged, TargetDied, CasterDied, PathChanged, SpeedChanged, WindupChanged;
+        public bool Line, Flying, Hit, Damaged, TargetDied, CasterDied, PathChanged, SpeedChanged, WindupChanged;
         internal readonly List<Shot> Shots = [];
         public readonly List<(float Time, Vector2 Position)> Track = [];
         // The target's path when the cast was ordered and again at release.
@@ -96,7 +101,7 @@ internal static class BotAimTrace
 
     /// <summary>Call before the cast order: an instant cast launches its missiles inside it.</summary>
     internal static Cast Aim(Champion caster, int slot, Spell spell, AttackableUnit target, Vector2 predicted, Vector2 aim,
-        string assumed)
+        ShotProfile profile, bool deliberate)
     {
         foreach (var s in caster.Spells)
         {
@@ -118,6 +123,8 @@ internal static class BotAimTrace
             Key = $"{caster.Model} {"QWER"[slot]} {spell.SpellName}",
             Predicted = predicted,
             Aim = aim,
+            Profile = profile,
+            Deliberate = deliberate,
             Time = Game.Time.GameTime,
             CastDestination = Destination(target),
             CastPath = PathOf(target),
@@ -127,7 +134,8 @@ internal static class BotAimTrace
         cast.Description = $"AIM #{cast.Id} {Name(caster)} {cast.Key} target {Name(target)} dist {Vector2.Distance(at, target.Position):0} "
             + $"speed {target.Stats.MoveSpeed.Total:0} moving {(moving ? 1 : 0)} cc {(IsControlled(target) ? 1 : 0)} "
             + $"dashing {(target.MovementParameters != null ? 1 : 0)} from ({at.X:0},{at.Y:0}) targetpos ({target.Position.X:0},{target.Position.Y:0}) "
-            + $"predicted ({predicted.X:0},{predicted.Y:0}) final ({aim.X:0},{aim.Y:0}) noise {Vector2.Distance(predicted, aim):0} assumed {assumed}";
+            + $"predicted ({predicted.X:0},{predicted.Y:0}) final ({aim.X:0},{aim.Y:0}) off {Vector2.Distance(predicted, aim):0} deliberate {(deliberate ? 1 : 0)} "
+            + $"assumed {profile.Shape} speed={profile.Speed:0} windup={profile.Windup:0.00} delay={profile.Delay:0.00} width={profile.HalfWidth:0} range={profile.Range:0}";
         _open.Add(cast);
         return cast;
     }
@@ -159,6 +167,9 @@ internal static class BotAimTrace
         cast.WindupChanged = Vector2.Distance(Destination(target), cast.CastDestination) > 50;
         cast.Path = PathOf(target);
         cast.Track.Add((cast.Released, target.Position));
+        cast.Origin = cast.Caster.Position;
+        float flight = cast.Profile.TimeTo(Vector2.Distance(cast.Origin, cast.Aim)) - cast.Profile.Windup;
+        cast.Due = cast.Released + flight * 1000f;
     }
 
     private static void Attach(Cast cast, SpellMissile missile, float launched)
@@ -176,7 +187,7 @@ internal static class BotAimTrace
             LastRelative = missile.Position - cast.Target.Position,
         };
         cast.Shots.Add(shot);
-        cast.Line |= missile is SpellLineMissile && cast.Spell.SpellData.TargetingType != TargetingType.Area;
+        cast.Line |= missile is SpellLineMissile && cast.Profile.Shape == ShotShape.Line;
         ApiEventManager.OnSpellMissileHit.AddListener(_owner, missile, (_, unit) =>
         {
             if (unit == cast.Target) cast.Hit = true;
@@ -284,7 +295,8 @@ internal static class BotAimTrace
                 var (lastTime, lastPosition) = cast.Track[^1];
                 if (!cast.TargetDied)
                 {
-                    if (shots.Any(s => s.RemovedAt < 0))
+                    cast.Flying = shots.Any(s => s.RemovedAt < 0) || !cast.Line && now <= cast.Due;
+                    if (cast.Flying)
                     {
                         // A new destination, a stop, a dash or a jump since release.
                         Vector2 original = cast.Path[^1];
@@ -306,8 +318,13 @@ internal static class BotAimTrace
             }
             else if (!cast.Line)
             {
-                if (cast.Hit || cast.Damaged) outcome = "GROUND_HIT";
-                else if (now - cast.Time >= GroundWindow) outcome = cast.TargetDied || cast.CasterDied ? "VOID" : "GROUND_MISS";
+                if ((cast.Hit || cast.Damaged) && now >= cast.Released + 1) outcome = "HIT";
+                else if (now >= cast.Due + DamageGrace)
+                {
+                    ResolvePlaced(cast);
+                    _open.RemoveAt(i);
+                    continue;
+                }
             }
             else if (shots.All(s => s.RemovedAt >= 0) && (cast.Hit || cast.TargetDied || now >= shots.Max(FlightEnd))
                      || now - cast.Time > FollowTimeout)
@@ -321,6 +338,13 @@ internal static class BotAimTrace
                 Finish(cast, outcome, $"missiles {shots.Count} released {(cast.Released >= 0 ? 1 : 0)} damaged {(cast.Damaged ? 1 : 0)}");
                 _open.RemoveAt(i);
             }
+        }
+        // A child with a cast time of its own launches after its parent finished: the profile's delay says to wait.
+        foreach (var (time, missile) in _loose.Where(l => l.Time < now))
+        {
+            var late = _open.LastOrDefault(c => c.Caster == missile.CastInfo.Caster && c.Released >= 0 && c.Shots.Count == 0
+                && c.Profile.Delay > 0 && time - c.Released <= (c.Profile.Delay + 0.2f) * 1000f);
+            if (late is not null) Attach(late, missile, time);
         }
         _loose.RemoveAll(l => l.Time < now);
     }
@@ -336,8 +360,6 @@ internal static class BotAimTrace
     private static void Resolve(Cast cast, List<Shot> shots)
     {
         var best = shots.MinBy(s => s.Closest - s.Width)!;
-        bool noisy = Vector2.Distance(cast.Predicted, cast.Aim) > 5;
-        bool intended = noisy && shots.Any(s => WouldHitTrack(cast, s));
         bool original = shots.Any(s => WouldHitPath(cast, s, cast.Path, cast.Released));
         // Turned during the wind-up: the missile would have hit the path the target had when the cast was ordered.
         bool windup = cast.WindupChanged && shots.Any(s => WouldHitPath(cast, s, cast.CastPath, cast.Time));
@@ -345,12 +367,12 @@ internal static class BotAimTrace
                                       || !s.Ended && s.Travelled < Length(s) - 60);
         Vector2 atEnd = PositionAt(cast.Track, FlightEnd(best));
         // Past what the ability can reach at all, not merely past where this missile was aimed to stop.
-        bool outOfRange = Vector2.Distance(best.Start, atEnd) > Math.Max(Length(best), cast.Spell.CastRange) + best.Width;
+        bool outOfRange = Vector2.Distance(best.Start, atEnd) > Math.Max(Length(best), cast.Profile.Range) + best.Width;
 
         string outcome = cast.Hit ? "HIT"
             : cast.TargetDied || cast.CasterDied ? "VOID"
+            : cast.Deliberate ? "INTENDED"
             : blocked ? "BLOCKED"
-            : intended ? "INTENDED"
             : cast.PathChanged && original ? "DODGED"
             : windup ? "DODGED_WINDUP"
             : outOfRange ? "OUT_OF_RANGE"
@@ -359,6 +381,32 @@ internal static class BotAimTrace
             + $"length {Length(best):0} speed {Speed(best):0} pathchanged {(cast.PathChanged ? 1 : 0)} speedchanged {(cast.SpeedChanged ? 1 : 0)} "
             + $"windupchanged {(cast.WindupChanged ? 1 : 0)} originalwouldhit {(original ? 1 : 0)} targetatend {Vector2.Distance(best.Start, atEnd):0} "
             + $"start ({best.Start.X:0},{best.Start.Y:0}) end ({best.End.X:0},{best.End.Y:0}) damaged {(cast.Damaged ? 1 : 0)} other {(best.Other is null ? "-" : Name(best.Other))}");
+    }
+
+    /// <summary>A cast with no line missile of its own: would its profile have caught where the target really went?</summary>
+    private static void ResolvePlaced(Cast cast)
+    {
+        var shot = cast.Profile with { Windup = 0 };
+        float width = cast.Profile.HalfWidth + cast.Target.CollisionRadius;
+        float Miss(Func<float, Vector2> target, Vector2 aim) => ShotMath.Closest(shot, cast.Origin, aim, target);
+
+        float actual = Miss(t => PositionAt(cast.Track, cast.Released + t * 1000f), cast.Aim);
+        var released = new TargetMotion(cast.Path, cast.Speed);
+        var ordered = new TargetMotion(cast.CastPath, cast.Speed);
+        bool original = Miss(released.At, cast.Aim) <= width;
+        bool windup = cast.WindupChanged && Miss(t => ordered.At(t + (cast.Released - cast.Time) / 1000f), cast.Aim) <= width;
+        bool outOfRange = Vector2.Distance(cast.Origin, PositionAt(cast.Track, cast.Due)) > shot.Range + width;
+
+        string outcome = cast.Hit || cast.Damaged ? "HIT"
+            : cast.TargetDied || cast.CasterDied ? "VOID"
+            : cast.Deliberate ? "INTENDED"
+            : actual > width && cast.PathChanged && original ? "DODGED"
+            : actual > width && windup ? "DODGED_WINDUP"
+            : outOfRange ? "OUT_OF_RANGE"
+            : "BUG";
+        Finish(cast, outcome, $"closest {actual:0} width {width:0} shape {shot.Shape} speed {shot.Speed:0} "
+            + $"pathchanged {(cast.PathChanged ? 1 : 0)} speedchanged {(cast.SpeedChanged ? 1 : 0)} "
+            + $"windupchanged {(cast.WindupChanged ? 1 : 0)} originalwouldhit {(original ? 1 : 0)}");
     }
 
     private static Vector2 PositionAt(List<(float Time, Vector2 Position)> track, float time)
@@ -372,18 +420,6 @@ internal static class BotAimTrace
             }
         }
         return track[^1].Position;
-    }
-
-    /// <summary>The same missile aimed without the noise, against where the target really went.</summary>
-    private static bool WouldHitTrack(Cast cast, Shot s)
-    {
-        Vector2 real = cast.Aim - s.Start, wanted = cast.Predicted - s.Start;
-        if (real.LengthSquared() < 1 || wanted.LengthSquared() < 1) return false;
-        float turn = MathF.Atan2(wanted.Y, wanted.X) - MathF.Atan2(real.Y, real.X);
-        Vector2 direction = Vector2.Transform(Vector2.Normalize(s.End - s.Start), Matrix3x2.CreateRotation(turn));
-        float range = s.Missile.CastInfo.Spell.CastRange;
-        float length = Length(s) >= range - 15 ? Length(s) : Math.Min(wanted.Length(), range);
-        return Flies(s, direction, length, t => PositionAt(cast.Track, t));
     }
 
     /// <summary>The real missile against the target keeping the path it had at release.</summary>

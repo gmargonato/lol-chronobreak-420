@@ -99,6 +99,8 @@ namespace Spells
     // E — Time Warp
     public class TimeWarp : SpellScript
     {
+        public override bool? BotHelpsAllies => true;
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

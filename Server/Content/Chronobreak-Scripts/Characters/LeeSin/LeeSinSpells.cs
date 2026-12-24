@@ -111,6 +111,8 @@ namespace Spells
     // ---------------- Q1: Sonic Wave ----------------
     public class BlindMonkQOne : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         private static readonly float[] BaseDamage = { 50f, 80f, 110f, 140f, 170f };
 
         public override SpellScriptMetadata MetaData { get; } = new()

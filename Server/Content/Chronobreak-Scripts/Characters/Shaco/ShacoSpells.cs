@@ -14,6 +14,8 @@ namespace Spells
     // Q — Deceive
     public class Deceive : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         // Bots: open on a champion from behind.
         public override bool? BotWantsCast(AttackableUnit target) => target is Champion && target.Team != owner.Team
             && Vector2.Distance(owner.Position, target.Position) is > 200f and < 600f;

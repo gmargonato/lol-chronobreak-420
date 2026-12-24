@@ -83,6 +83,8 @@ namespace Spells
     // Q — Arctic Assault. Dashes 650 units, knocking up and dealing flat + % max HP magic damage. Stops on champion hit.
     public class SejuaniArcticAssault : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -231,6 +233,8 @@ namespace Spells
     // R — Glacial Prison Start. Fires the True Ice bola (ExtraSpell4 SejuaniGlacialPrison).
     public class SejuaniGlacialPrisonStart : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "SejuaniGlacialPrison", Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Champions);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

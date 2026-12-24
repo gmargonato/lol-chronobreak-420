@@ -226,7 +226,7 @@ public partial class GenericBot
                     || !bot.Kit.Offense.Contains(slot)
                     || bot.Kit.Reserve > 0 && bot.UsesMana && !bot.Kit.CanSpend(bot.Owner.Stats.CurrentMana,
                         bot.Owner.Stats.ManaPoints.Total, spell.ManaCost, false)
-                    || !Harms(spell) || !spell.SpellData.Flags.HasFlag(SpellDataFlags.AffectMinions)
+                    || !Harms(spell) || !EffectiveFlags(spell).HasFlag(SpellDataFlags.AffectMinions)
                     || !TestCanCastSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot))
                 {
                     continue;

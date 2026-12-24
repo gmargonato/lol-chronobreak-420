@@ -23,6 +23,10 @@ internal sealed record BotSettings
     internal float DangerLimit { get; private init; } = 0.5f;
     internal float CommitmentSeconds { get; private init; } = 0.45f;
     internal float SwitchMargin { get; private init; } = 4f;
+    /// <summary>Chance per aimed attack of a deliberate miss, by skill level 0, 1 and 2.</summary>
+    internal IReadOnlyList<float> AimMistakeChance { get; private init; } = [0.15f, 0.08f, 0.04f];
+    /// <summary>How far past the hit width a deliberate miss goes, before its random spread.</summary>
+    internal float AimMistakeMargin { get; private init; } = 60f;
 
     private IReadOnlyDictionary<BotRole, BotTuning> Roles { get; init; } = new Dictionary<BotRole, BotTuning>();
 
@@ -72,6 +76,8 @@ internal sealed record BotSettings
                 "dangerLimit" => settings with { DangerLimit = Number(value, 0, 1) },
                 "commitmentSeconds" => settings with { CommitmentSeconds = Number(value, 0, 5) },
                 "switchMargin" => settings with { SwitchMargin = Number(value, 0, 100) },
+                "aimMistakeChance" => settings with { AimMistakeChance = Chances(value) },
+                "aimMistakeMargin" => settings with { AimMistakeMargin = Number(value, 10, 400) },
                 "roles" => settings with { Roles = ReadRoles(value) },
                 _ => throw new JsonSerializationException($"Unknown bot tuning setting '{property.Path}'.")
             };
@@ -121,6 +127,10 @@ internal sealed record BotSettings
         }
         return tuning;
     }
+
+    private static IReadOnlyList<float> Chances(JToken value) => value is JArray { Count: 3 } levels
+        ? [Number(levels[0], 0, 1), Number(levels[1], 0, 1), Number(levels[2], 0, 1)]
+        : throw new JsonSerializationException($"'{value.Path}' must be an array of 3 numbers, one per skill level.");
 
     private static JObject Object(JToken value) => value as JObject
         ?? throw new JsonSerializationException($"'{value.Path}' must be an object.");

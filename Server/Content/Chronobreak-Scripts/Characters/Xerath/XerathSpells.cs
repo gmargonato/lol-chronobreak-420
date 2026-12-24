@@ -141,6 +141,8 @@ namespace Spells
     // W — Eye of Destruction (delayed AoE magic dmg + slow, center sweetspot +50% dmg & heavier slow)
     public class XerathArcaneBarrage2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.5f);
+
         private const float MaxRange = 1000f;
         private const float OuterRadius = 250f;
         private const float CenterRadius = 100f;
@@ -210,6 +212,8 @@ namespace Spells
     // E — Shocking Orb (distance-scaled stun 0.75-2.0s)
     public class XerathMageSpear : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Speed: 1400, Range: 1050, Radius: 60, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         private const float MaxRange = 1050f;
         private const float MissileSpeed = 1400f;
         private const float HalfWidth = 60f;

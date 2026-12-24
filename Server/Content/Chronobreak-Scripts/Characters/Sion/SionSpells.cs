@@ -203,6 +203,8 @@ namespace Spells
     // E — Roar of the Slayer (line shout slowing + 20% armor shred; kicks first minion/monster back dealing +50% dmg + slow)
     public class SionE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new();
+
         private const float ShoutRange = 800f;
         private const float KickRange = 1300f;
         private const float Speed = 1800f;

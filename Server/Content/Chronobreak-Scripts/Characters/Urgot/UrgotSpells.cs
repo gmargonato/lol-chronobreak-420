@@ -73,6 +73,8 @@ namespace Spells
     // ---------------- Q: Acid Hunter ----------------
     public class UrgotHeatseekingMissile : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "UrgotHeatseekingLineMissile", Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         private const float LockOnCursorRadius = 350f;
         private const float LockOnMaxRange = 1200f;
         private const float LineRange = 1000f;
@@ -186,6 +188,8 @@ namespace Spells
     // ---------------- E: Noxian Corrosive Charge ----------------
     public class UrgotPlasmaGrenade : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1750, Range: 900, Radius: 250);
+
         private static readonly float[] TotalBaseDamage = { 75f, 130f, 185f, 240f, 295f };
         private static readonly float[] ArmorShredPct = { 0.12f, 0.14f, 0.16f, 0.18f, 0.20f };
         private const float ImpactRadius = 250f;

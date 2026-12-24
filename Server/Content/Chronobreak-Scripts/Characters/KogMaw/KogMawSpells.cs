@@ -57,6 +57,8 @@ namespace Spells
     // Active: Launches KogMawQMis (975 range) dealing 80/130/180/230/280 + 0.5 AP magic dmg and shredding 12/16/20/24/28% Armor & MR for 4s.
     public class KogMawQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Range: 975, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -244,6 +246,8 @@ namespace Spells
     // Reveals non-stealthed enemies for 4s. Subsequent casts within 6s cost +40 mana up to 400 max.
     public class KogMawLivingArtillery : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.6f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

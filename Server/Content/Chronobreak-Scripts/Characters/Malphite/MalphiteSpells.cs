@@ -104,6 +104,8 @@ namespace Spells
     // R — Unstoppable Force. Spell name in the character data is UFSlash.
     public class UFSlash : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             DoesntBreakShields = true,

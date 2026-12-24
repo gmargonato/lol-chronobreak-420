@@ -17,10 +17,6 @@ public class SpellTargetMissile : SpellMissile
         EndPoint = TargetUnit?.Position3D ?? castInfo.TargetPosition;
         if (IsAxeReturn && UseFixedTravelTime)
         {
-            // The reticle starts immediately. OnSpawn runs separately for each viewer,
-            // possibly much later or never if the origin is outside vision.
-            StartOnSpawn = false;
-            CreationTime = Game.Time.GameTime / 1000f;
             Vector3 travel = EndPoint - StartPoint;
             Direction = travel.LengthSquared() > 0.001f ? Vector3.Normalize(travel) : Vector3.UnitY;
             Speed = new Vector2(travel.X, travel.Z).Length() / spell.Data.MissileFixedTravelTime;

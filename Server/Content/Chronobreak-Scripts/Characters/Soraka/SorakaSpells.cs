@@ -19,6 +19,8 @@ namespace Spells
     // Q — Starcall (travel-time-scaled AoE magic dmg + center 150% dmg & slow + W passive self-heal)
     public class SorakaQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.25f, Speed: 1750, Radius: 260);
+
         private const float MaxRange = 950f;
         private const float OuterRadius = 260f;
         private const float CenterRadius = 110f;
@@ -154,6 +156,8 @@ namespace Spells
     // E — Equinox (AoE magic dmg + 1.5s silence zone, detonates rooting enemies inside)
     public class SorakaE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Radius: 260);
+
         private const float MaxRange = 875f;
         private const float ZoneRadius = 260f;
 

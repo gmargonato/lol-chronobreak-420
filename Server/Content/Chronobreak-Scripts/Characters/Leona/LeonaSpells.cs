@@ -150,6 +150,8 @@ namespace Spells
     // Last enemy champion hit is rooted for 0.5s and Leona dashes to them.
     public class LeonaZenithBlade : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "LeonaZenithBladeMissile", Range: 875);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -233,6 +235,8 @@ namespace Spells
     // 0.625s delay AoE: 150/250/350 (+0.8 AP) magic damage + Sunlight; center (125) 1.5s stun, outer (250) 80% slow for 1.5s.
     public class LeonaSolarFlare : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.625f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

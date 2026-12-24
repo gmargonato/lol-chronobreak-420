@@ -26,4 +26,8 @@ The optional `BOT_TUNING_FILE` environment variable points to a JSON file read a
 
     { "switchMargin": 6, "roles": { "Adc": { "chaseReach": 250 } } }
 
+Aimed attacks miss on purpose by skill level. The chances are listed for levels 0, 1 and 2, and the margin is how far past the hit width such a shot goes.
+
+    { "aimMistakeChance": [0.15, 0.08, 0.04], "aimMistakeMargin": 60 }
+
 [BotSettings](../GameServerLib/Configs/BotSettings.cs) defines accepted keys, ranges and validation. Invalid settings fail at startup. For a future authorized match, record `BOT_MATCH_SEED` and the tuning file alongside the roster. The `Chronobreak.GameServer.BotTrace` logger records activity and objective events. Debug logging includes selected, unavailable and lower-priority proposals.

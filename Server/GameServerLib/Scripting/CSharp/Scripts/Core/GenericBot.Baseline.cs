@@ -42,20 +42,25 @@ public partial class GenericBot
         {
             return hints.BotRange;
         }
-        float range = spell.CastRange;
-        float shown = spell.SpellData.CastRangeDisplayOverride;
-        return range <= 2500f ? range : shown > 0 ? shown : 2500f;
+        // An aimed attack reaches as far as what it launches, which is often not what its own data says.
+        var shot = Hints(spell)?.BotShot;
+        if (Aimed(spell.SpellData.TargetingType) && (shot is not null || MissileOf(spell, shot) is not null)
+            && ProfileOf(spell) is { } profile)
+        {
+            return profile.Range;
+        }
+        return DataReach(spell);
     }
 
     /// <summary>What the champion's script tells bots about this ability, if anything.</summary>
     internal static IBotSpellHints? Hints(Spell spell) => spell.Script as IBotSpellHints;
 
     /// <summary>Whether the spell is meant for enemies (false for a buff such as Nunu's Blood Boil).</summary>
-    internal static bool Harms(Spell spell) => spell.SpellData.Flags.HasFlag(SpellDataFlags.AffectEnemies);
+    internal static bool Harms(Spell spell) => EffectiveFlags(spell).HasFlag(SpellDataFlags.AffectEnemies);
 
     /// <summary>Whether a pointed or aimed spell can hurt an enemy champion.</summary>
     internal static bool HarmsChampions(Spell spell) => Harms(spell)
-        && spell.SpellData.Flags.HasFlag(SpellDataFlags.AffectHeroes)
+        && EffectiveFlags(spell).HasFlag(SpellDataFlags.AffectHeroes)
         && spell.SpellData.TargetingType != TargetingType.Self;
 
     #endregion

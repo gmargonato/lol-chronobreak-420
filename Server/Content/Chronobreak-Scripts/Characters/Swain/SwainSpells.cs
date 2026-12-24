@@ -39,6 +39,8 @@ namespace Spells
     // W — Nevermove. The snare lands after the warning delay.
     public class SwainShadowGrasp : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.875f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

@@ -100,6 +100,8 @@ namespace Spells
     // Throws a cask (900 range, 275 radius) that applies 2 stacks of Deadly Venom and slows by 25/30/35/40/45% for 3s.
     public class TwitchVenomCask : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1400, Range: 900, Radius: 275);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

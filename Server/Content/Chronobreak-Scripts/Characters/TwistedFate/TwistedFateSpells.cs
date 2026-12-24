@@ -191,6 +191,8 @@ namespace Spells
     // ---------------- Q: Wild Cards ----------------
     public class WildCards : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "SealFateMissile", Fan: 28, Launch: 30);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -410,6 +412,8 @@ namespace Spells
 
     public class Gate : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         private const float ChannelTime = 1.5f;
 
         public override SpellScriptMetadata MetaData { get; } = new()

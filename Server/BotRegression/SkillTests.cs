@@ -22,34 +22,8 @@ internal static class SkillTests
             "Last-hit precision increases the margin toward the original expert value.");
         That(novice.Dodge < intermediate.Dodge && intermediate.Dodge < expert.Dodge,
             "Dodge skill improves from novice to expert.");
-        ReplaySkillshots(novice, intermediate, expert);
         ReplayCombo(novice, intermediate, expert);
         foreach (var level in new[] { novice, intermediate, expert }) CheckHiddenAndDeadTargets(level);
-    }
-
-    private static void ReplaySkillshots(BotSkill novice, BotSkill intermediate, BotSkill expert)
-    {
-        Vector2 ideal = new(4600f, 4000f);
-        var noviceAims = AimSequence(novice, ideal);
-        var intermediateAims = AimSequence(intermediate, ideal);
-        var expertAims = AimSequence(expert, ideal);
-        That(noviceAims.SequenceEqual(AimSequence(novice, ideal)),
-            "The same skill and random stream replay identical aim.");
-        That(expertAims.All(aim => aim == ideal), "Expert skillshots keep the original aim exactly.");
-        That(noviceAims.Zip(intermediateAims).All(pair =>
-                Vector2.DistanceSquared(pair.First, ideal) > Vector2.DistanceSquared(pair.Second, ideal))
-            && intermediateAims.All(aim => aim != ideal),
-            "The same shots have less aiming error at higher accuracy.");
-        That(noviceAims.All(aim => Vector2.Distance(aim, new Vector2(4000f, 4000f)) <= 620.001f),
-            "Lower accuracy keeps every aimed cast within range.");
-        That(noviceAims.SequenceEqual(AimSequence(novice with { Combo = expert.Combo }, ideal)),
-            "Changing combo execution leaves skillshot accuracy and its random stream intact.");
-    }
-
-    private static Vector2[] AimSequence(BotSkill skill, Vector2 ideal)
-    {
-        var bot = MakeBot(skill);
-        return Enumerable.Range(0, 8).Select(_ => Call<Vector2>(bot, "SkillshotAim", ideal, 620f)).ToArray();
     }
 
     private static void ReplayCombo(BotSkill novice, BotSkill intermediate, BotSkill expert)
@@ -67,8 +41,8 @@ internal static class SkillTests
             && Sequence(intermediate).SequenceEqual(new[] { false, true, true })
             && Sequence(expert).All(ready => ready),
             "The same offensive combo allows progressively faster follow-ups at higher skill.");
-        That(Sequence(novice).SequenceEqual(Sequence(novice with { Accuracy = expert.Accuracy })),
-            "Changing accuracy leaves the combo timing intact.");
+        That(Sequence(novice).SequenceEqual(Sequence(novice with { Level = expert.Level })),
+            "Changing the aiming level leaves the combo timing intact.");
 
         var bot = MakeBot(novice);
         Invoke(bot, "RememberComboCast", target, 15f);

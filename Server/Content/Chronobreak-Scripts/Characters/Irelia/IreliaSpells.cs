@@ -113,6 +113,8 @@ namespace Spells
 
     public class IreliaTranscendentBlades : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "IreliaTranscendentBladesSpell", Range: 1200);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

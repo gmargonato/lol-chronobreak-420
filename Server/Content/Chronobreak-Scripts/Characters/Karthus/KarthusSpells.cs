@@ -40,6 +40,8 @@ namespace Spells
     // 0.5s delay, 40/60/80/100/120 + 0.3 AP magic dmg (2x damage if hitting only a single target).
     public class KarthusLayWasteA1 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.5f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

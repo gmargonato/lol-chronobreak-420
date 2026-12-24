@@ -10,6 +10,8 @@ namespace Spells
     // Q — Tumble. Next attack is ExtraSpell3, or ExtraSpell6 during Final Hour.
     public class VayneTumble : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         // Bots: roll into range, away from someone on top of us, sideways otherwise.
         public override bool? BotWantsCast(AttackableUnit target) => target != owner
             && Vector2.Distance(owner.Position, target.Position) <= owner.GetTotalAttackRange() + 330f ? null : false;

@@ -96,6 +96,8 @@ namespace Spells
     // E — Spinning Slash
     public class slashCast : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         private const float MaxDashRange = 660f;
         private const float DashSpeed = 900f;
 

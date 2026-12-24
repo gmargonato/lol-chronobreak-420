@@ -44,6 +44,8 @@ namespace Spells
     // 75/115/155/195/235 (+0.75 AP) magic damage + Mark of the Storm to first enemy hit.
     public class KennenShurikenHurlMissile1 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

@@ -9,6 +9,8 @@ namespace Spells
     // Q — Dark Binding. Spell1 on Morgana is DarkBindingMissile; the missile is the spell data.
     public class DarkBindingMissile : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

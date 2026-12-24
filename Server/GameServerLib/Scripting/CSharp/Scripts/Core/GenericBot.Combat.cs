@@ -206,7 +206,6 @@ public partial class GenericBot
 
             float range = SpellReach(spell);
             float radius = data.CastRadius.ElementAtOrDefault(Math.Max(0, spell.Level - 1));
-            Vector2 predicted = PredictPosition(target, range, data.MissileSpeed);
 
             switch (data.TargetingType)
             {
@@ -249,21 +248,38 @@ public partial class GenericBot
                 {
                     if (hints?.BotAim(target) is { } scriptAim)
                     {
+                        bool slip = false;
+                        Vector2 meant = scriptAim;
+                        var shot = ProfileOf(spell);
+                        if (shot is { Shape: not ShotShape.Dash } && target is Champion && target.Team != bot.Owner.Team)
+                        {
+                            scriptAim = WithError(shot, target, scriptAim, TargetMotion.Of(target), out slip);
+                        }
                         bot.SetUnitAIAttackTarget(target);
-                        var scripted = BotAimTrace.Enabled ? TraceAim(slot, spell, target, scriptAim, scriptAim, true) : null;
+                        var scripted = BotAimTrace.Enabled && shot is { Shape: not ShotShape.Dash }
+                            ? TraceAim(slot, spell, target, meant, scriptAim, shot, slip) : null;
                         bool castScript = bot.CastPositionSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot,
                             scriptAim.ToVector3(0));
                         scripted?.Ordered(castScript);
                         return CompleteCast(castScript, scriptAim);
                     }
-                    float maxReach = data.TargetingType == TargetingType.Area
-                        ? range + radius * 0.7f
-                        : range + target.CollisionRadius;
-                    if (Vector2.Distance(bot.Owner.Position, predicted) > maxReach)
+                    var profile = ProfileOf(spell);
+                    if (profile is null) return false;
+                    bool deliberate = false;
+                    Vector2 predicted, aim;
+                    if (profile.Shape == ShotShape.Dash)
+                    {
+                        // Mostly movement: lead the target, with no blockers to mind and no error.
+                        predicted = aim = PredictPosition(target, range + target.CollisionRadius, data.MissileSpeed);
+                        if (Vector2.Distance(bot.Owner.Position, target.Position) > range + target.CollisionRadius * 2)
+                        {
+                            return false;
+                        }
+                    }
+                    else if (!TryAim(profile, target, out predicted, out aim, out deliberate))
                     {
                         return false;
                     }
-                    Vector2 aim = offensiveTarget is null ? predicted : SkillshotAim(predicted, maxReach);
                     // Clamp cast position inside the engine's actual CastRange so Spell.TryCast never rejects
                     // an AoE or skillshot aimed at a target slightly past CastRange yet inside the spell's radius.
                     float engineMax = Math.Max(50f, spell.CastRange - 5f);
@@ -274,29 +290,33 @@ public partial class GenericBot
                     }
 
                     bot.SetUnitAIAttackTarget(target);
-                    var traced = BotAimTrace.Enabled ? TraceAim(slot, spell, target, predicted, aim, false) : null;
+                    var traced = BotAimTrace.Enabled && profile.Shape != ShotShape.Dash
+                        ? TraceAim(slot, spell, target, predicted, aim, profile, deliberate) : null;
                     bool castAim = bot.CastPositionSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot, aim.ToVector3(0));
                     traced?.Ordered(castAim);
                     return CompleteCast(castAim, aim);
                 }
                 case TargetingType.DragDirection:
                 {
-                    // Start near the target's current position and drag the line out along its direction
-                    // of travel, so the tail of the drag still threatens where it is heading.
-                    Vector2 start = target.Position;
-                    Vector2 travel = predicted - start;
-                    Vector2 end = travel.LengthSquared() > 1 ? start + Vector2.Normalize(travel) * Math.Max(range * 0.5f, 200) : start;
-                    if (Vector2.Distance(bot.Owner.Position, start) > range + radius * 0.5f)
+                    // Start on the target and drag the line out along its direction of travel, so the tail of the
+                    // drag still threatens where it is heading.
+                    var profile = ProfileOf(spell);
+                    if (profile is null || !TryAim(profile, target, out Vector2 predicted, out Vector2 aim,
+                            out bool deliberate))
                     {
                         return false;
                     }
-                    Vector2 aim = offensiveTarget is null ? start : SkillshotAim(start, range + radius * 0.5f);
+                    Vector2 travel = PredictPosition(target, range + radius, data.MissileSpeed) - target.Position;
+                    Vector2 way = travel.LengthSquared() > 1 ? Vector2.Normalize(travel)
+                        : Vector2.Normalize(target.Position - bot.Owner.Position + Vector2.UnitX);
+                    Vector2 end = aim + way * Math.Max(range * 0.5f, 200);
 
                     bot.SetUnitAIAttackTarget(target);
                     Spell? s = bot.Owner.Spells[slot];
-                    var dragged = BotAimTrace.Enabled && s is not null ? TraceAim(slot, s, target, start, aim, false) : null;
+                    var dragged = BotAimTrace.Enabled && s is not null
+                        ? TraceAim(slot, s, target, predicted, aim, profile, deliberate) : null;
                     bool cast = s is not null && TestCanCastSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot)
-                        && s.TryCast(null, aim.ToVector3(0), (end + (aim - start)).ToVector3(0));
+                        && s.TryCast(null, aim.ToVector3(0), end.ToVector3(0));
                     dragged?.Ordered(cast);
                     return CompleteCast(cast, aim);
                 }
@@ -327,38 +347,10 @@ public partial class GenericBot
             }
         }
 
-        /// <summary>BOT_AIM_LOG: records an aimed cast just before it is ordered. <paramref name="predicted"/> is the aim without noise.</summary>
-        private BotAimTrace.Cast TraceAim(int slot, Spell spell, AttackableUnit target, Vector2 predicted, Vector2 aim, bool scripted)
-        {
-            // Same clamp as the real aim, so the only difference between the two is the noise.
-            var toPredicted = predicted - bot.Owner.Position;
-            float engineMax = Math.Max(50f, spell.CastRange - 5f);
-            if (toPredicted.Length() > engineMax) predicted = bot.Owner.Position + Vector2.Normalize(toPredicted) * engineMax;
-            float speed = spell.SpellData.MissileSpeed;
-            string assumed = scripted ? "script"
-                : $"speed={speed:0} time={LeadTime(Vector2.Distance(bot.Owner.Position, target.Position), speed):0.00}";
-            return BotAimTrace.Aim(bot.Owner, slot, spell, target, predicted, aim, assumed);
-        }
-
-        /// <summary>Offsets an aimed cast laterally, within the spell's reach.</summary>
-        private Vector2 SkillshotAim(Vector2 predicted, float range)
-        {
-            var ray = predicted - bot.Owner.Position;
-            float distance = ray.Length();
-            if (bot._skill.Accuracy >= 1f || distance < 1f)
-            {
-                return predicted;
-            }
-
-            Vector2 side = new Vector2(-ray.Y, ray.X) / distance;
-            float error = Math.Min(distance, 400f) * (1f - bot._skill.Accuracy);
-            var aim = ray + side * ((bot._mechanics.NextSingle() * 2f - 1f) * error);
-            if (aim.LengthSquared() > range * range)
-            {
-                aim = Vector2.Normalize(aim) * range;
-            }
-            return bot.Owner.Position + aim;
-        }
+        /// <summary>BOT_AIM_LOG: records an aimed cast just before it is ordered. <paramref name="predicted"/> is the aim without error.</summary>
+        private BotAimTrace.Cast TraceAim(int slot, Spell spell, AttackableUnit target, Vector2 predicted, Vector2 aim,
+            ShotProfile profile, bool deliberate) =>
+            BotAimTrace.Aim(bot.Owner, slot, spell, target, predicted, aim, profile, deliberate);
 
         /// <summary>
         /// A self-centred/AoE channel (e.g. a long channelled ultimate) is worth starting offensively when
@@ -459,7 +451,7 @@ public partial class GenericBot
                     continue;
                 }
                 var data = spell.SpellData;
-                if (data.ChannelDuration.Max() > 0 || !data.Flags.HasFlag(SpellDataFlags.AffectFriends))
+                if (data.ChannelDuration.Max() > 0 || !HelpsAllies(data, Hints(spell)?.BotHelpsAllies))
                 {
                     continue;
                 }
@@ -467,11 +459,6 @@ public partial class GenericBot
                 {
                     continue; // these are cast in the normal fight loop already
                 }
-                if (data.IsToggleSpell && Harms(spell))
-                {
-                    continue; // attacks and dashes that merely list allies in their data (Vayne and Riven Q)
-                }
-
                 var ally = BestAllyForBuff(SpellReach(spell));
                 if (ally is null || Hints(spell)?.BotWantsCast(ally) == false)
                 {
@@ -647,7 +634,8 @@ public partial class GenericBot
         internal Vector2 PredictPosition(AttackableUnit target, float range, float missileSpeed)
         {
             Vector2 current = target.Position;
-            Vector2 dest = target.Waypoints is { Count: > 1 } wp ? wp[1] : (target.Waypoints is { Count: > 0 } wp0 ? wp0[^1] : current);
+            // The point being walked to now: earlier ones are already behind the target.
+            Vector2 dest = target.Waypoints is { Count: > 0 } && !target.IsPathEnded() ? target.CurrentWaypoint : current;
             Vector2 travel = dest - current;
             float targetSpeed = target is AttackableUnit u ? GetUnitMoveSpeed(u) : 0;
             if (travel.LengthSquared() < 1 || targetSpeed <= 0)
@@ -812,7 +800,8 @@ public partial class GenericBot
                 {
                     continue;
                 }
-                if (!data.Flags.HasFlag(flags) && !data.Flags.HasFlag(SpellDataFlags.AlwaysSelf))
+                var purpose = EffectiveFlags(spell);
+                if (!purpose.HasFlag(flags) && !purpose.HasFlag(SpellDataFlags.AlwaysSelf))
                 {
                     continue;
                 }

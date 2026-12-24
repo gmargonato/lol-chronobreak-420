@@ -47,6 +47,8 @@ namespace Spells
     // 0.625s delay, 80/135/190/245/305 + 1.0 AP magic dmg, 1.0s knockup, 60% slow for 1.5s.
     public class Rupture : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.625f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

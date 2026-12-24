@@ -184,6 +184,8 @@ namespace Spells
     // ---------------- E1: Slice ----------------
     public class RenektonSliceAndDice : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         private static readonly float[] BaseDamage = { 30f, 60f, 90f, 120f, 150f };
 
         public override SpellScriptMetadata MetaData { get; } = new()

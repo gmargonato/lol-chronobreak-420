@@ -148,6 +148,9 @@ namespace Spells
 
     public class JinxW : SpellScript
     {
+        // The script gives the missile its own cast time, after the wrapper's.
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.6f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -192,6 +195,8 @@ namespace Spells
 
     public class JinxE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 1.2f, Range: 900);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -257,6 +262,8 @@ namespace Spells
 
     public class JinxR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Range: 2500, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Champions);
+
         static readonly HashSet<uint> Popped = new();
 
         public override SpellScriptMetadata MetaData { get; } = new()

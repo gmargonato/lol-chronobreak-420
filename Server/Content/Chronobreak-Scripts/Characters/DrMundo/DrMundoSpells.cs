@@ -10,6 +10,8 @@ namespace Spells
     // Q — Infected Cleaver (HP cost, fires ExtraSpell1: InfectedCleaverMissile)
     public class InfectedCleaverMissileCast : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

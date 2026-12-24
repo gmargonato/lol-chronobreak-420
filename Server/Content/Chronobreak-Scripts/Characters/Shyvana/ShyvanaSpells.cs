@@ -260,6 +260,8 @@ namespace Spells
     // ---------------- R: Dragon's Descent ----------------
     public class ShyvanaTransformCast : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         private static readonly float[] BaseDamage = { 175f, 300f, 425f };
         private const float MaxRange = 1000f;
         private const float DashSpeed = 1100f;

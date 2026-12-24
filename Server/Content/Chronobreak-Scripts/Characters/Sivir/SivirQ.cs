@@ -18,6 +18,8 @@ namespace Spells
     // displayed cast range. A bot casts this with a target position (Location-type cast).
     public class SivirQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.25f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,

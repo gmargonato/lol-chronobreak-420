@@ -104,6 +104,8 @@ namespace Spells
 
     public class NamiQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.7f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -172,6 +174,8 @@ namespace Spells
 
     public class NamiW : SpellScript
     {
+        public override bool? BotHelpsAllies => true;
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -269,6 +273,9 @@ namespace Spells
 
     public class NamiR : SpellScript
     {
+        // The script gives the missile its own cast time, after the wrapper's.
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.5f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

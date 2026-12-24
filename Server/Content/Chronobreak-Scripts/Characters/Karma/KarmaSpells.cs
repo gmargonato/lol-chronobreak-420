@@ -39,6 +39,8 @@ namespace Spells
     // Q — Inner Flame / Mantra: Soulflare
     public class KarmaQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Speed: 1700, Range: 950, Radius: 90, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         private const float MaxRange = 950f;
         private const float MissileSpeed = 1700f;
         private const float BlastRadius = 250f;

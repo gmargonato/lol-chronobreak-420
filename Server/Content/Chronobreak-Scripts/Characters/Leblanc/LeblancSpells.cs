@@ -148,6 +148,8 @@ namespace Spells
     // W — Distortion: Dashes up to 600 units, deals AoE magic damage, allows recast within 4s to return.
     public class LeblancSlide : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -234,6 +236,8 @@ namespace Spells
     // E — Ethereal Chains: Line missile that tethers, slows by 25%, and roots + deals 2nd damage after 1.5s.
     public class LeblancSoulShackle : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

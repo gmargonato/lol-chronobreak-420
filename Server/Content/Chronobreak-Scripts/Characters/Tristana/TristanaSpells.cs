@@ -67,6 +67,8 @@ namespace Spells
     // Resets CD on champion kill or assist (handled in CharScriptTristana).
     public class RocketJump : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

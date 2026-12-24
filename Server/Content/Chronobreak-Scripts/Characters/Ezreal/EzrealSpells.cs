@@ -38,6 +38,8 @@ namespace Spells
     // Q — Mystic Shot. ExtraSpell1 (slot 0) is the line missile.
     public class EzrealMysticShot : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -156,6 +158,8 @@ namespace Spells
     // E — Arcane Shift. Blink, then ExtraSpell2 (slot 1) at the nearest visible enemy.
     public class EzrealArcaneShift : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

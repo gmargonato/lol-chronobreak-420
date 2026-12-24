@@ -93,6 +93,8 @@ namespace Spells
     // E — Shadow Dash
     public class ShenShadowDash : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+
         private const float MaxDashRange = 600f;
         private const float DashSpeed = 1250f;
 
