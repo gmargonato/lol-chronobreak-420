@@ -1,4 +1,485 @@
 <Application x:Class="GameLauncher.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             StartupUri="MainWindow.xaml" />
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <!-- Classic League of Legends (Season 2/3) Draft palette -->
+        <LinearGradientBrush x:Key="LoLWindowBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#151B24" Offset="0.0" />
+            <GradientStop Color="#0D1219" Offset="0.16" />
+            <GradientStop Color="#090C11" Offset="0.72" />
+            <GradientStop Color="#06080B" Offset="1.0" />
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="LoLHeaderBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#203045" Offset="0.0" />
+            <GradientStop Color="#111A26" Offset="1.0" />
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="LoLFooterBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#172230" Offset="0.0" />
+            <GradientStop Color="#0C1118" Offset="1.0" />
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="LoLChampionPanelBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#0A0D12" Offset="0.0" />
+            <GradientStop Color="#0E1218" Offset="0.5" />
+            <GradientStop Color="#090B0E" Offset="1.0" />
+        </LinearGradientBrush>
+
+        <!-- Amber top accent fading into steel-blue metallic frame (matches Champion Grid in reference) -->
+        <LinearGradientBrush x:Key="LoLChampionPanelBorder" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#F7A834" Offset="0.0" />
+            <GradientStop Color="#DE7B16" Offset="0.05" />
+            <GradientStop Color="#57799E" Offset="0.11" />
+            <GradientStop Color="#3B5878" Offset="0.93" />
+            <GradientStop Color="#D67312" Offset="0.99" />
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="LoLSteelPanelBorder" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#668EB8" Offset="0.0" />
+            <GradientStop Color="#3D5B7A" Offset="0.35" />
+            <GradientStop Color="#23374D" Offset="1.0" />
+        </LinearGradientBrush>
+
+        <!-- Glossy steel-blue button (matches "Choose Both" and "Send" in reference) -->
+        <LinearGradientBrush x:Key="LoLBlueBtnBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#4E82B8" Offset="0.0" />
+            <GradientStop Color="#2C5687" Offset="0.48" />
+            <GradientStop Color="#1B3A5E" Offset="0.52" />
+            <GradientStop Color="#112640" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="LoLBlueBtnHoverBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#6499CF" Offset="0.0" />
+            <GradientStop Color="#36689E" Offset="0.48" />
+            <GradientStop Color="#224773" Offset="0.52" />
+            <GradientStop Color="#163254" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="LoLBlueBtnPressBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#142C4A" Offset="0.0" />
+            <GradientStop Color="#234973" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="LoLBlueBtnBorder" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#88B5E3" Offset="0.0" />
+            <GradientStop Color="#3E6794" Offset="0.5" />
+            <GradientStop Color="#1C3552" Offset="1.0" />
+        </LinearGradientBrush>
+
+        <!-- Glossy amber-orange button (matches "Lock In" in reference) -->
+        <LinearGradientBrush x:Key="LoLAmberBtnBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#F9B545" Offset="0.0" />
+            <GradientStop Color="#E8861A" Offset="0.46" />
+            <GradientStop Color="#CC640D" Offset="0.52" />
+            <GradientStop Color="#993F05" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="LoLAmberBtnHoverBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#FFC561" Offset="0.0" />
+            <GradientStop Color="#F59628" Offset="0.46" />
+            <GradientStop Color="#DC7212" Offset="0.52" />
+            <GradientStop Color="#B04B08" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="LoLAmberBtnPressBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#9E4206" Offset="0.0" />
+            <GradientStop Color="#CC6910" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="LoLAmberBtnBorder" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#FFE3A8" Offset="0.0" />
+            <GradientStop Color="#F5A436" Offset="0.5" />
+            <GradientStop Color="#732F04" Offset="1.0" />
+        </LinearGradientBrush>
+
+        <!-- Crimson stop button -->
+        <LinearGradientBrush x:Key="LoLStopBtnBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#E8665A" Offset="0.0" />
+            <GradientStop Color="#C43B30" Offset="0.46" />
+            <GradientStop Color="#A6281E" Offset="0.52" />
+            <GradientStop Color="#751710" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="LoLStopBtnHoverBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#F27E72" Offset="0.0" />
+            <GradientStop Color="#D6493E" Offset="0.46" />
+            <GradientStop Color="#BA3227" Offset="0.52" />
+            <GradientStop Color="#8C1E16" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="LoLStopBtnBorder" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#F7A69E" Offset="0.0" />
+            <GradientStop Color="#C43B30" Offset="0.5" />
+            <GradientStop Color="#52100B" Offset="1.0" />
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="LoLDisabledBtnBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#353B45" Offset="0.0" />
+            <GradientStop Color="#22262E" Offset="1.0" />
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="LoLDisabledBtnBorder" Color="#454E5C" />
+        <SolidColorBrush x:Key="LoLDisabledBtnFg" Color="#7D8796" />
+
+        <!-- Crisp light input / dropdown brushes (matches Search & Runes/Masteries boxes in reference) -->
+        <LinearGradientBrush x:Key="LoLLightBoxBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#F7F8FA" Offset="0.0" />
+            <GradientStop Color="#DFE3E8" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="LoLLightBoxHoverBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#FFFFFF" Offset="0.0" />
+            <GradientStop Color="#EAECEF" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="LoLLightBoxDisabledBg" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#C4CBD4" Offset="0.0" />
+            <GradientStop Color="#A8B0BC" Offset="1.0" />
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="LoLInputBorder" Color="#5A6675" />
+        <SolidColorBrush x:Key="LoLInputFocusBorder" Color="#F29B28" />
+        <SolidColorBrush x:Key="LoLInputFg" Color="#181C21" />
+        <SolidColorBrush x:Key="LoLInputDisabledFg" Color="#39404A" />
+
+        <!-- Shared glossy blue button style -->
+        <Style x:Key="LoLBlueButton" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource LoLBlueBtnBg}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LoLBlueBtnBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="2"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              RecognizesAccessKey="True" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LoLBlueBtnHoverBg}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#A3CCF5" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LoLBlueBtnPressBg}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#4E7BA8" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LoLDisabledBtnBg}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource LoLDisabledBtnBorder}" />
+                                <Setter Property="Foreground" Value="{StaticResource LoLDisabledBtnFg}" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Shared glossy amber button style -->
+        <Style x:Key="LoLAmberButton" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource LoLAmberBtnBg}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LoLAmberBtnBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="2"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              RecognizesAccessKey="True" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LoLAmberBtnHoverBg}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FFF0C8" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LoLAmberBtnPressBg}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#D68324" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LoLDisabledBtnBg}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource LoLDisabledBtnBorder}" />
+                                <Setter Property="Foreground" Value="{StaticResource LoLDisabledBtnFg}" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Classic white TextBox (matches Search box in reference) -->
+        <Style x:Key="LoLTextBox" TargetType="TextBox">
+            <Setter Property="Background" Value="#F6F7F9" />
+            <Setter Property="Foreground" Value="{StaticResource LoLInputFg}" />
+            <Setter Property="CaretBrush" Value="{StaticResource LoLInputFg}" />
+            <Setter Property="SelectionBrush" Value="#E88C1E" />
+            <Setter Property="BorderBrush" Value="{StaticResource LoLInputBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="1"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="0" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#8A9AB0" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource LoLInputFocusBorder}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Classic light ComboBox (matches Runes & Masteries dropdowns in reference) -->
+        <Style x:Key="LoLComboBoxItem" TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="{StaticResource LoLInputFg}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2D5A8C" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#E0821B" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="LoLComboBox" TargetType="ComboBox">
+            <Setter Property="Background" Value="{StaticResource LoLLightBoxBg}" />
+            <Setter Property="Foreground" Value="{StaticResource LoLInputFg}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LoLInputBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="5,0,2,0" />
+            <Setter Property="ItemContainerStyle" Value="{StaticResource LoLComboBoxItem}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid SnapsToDevicePixels="True">
+                            <ToggleButton x:Name="ToggleButton"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          Focusable="False"
+                                          ClickMode="Press"
+                                          Background="{TemplateBinding Background}"
+                                          BorderBrush="{TemplateBinding BorderBrush}"
+                                          BorderThickness="{TemplateBinding BorderThickness}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Bd"
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition />
+                                                    <ColumnDefinition Width="16" />
+                                                </Grid.ColumnDefinitions>
+                                                <Path x:Name="Arrow" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                      Data="M 0 0 L 3.5 4 L 7 0 Z" Fill="#363F4D" />
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LoLLightBoxHoverBg}" />
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#8A9AB0" />
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource LoLInputFocusBorder}" />
+                                            </Trigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LoLLightBoxDisabledBg}" />
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#4B5563" />
+                                                <Setter TargetName="Arrow" Property="Fill" Value="#5C6675" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="ContentSite"
+                                              IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                              Margin="5,0,18,0"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Left" />
+                            <Popup x:Name="PART_Popup"
+                                   Placement="Bottom"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Fade">
+                                <Border MinWidth="{TemplateBinding ActualWidth}"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                        Background="#F4F6F8"
+                                        BorderBrush="#3D5B7A"
+                                        BorderThickness="1"
+                                        CornerRadius="1">
+                                    <ScrollViewer CanContentScroll="True">
+                                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{StaticResource LoLInputDisabledFg}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Framed ScrollViewer template so BorderBrush/BorderThickness visibly render -->
+        <Style x:Key="LoLFramedScrollViewer" TargetType="ScrollViewer">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollViewer">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="1"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                        Grid.Column="0" Grid.Row="0"
+                                                        Margin="{TemplateBinding Padding}"
+                                                        CanContentScroll="{TemplateBinding CanContentScroll}"
+                                                        CanHorizontallyScroll="False"
+                                                        CanVerticallyScroll="False"
+                                                        Content="{TemplateBinding Content}"
+                                                        ContentTemplate="{TemplateBinding ContentTemplate}" />
+                                <ScrollBar x:Name="PART_VerticalScrollBar"
+                                           Grid.Column="1" Grid.Row="0"
+                                           AutomationProperties.AutomationId="VerticalScrollBar"
+                                           Cursor="Arrow"
+                                           Maximum="{TemplateBinding ScrollableHeight}"
+                                           Minimum="0"
+                                           Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                                           Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                           ViewportSize="{TemplateBinding ViewportHeight}" />
+                                <ScrollBar x:Name="PART_HorizontalScrollBar"
+                                           Grid.Column="0" Grid.Row="1"
+                                           Orientation="Horizontal"
+                                           AutomationProperties.AutomationId="HorizontalScrollBar"
+                                           Cursor="Arrow"
+                                           Maximum="{TemplateBinding ScrollableWidth}"
+                                           Minimum="0"
+                                           Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"
+                                           Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                           ViewportSize="{TemplateBinding ViewportWidth}" />
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Dark metallic ScrollBar matching the reference frame -->
+        <Style TargetType="ScrollBar">
+            <Setter Property="Background" Value="#0C1016" />
+            <Setter Property="Width" Value="13" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="#0C1016" SnapsToDevicePixels="True">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="14" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="14" />
+                            </Grid.RowDefinitions>
+                            <RepeatButton Grid.Row="0" Command="ScrollBar.LineUpCommand" Focusable="False">
+                                <RepeatButton.Template>
+                                    <ControlTemplate TargetType="RepeatButton">
+                                        <Border Background="#161D26" BorderBrush="#2D3C4E" BorderThickness="0,0,0,1">
+                                            <Path Data="M 0 4 L 3.5 0 L 7 4 Z" Fill="#7C90A8" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </RepeatButton.Template>
+                            </RepeatButton>
+                            <Track x:Name="PART_Track" Grid.Row="1" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="ThumbBd" Margin="2,1" CornerRadius="1"
+                                                        BorderBrush="#6682A1" BorderThickness="1">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                            <GradientStop Color="#4F6680" Offset="0.0" />
+                                                            <GradientStop Color="#314154" Offset="1.0" />
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbBd" Property="BorderBrush" Value="#7B97B8" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" />
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                            <RepeatButton Grid.Row="2" Command="ScrollBar.LineDownCommand" Focusable="False">
+                                <RepeatButton.Template>
+                                    <ControlTemplate TargetType="RepeatButton">
+                                        <Border Background="#161D26" BorderBrush="#2D3C4E" BorderThickness="0,1,0,0">
+                                            <Path Data="M 0 0 L 3.5 4 L 7 0 Z" Fill="#7C90A8" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </RepeatButton.Template>
+                            </RepeatButton>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Application.Resources>
+</Application>

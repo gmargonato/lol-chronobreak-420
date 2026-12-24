@@ -30,17 +30,44 @@ public sealed record SlotView(int Index, string Lane, string Name, ImageSource? 
     public string RightClick { get; init; } = "";
     public string Label => $"{(Index < 5 ? "Blue" : "Red")} {Lane}: {Name}";
     public string Tip => (IsYou ? $"{Name} (you)" : $"{Name}. Click to play this seat.") + $"\nRight-click: {RightClick}.";
+    private static readonly Brush InactiveCardBg = MakeFrozenGradient("#3D4147", "#2B2E33", "#1C1F24", "#14171B");
+    private static readonly Brush ActiveCardBg = MakeFrozenGradient("#F7B442", "#EA8A1A", "#CF6910", "#9C4308");
+    private static readonly Brush InactiveOutline = MakeFrozenGradient("#6C747E", "#4D545E", "#3B414A", "#2C3138");
+    private static readonly Brush ActiveOutline = MakeFrozenGradient("#FFE2A6", "#F7A634", "#D97514", "#8A3C06");
+    private static readonly Brush ActiveCaptionFg = Freeze(new SolidColorBrush(Colors.White));
+    private static readonly Brush InactiveCaptionFg = Freeze(new SolidColorBrush(Color.FromRgb(0xE6, 0xE2, 0xD8)));
+
     public string Caption => IsYou ? $"{Lane} - YOU" : Lane;
     public FontWeight CaptionWeight => IsYou ? FontWeights.Bold : FontWeights.Normal;
-    public Brush Outline => IsYou ? Brushes.Black : Brushes.LightGray;
+    public Brush CardBackground => IsYou ? ActiveCardBg : InactiveCardBg;
+    public Brush Outline => IsYou ? ActiveOutline : InactiveOutline;
+    public Brush CaptionForeground => IsYou ? ActiveCaptionFg : InactiveCaptionFg;
+
+    private static Brush Freeze(Brush b) { b.Freeze(); return b; }
+    private static Brush MakeFrozenGradient(string c0, string c1, string c2, string c3)
+    {
+        var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(c0), 0.0));
+        g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(c1), 0.42));
+        g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(c2), 0.56));
+        g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(c3), 1.0));
+        g.Freeze();
+        return g;
+    }
 }
 
 public partial class MainWindow : Window
 {
     private const int Jungle = 1;
     private const string NoChampion = "Your seat needs a champion.";
-    private static readonly Choice Random = new("random", "Random", TextIcon("?", 16, Brushes.Gainsboro));
-    private static readonly ImageSource NoneIcon = TextIcon("", 16, Brushes.Gainsboro);
+    private static readonly Brush IconBg = Freeze(new SolidColorBrush(Color.FromRgb(0x23, 0x2A, 0x34)));
+    private static readonly Brush IconTextFg = Freeze(new SolidColorBrush(Color.FromRgb(0xE6, 0xA8, 0x3C)));
+    private static readonly Brush DragTargetBg = Freeze(new SolidColorBrush(Color.FromRgb(0x5E, 0x3E, 0x14)));
+    private static readonly Brush DragTargetBorder = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0xD2, 0x78)));
+    private static readonly Choice Random = new("random", "Random", TextIcon("?", 16, IconBg));
+    private static readonly ImageSource NoneIcon = TextIcon("", 16, IconBg);
+
+    private static Brush Freeze(Brush b) { b.Freeze(); return b; }
 
     /// <summary>What is being pressed or dragged: a champion from the list, or a seat (Text is empty without a champion).</summary>
     private sealed record Drag(string Text, Champion? Champion = null, int Slot = -1);
@@ -186,8 +213,8 @@ public partial class MainWindow : Window
     {
         var text = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI Semibold"), size, Brushes.Black, 1);
         var drawing = new DrawingGroup();
-        drawing.Children.Add(new GeometryDrawing(background, null, new RectangleGeometry(new Rect(0, 0, 22, 22))));
-        drawing.Children.Add(new GeometryDrawing(Brushes.DimGray, null, text.BuildGeometry(new Point((22 - text.Width) / 2, (22 - text.Height) / 2))));
+        drawing.Children.Add(new GeometryDrawing(background, new Pen(new SolidColorBrush(Color.FromRgb(0x3D, 0x47, 0x56)), 1), new RectangleGeometry(new Rect(0, 0, 22, 22))));
+        drawing.Children.Add(new GeometryDrawing(IconTextFg, null, text.BuildGeometry(new Point((22 - text.Width) / 2, (22 - text.Height) / 2))));
         var image = new DrawingImage(drawing);
         image.Freeze();
         return image;
@@ -402,8 +429,16 @@ public partial class MainWindow : Window
     private void Highlight(Border? slot)
     {
         if (_target == slot) return;
-        if (_target != null) _target.Background = Brushes.White;
-        if (slot != null) slot.Background = Brushes.LightYellow;
+        if (_target != null)
+        {
+            _target.ClearValue(Border.BackgroundProperty);
+            _target.ClearValue(Border.BorderBrushProperty);
+        }
+        if (slot != null)
+        {
+            slot.Background = DragTargetBg;
+            slot.BorderBrush = DragTargetBorder;
+        }
         _target = slot;
     }
 

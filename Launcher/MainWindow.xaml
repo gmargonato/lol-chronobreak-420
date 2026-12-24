@@ -11,7 +11,7 @@
                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
             </StackPanel>
         </DataTemplate>
-        <Style x:Key="OptionBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <Style x:Key="OptionBox" TargetType="ComboBox" BasedOn="{StaticResource LoLComboBox}">
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Margin" Value="0,2" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -19,7 +19,7 @@
             <EventSetter Event="SelectionChanged" Handler="Option_Changed" />
             <EventSetter Event="PreviewMouseWheel" Handler="Option_Wheel" />
         </Style>
-        <Style x:Key="SkinButton" TargetType="Button">
+        <Style x:Key="SkinButton" TargetType="Button" BasedOn="{StaticResource LoLBlueButton}">
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Margin" Value="0,2" />
             <Setter Property="Padding" Value="6,0" />
@@ -28,14 +28,26 @@
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
         </Style>
+        <Style x:Key="PlayActionButton" TargetType="Button" BasedOn="{StaticResource LoLAmberButton}">
+            <Style.Triggers>
+                <Trigger Property="Content" Value="STOP">
+                    <Setter Property="Background" Value="{StaticResource LoLStopBtnBg}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource LoLStopBtnBorder}" />
+                </Trigger>
+                <Trigger Property="Content" Value="STARTING...">
+                    <Setter Property="Background" Value="{StaticResource LoLBlueBtnBg}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource LoLBlueBtnBorder}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <!-- A champion seat: icon on the left; D spell, F spell and skin on the right. -->
         <DataTemplate x:Key="SlotTemplate">
-            <Border Tag="{Binding Index}" Background="White" BorderBrush="{Binding Outline}" BorderThickness="2"
+            <Border Tag="{Binding Index}" Background="{Binding CardBackground}" BorderBrush="{Binding Outline}" BorderThickness="2" CornerRadius="1"
                     Margin="0,0,0,6" Padding="6,3" Cursor="Hand" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Label}">
                 <DockPanel>
                     <StackPanel Width="68" Margin="0,0,8,0" VerticalAlignment="Center">
                         <Image Source="{Binding Icon}" Width="66" Height="66" />
-                        <TextBlock Text="{Binding Caption}" FontSize="11" FontWeight="{Binding CaptionWeight}" TextAlignment="Center" Margin="0,2,0,0" />
+                        <TextBlock Text="{Binding Caption}" FontSize="11" FontWeight="{Binding CaptionWeight}" Foreground="{Binding CaptionForeground}" TextAlignment="Center" Margin="0,2,0,0" />
                     </StackPanel>
                     <UniformGrid Columns="1" Rows="3" Cursor="Arrow" IsEnabled="{Binding HasChampion}">
                         <ComboBox Tag="D" Style="{StaticResource OptionBox}" ItemsSource="{Binding DChoices}" SelectedItem="{Binding D, Mode=OneWay}"
@@ -52,7 +64,7 @@
         </DataTemplate>
         <ItemsPanelTemplate x:Key="SlotPanel"><UniformGrid Columns="1" Rows="5" /></ItemsPanelTemplate>
     </Window.Resources>
-    <Grid Background="#F3F3F3">
+    <Grid Background="{StaticResource LoLWindowBg}">
         <Grid x:Name="Main" Margin="12,12,12,6" IsEnabled="False">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="230" />
@@ -60,31 +72,34 @@
                 <ColumnDefinition Width="230" />
             </Grid.ColumnDefinitions>
             <DockPanel>
-                <TextBlock Text="BLUE TEAM" DockPanel.Dock="Top" TextAlignment="Center" FontWeight="Bold" Foreground="#1F5FAF" Margin="0,0,0,6" />
+                <TextBlock Text="BLUE TEAM" DockPanel.Dock="Top" TextAlignment="Center" FontWeight="Bold" Foreground="#6CB4FF" Margin="0,0,0,6" />
                 <ItemsControl x:Name="BlueSlots" ItemTemplate="{StaticResource SlotTemplate}" ItemsPanel="{StaticResource SlotPanel}" />
             </DockPanel>
             <DockPanel Grid.Column="1" Margin="12,0">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" LastChildFill="False">
-                    <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="SearchBox" Width="150" Padding="4" TextChanged="List_Changed" AutomationProperties.Name="Search" />
-                    <ComboBox x:Name="OrderBox" DockPanel.Dock="Right" Width="130" SelectedIndex="0" VerticalContentAlignment="Center"
+                    <TextBlock Text="Search" VerticalAlignment="Center" Foreground="#D4DAE2" Margin="0,0,6,0" />
+                    <TextBox x:Name="SearchBox" Style="{StaticResource LoLTextBox}" Width="150" Padding="4" TextChanged="List_Changed" AutomationProperties.Name="Search" />
+                    <ComboBox x:Name="OrderBox" DockPanel.Dock="Right" Style="{StaticResource LoLComboBox}" Width="130" SelectedIndex="0" VerticalContentAlignment="Center"
                               SelectionChanged="List_Changed" AutomationProperties.Name="Order by">
                         <ComboBoxItem>Lane</ComboBoxItem>
                         <ComboBoxItem>Alphabetical</ComboBoxItem>
                         <ComboBoxItem ToolTip="Newest first">Release date</ComboBoxItem>
                         <ComboBoxItem>Role</ComboBoxItem>
                     </ComboBox>
-                    <TextBlock Text="Order by" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Order by" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#D4DAE2" Margin="0,0,6,0" />
                 </DockPanel>
-                <Button x:Name="PlayButton" DockPanel.Dock="Bottom" Content="PLAY" Width="220" Height="52" Margin="0,10,0,6" FontSize="20" FontWeight="Bold"
+                <Button x:Name="PlayButton" DockPanel.Dock="Bottom" Style="{StaticResource PlayActionButton}" Content="PLAY" Width="220" Height="52" Margin="0,10,0,6" FontSize="20" FontWeight="Bold"
                         ToolTipService.ShowOnDisabled="True" Click="Play_Click" />
-                <ScrollViewer x:Name="ChampionScroll" VerticalScrollBarVisibility="Auto" Background="White" Padding="4">
+                <ScrollViewer x:Name="ChampionScroll" Style="{StaticResource LoLFramedScrollViewer}" VerticalScrollBarVisibility="Auto"
+                              Background="{StaticResource LoLChampionPanelBg}"
+                              BorderBrush="{StaticResource LoLChampionPanelBorder}"
+                              BorderThickness="1" Padding="4">
                     <ItemsControl x:Name="ChampionList">
                         <ItemsControl.GroupStyle>
                             <GroupStyle>
                                 <GroupStyle.HeaderTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding Name}" FontWeight="Bold" Margin="6,8,0,2" />
+                                        <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="#F0A83C" Margin="6,8,0,2" />
                                     </DataTemplate>
                                 </GroupStyle.HeaderTemplate>
                             </GroupStyle>
@@ -94,13 +109,21 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Width="72" Margin="1,4" Background="Transparent" Opacity="{Binding TileOpacity}" ToolTip="{Binding TileToolTip}"
+                                <StackPanel Width="72" Margin="1,4" Opacity="{Binding TileOpacity}" ToolTip="{Binding TileToolTip}"
                                             AutomationProperties.Name="{Binding Name}">
                                     <StackPanel.Style>
                                         <Style TargetType="StackPanel">
+                                            <Setter Property="Background" Value="Transparent" />
                                             <Setter Property="Cursor" Value="Hand" />
                                             <Style.Triggers>
+                                                <MultiTrigger>
+                                                    <MultiTrigger.Conditions>
+                                                        <Condition Property="IsMouseOver" Value="True" />
+                                                    </MultiTrigger.Conditions>
+                                                    <Setter Property="Background" Value="#2EE89020" />
+                                                </MultiTrigger>
                                                 <DataTrigger Binding="{Binding Enabled}" Value="False">
+                                                    <Setter Property="Background" Value="Transparent" />
                                                     <Setter Property="Cursor" Value="No" />
                                                 </DataTrigger>
                                             </Style.Triggers>
@@ -110,9 +133,10 @@
                                     <TextBlock Text="{Binding Name}" FontSize="11" TextAlignment="Center" TextTrimming="CharacterEllipsis">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#DCE2E8" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding Enabled}" Value="False">
-                                                        <Setter Property="Foreground" Value="#888" />
+                                                        <Setter Property="Foreground" Value="#666E78" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -125,13 +149,13 @@
                 </ScrollViewer>
             </DockPanel>
             <DockPanel Grid.Column="2">
-                <TextBlock Text="RED TEAM" DockPanel.Dock="Top" TextAlignment="Center" FontWeight="Bold" Foreground="#B03030" Margin="0,0,0,6" />
+                <TextBlock Text="RED TEAM" DockPanel.Dock="Top" TextAlignment="Center" FontWeight="Bold" Foreground="#E36559" Margin="0,0,0,6" />
                 <ItemsControl x:Name="RedSlots" ItemTemplate="{StaticResource SlotTemplate}" ItemsPanel="{StaticResource SlotPanel}" />
             </DockPanel>
         </Grid>
         <Canvas IsHitTestVisible="False">
-            <Border x:Name="Ghost" Visibility="Collapsed" Background="#EEFFFFFF" BorderBrush="#333" BorderThickness="1" Padding="6,3">
-                <TextBlock x:Name="GhostText" FontWeight="SemiBold" />
+            <Border x:Name="Ghost" Visibility="Collapsed" Background="#EE12171F" BorderBrush="#F29B28" BorderThickness="1" CornerRadius="1" Padding="6,3">
+                <TextBlock x:Name="GhostText" FontWeight="SemiBold" Foreground="#F5EFE4" />
             </Border>
         </Canvas>
         <local:SkinPickerOverlay x:Name="SkinPicker" />

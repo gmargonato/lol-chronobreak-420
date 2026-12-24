@@ -17,11 +17,31 @@ public partial class SkinPickerOverlay : UserControl
     private const double CardSpacing = 196;
 
     private static readonly ImageSource RandomCardArt = BuildRandomPortrait();
+    private static readonly Brush FocusedCardBorder = MakeGradient("#FFE2A6", "#F7A634", "#9C4308");
+    private static readonly Brush UnfocusedCardBorder = MakeGradient("#5B6B80", "#3D4B5E", "#26303D");
+    private static readonly Brush FocusedLabelBg = MakeGradient("#E88C1E", "#B8580C", "#8C3C06");
+    private static readonly Brush UnfocusedLabelBg = MakeGradient("#222A35", "#171D26", "#11161E");
+    private static readonly Brush FocusedLabelFg = Freeze(new SolidColorBrush(Colors.White));
+    private static readonly Brush UnfocusedLabelFg = Freeze(new SolidColorBrush(Color.FromRgb(0xC8, 0xD1, 0xDE)));
+    private static readonly Brush CardBg = Freeze(new SolidColorBrush(Color.FromRgb(0x11, 0x16, 0x1E)));
+
+    private static Brush Freeze(Brush b) { b.Freeze(); return b; }
+    private static Brush MakeGradient(string c0, string c1, string c2)
+    {
+        var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(c0), 0.0));
+        g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(c1), 0.5));
+        g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(c2), 1.0));
+        g.Freeze();
+        return g;
+    }
 
     private sealed class CardVisual
     {
         public required SkinCard Data { get; init; }
         public required Border Root { get; init; }
+        public required Border LabelHost { get; init; }
+        public required TextBlock Label { get; init; }
         public required ScaleTransform Scale { get; init; }
     }
 
@@ -114,7 +134,7 @@ public partial class SkinPickerOverlay : UserControl
             {
                 Text = skin.Name,
                 FontSize = 11.5,
-                Foreground = Brushes.Black,
+                Foreground = UnfocusedLabelFg,
                 TextAlignment = TextAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -124,7 +144,7 @@ public partial class SkinPickerOverlay : UserControl
             var labelHost = new Border
             {
                 Height = CardLabelHeight,
-                Background = Brushes.White,
+                Background = UnfocusedLabelBg,
                 Child = label
             };
 
@@ -138,8 +158,8 @@ public partial class SkinPickerOverlay : UserControl
                 Tag = i,
                 Width = CardWidth,
                 Height = CardTotalHeight + 4,
-                Background = Brushes.White,
-                BorderBrush = Brushes.LightGray,
+                Background = CardBg,
+                BorderBrush = UnfocusedCardBorder,
                 BorderThickness = new Thickness(2),
                 RenderTransformOrigin = new Point(0.5, 0.5),
                 RenderTransform = scale,
@@ -152,6 +172,8 @@ public partial class SkinPickerOverlay : UserControl
             {
                 Data = skin,
                 Root = border,
+                LabelHost = labelHost,
+                Label = label,
                 Scale = scale
             });
         }
@@ -179,7 +201,11 @@ public partial class SkinPickerOverlay : UserControl
             card.Scale.ScaleX = s;
             card.Scale.ScaleY = s;
             card.Root.Opacity = 0.55 + 0.45 * focus;
-            card.Root.BorderBrush = focus > 0.5 ? Brushes.Black : Brushes.Silver;
+            bool focused = focus > 0.5;
+            card.Root.BorderBrush = focused ? FocusedCardBorder : UnfocusedCardBorder;
+            card.LabelHost.Background = focused ? FocusedLabelBg : UnfocusedLabelBg;
+            card.Label.Foreground = focused ? FocusedLabelFg : UnfocusedLabelFg;
+            card.Label.FontWeight = focused ? FontWeights.SemiBold : FontWeights.Normal;
             Panel.SetZIndex(card.Root, 100 - (int)Math.Round(absD * 10));
         }
     }
@@ -356,12 +382,14 @@ public partial class SkinPickerOverlay : UserControl
     private static ImageSource BuildRandomPortrait()
     {
         const double w = 308, h = 560;
+        var bg = MakeGradient("#1D2633", "#121821", "#0C1017");
+        var qBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xD9, 0xA0, 0x43)));
         var group = new DrawingGroup();
-        group.Children.Add(new GeometryDrawing(Brushes.Gainsboro, null, new RectangleGeometry(new Rect(0, 0, w, h))));
+        group.Children.Add(new GeometryDrawing(bg, null, new RectangleGeometry(new Rect(0, 0, w, h))));
 
         var qText = new FormattedText("?", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe UI Semibold"), 140, Brushes.DimGray, 1);
-        group.Children.Add(new GeometryDrawing(Brushes.DimGray, null,
+            new Typeface("Segoe UI Semibold"), 140, qBrush, 1);
+        group.Children.Add(new GeometryDrawing(qBrush, null,
             qText.BuildGeometry(new Point((w - qText.Width) / 2, (h - qText.Height) / 2))));
 
         var image = new DrawingImage(group);
@@ -372,8 +400,9 @@ public partial class SkinPickerOverlay : UserControl
     private static ImageSource BuildFallbackPortrait(ImageSource? icon)
     {
         const double w = 308, h = 560;
+        var bg = MakeGradient("#1D2633", "#121821", "#0C1017");
         var group = new DrawingGroup();
-        group.Children.Add(new GeometryDrawing(Brushes.Gainsboro, null, new RectangleGeometry(new Rect(0, 0, w, h))));
+        group.Children.Add(new GeometryDrawing(bg, null, new RectangleGeometry(new Rect(0, 0, w, h))));
         if (icon != null)
             group.Children.Add(new ImageDrawing(icon, new Rect((w - 160) / 2, (h - 160) / 2, 160, 160)));
         var image = new DrawingImage(group);
