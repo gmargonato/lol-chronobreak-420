@@ -12,7 +12,7 @@ internal class GameConfig
 
     internal GameConfig(JToken? gameData)
     {
-        Map = gameData?.SelectToken("map")?.Value<int>() ?? 1;
+        Map = gameData?.SelectToken("map")?.Value<int>() ?? 11;
         GameMode = gameData?.SelectToken("gameMode")?.Value<string>()?.ToUpper().Replace(" ", string.Empty) ?? "CLASSIC";
 
         string?[] mutators = gameData?.SelectToken("mutators")?.Values<string>()?.ToArray() ?? new string?[8];

@@ -1,7 +1,7 @@
 {
 	"gameId": 1,
 	"game": {
-		"map": 1,
+		"map": 11,
 		"gameMode": "CLASSIC",
 		"mutators": [
 			"",

@@ -13,12 +13,16 @@ public class CLASSIC : DefaultGamemode
 
         CreateLevelProps.CreateProps();
 
+        float minionsSpawn = LevelScript.InitialSpawnTime; // "pacing" in GameInfo.json
         // Welcome to Summoners Rift
-        CreateTimedEvent(() => AnnounceStartGameMessage(1, 11), 30);
-        // 30 seconds until minions spawn
-        CreateTimedEvent(() => AnnounceStartGameMessage(2, 11), 60);
+        CreateTimedEvent(() => AnnounceStartGameMessage(1, 11), System.Math.Min(30, minionsSpawn / 2));
+        // 30 seconds until minions spawn. Skipped when they spawn too early for it.
+        if (minionsSpawn >= 60)
+        {
+            CreateTimedEvent(() => AnnounceStartGameMessage(2, 11), minionsSpawn - 30);
+        }
         // Minions have spawned
-        CreateTimedEvent(() => { AnnounceMinionsSpawn(); AnnouceNexusCrystalStart(); }, LevelScript.InitialSpawnTime); // "pacing" in GameInfo.json
+        CreateTimedEvent(() => { AnnounceMinionsSpawn(); AnnouceNexusCrystalStart(); }, minionsSpawn);
     }
 
     public override void OnMatchStart()

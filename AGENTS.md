@@ -22,7 +22,7 @@ Git is here to protect the code and to undo mistakes. Keep it small and simple.
 2. **Two folders only:**
    - `Game-Main` (on `main`) is the **only** folder the user opens. It holds the single `Client`, `Settings`, `Launcher`, and `Docs` (source of truth).
    - `Game-Sandbox` (on `sandbox`), next to it, is the AI build/test desk (no `Client`, no `Settings`, never open its Launcher).
-3. **One Launcher only:** The Launcher in `Game-Main` has a **Main / Sandbox** dropdown next to **PLAY**. Both modes read `Game-Main/Settings/GameInfo.json` and `GameServerSettings.json`. Optional local overrides for Sandbox (such as `{ "map": 11 }`) live in `Game-Main/Settings/Sandbox.json` (passed via `--map`).
+3. **One Launcher only:** The Launcher in `Game-Main` has a **Main / Sandbox** dropdown next to **PLAY**. Both modes read `Game-Main/Settings/GameInfo.json` and `GameServerSettings.json`. Both play Map 11 (`"map": 11`), the reworked Summoner's Rift; Map 1 is no longer played, so build and test for Map 11. Optional local overrides for Sandbox (such as another map) live in `Game-Main/Settings/Sandbox.json` (passed via `--map`).
 4. **Docs stay on `main`:** Plans, audits, and roadmaps under `Docs/` must land on `main` so they are never stranded only in `Game-Sandbox`.
 5. **Parallel agents:** Keep `Game-Main` untouched while working. If multiple agents work on separate fronts in parallel, coordinate before editing `Game-Sandbox`; if `git status` there shows changes you did not make, stop and ask the user.
 6. **Start** in `Game-Sandbox` with `git merge --ff-only main`. If that fails, unmerged work exists: ask the user.

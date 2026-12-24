@@ -5,7 +5,7 @@ Keep the server console open while playing; close it after playing.
 
 ## Example match
 
-Player: the human, blue team, Aatrox (skin 0), jungle, Summoner's Rift (map 1).
+Player: the human, blue team, Aatrox (skin 0), jungle, the reworked Summoner's Rift (map 11, the only map we play).
 Starting level: 6 on Summoner's Rift. Spend the skill points before casting.
 Smite: summoner spell 1 (D). Flash: summoner spell 2 (F).
 Mana costs enabled. Cooldowns enabled.
