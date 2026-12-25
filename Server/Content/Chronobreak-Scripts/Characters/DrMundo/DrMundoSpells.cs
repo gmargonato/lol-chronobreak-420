@@ -10,7 +10,7 @@ namespace Spells
     // Q — Infected Cleaver (HP cost, fires ExtraSpell1: InfectedCleaverMissile)
     public class InfectedCleaverMissileCast : SpellScript
     {
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.25f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -41,7 +41,7 @@ namespace Spells
             Vector3 targetPos = GetSpellTargetPos(spell);
             FaceDirection(owner, targetPos);
             targetPos = GetPointByUnitFacingOffset(owner, 975f, 0f);
-            SpellCast(owner, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false);
+            SpellCast(owner, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, level, true, false, false, false, false, false);
         }
     }
 

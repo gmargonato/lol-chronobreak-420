@@ -109,7 +109,7 @@ namespace Spells
     // 80/120/160/200/240 (+0.65 AP) magic damage. Stuns for 2s if target is Ablaze.
     public class BrandBlaze : SpellScript
     {
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.25f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -127,7 +127,7 @@ namespace Spells
             FaceDirection(owner, targetPos);
 
             // ExtraSpell1 (slot 0) = BrandBlazeMissile
-            SpellCast(owner, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false, default);
+            SpellCast(owner, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false, default);
         }
     }
 

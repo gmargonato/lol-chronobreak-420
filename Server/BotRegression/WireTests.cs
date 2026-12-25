@@ -17,7 +17,8 @@ internal static class WireTests
 
     public static void Run()
     {
-        sim = new WireSim(("Ashe", "BLUE"), ("Garen", "BLUE"), ("Garen", "RED"));
+        sim = new WireSim([("Ashe", "BLUE"), ("Garen", "BLUE"), ("Garen", "RED"),
+            .. ChildWindups.Select(s => s.Champion).Distinct().Select(c => (c, "BLUE"))]);
         ashe = WireSim.Champion("Ashe");
         garen = WireSim.Champion("Garen");
         dummy = WireSim.Champion("Garen", TeamId.TEAM_CHAOS);
@@ -28,6 +29,37 @@ internal static class WireTests
         StopIsSentBeforeAttackAndCast();
         NoAttackStopWithoutAnAttack();
         MissilesStartAtTheirLaunch();
+        ChildMissilesHaveTheirWindup();
+    }
+
+    /// <summary>Instant spells whose missile is a second spell with its own wind-up, as in Riot's scripts.</summary>
+    private static readonly (string Champion, int Slot, float Windup)[] ChildWindups =
+    [
+        ("Anivia", 0, 0.25f), ("Blitzcrank", 0, 0.25f), ("Brand", 0, 0.25f), ("DrMundo", 0, 0.25f), ("Ezreal", 0, 0.25f),
+        ("Ezreal", 1, 0.25f), ("KogMaw", 0, 0.25f), ("KogMaw", 2, 0.25f), ("Skarner", 2, 0.25f), ("Urgot", 0, 0.175f)
+    ];
+
+    private static void ChildMissilesHaveTheirWindup()
+    {
+        foreach (var (name, slot, windup) in ChildWindups)
+        {
+            var unit = WireSim.Champion(name);
+            var spell = WireSim.Learn(unit, slot);
+            Approach(unit);
+            WireSim.MoveTo(unit, Spot);
+            sim.Run(0.2f);
+            int start = sim.Log.Count, tick = sim.Tick;
+            spell.TryCast(dummy, dummy.Position3D, dummy.Position3D);
+            sim.Run(windup + 0.2f);
+            var sent = sim.About(unit, start);
+            // The last answer is the child's, the one before it the pressed spell's.
+            int answer = sent.FindLastIndex(p => p.Kind.StartsWith("CastSpellAns"));
+            int launch = sent.FindIndex(p => p.Kind.StartsWith("Missile"));
+            int halt = sent.FindIndex(p => p.Kind == "Path:stop");
+            That(Count(sent, "CastSpellAns") == 2 && halt >= 0 && halt < answer && launch > answer
+                && Math.Abs((sent[launch].Tick - tick) / 60f - windup) < 0.05f,
+                $"{spell.Name}: the caster stops, winds up {windup} s and only then launches.\n{sim.Dump(unit, start)}");
+        }
     }
 
     private static List<MissileReplication> Fire(ObjAIBase unit, Action order)

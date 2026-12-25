@@ -57,7 +57,7 @@ namespace Spells
     // Active: Launches KogMawQMis (975 range) dealing 80/130/180/230/280 + 0.5 AP magic dmg and shredding 12/16/20/24/28% Armor & MR for 4s.
     public class KogMawQ : SpellScript
     {
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Range: 975, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Range: 975, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.25f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -77,7 +77,7 @@ namespace Spells
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
 
             // ExtraSpell3 (slot 2) = KogMawQMis
-            SpellCast(owner, default, targetPos, targetPos, 2, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+            SpellCast(owner, default, targetPos, targetPos, 2, SpellSlotType.ExtraSlots, level, true, false, false, false, false, false, default);
         }
     }
 
@@ -164,6 +164,9 @@ namespace Spells
     // Launches KogMawVoidOozeMissile (1200 range) dealing 60/110/160/210/260 + 0.7 AP magic dmg and leaving a 4s trail slowing by 20/28/36/44/52%.
     public class KogMawVoidOoze : SpellScript
     {
+        // Bots: the missile's own wind-up.
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.25f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -185,7 +188,7 @@ namespace Spells
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
 
             // ExtraSpell2 (slot 1) = KogMawVoidOozeMissile
-            SpellCast(owner, default, targetPos, targetPos, 1, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+            SpellCast(owner, default, targetPos, targetPos, 1, SpellSlotType.ExtraSlots, level, true, false, false, false, false, false, default);
         }
     }
 

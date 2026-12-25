@@ -73,7 +73,7 @@ namespace Spells
     // ---------------- Q: Acid Hunter ----------------
     public class UrgotHeatseekingMissile : SpellScript
     {
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "UrgotHeatseekingLineMissile", Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "UrgotHeatseekingLineMissile", Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.175f);
 
         private const float LockOnCursorRadius = 350f;
         private const float LockOnMaxRange = 1200f;
@@ -116,7 +116,7 @@ namespace Spells
                 FaceDirection(owner, GetUnitPosition(lockedTarget));
                 // ExtraSpell2 (slot 1) = UrgotHeatseekingHomeMissile
                 SpellCast(owner, lockedTarget, GetUnitPosition(lockedTarget), GetUnitPosition(lockedTarget),
-                    1, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+                    1, SpellSlotType.ExtraSlots, level, true, false, false, false, false, false, default);
             }
             else
             {
@@ -128,7 +128,7 @@ namespace Spells
                 FaceDirection(owner, end);
 
                 // ExtraSpell1 (slot 0) = UrgotHeatseekingLineMissile
-                SpellCast(owner, default, end, end, 0, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+                SpellCast(owner, default, end, end, 0, SpellSlotType.ExtraSlots, level, true, false, false, false, false, false, default);
             }
         }
     }

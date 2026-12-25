@@ -68,6 +68,9 @@ namespace Spells
     // Detonation (recast or max range): 60/90/120/150/180 (+0.5 AP) magic damage + 1s stun + Chilled for 3s.
     public class FlashFrost : SpellScript
     {
+        // Bots: the missile's own wind-up.
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.25f);
+
         // Bots: shatter the orb only as it passes the target.
         public override bool? BotWantsCast(AttackableUnit target)
         {
@@ -102,7 +105,7 @@ namespace Spells
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
 
             // ExtraSpell1 (slot 0) = FlashFrostSpell
-            SpellCast(owner, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false, default);
+            SpellCast(owner, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false, default);
         }
     }
 

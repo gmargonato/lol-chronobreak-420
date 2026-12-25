@@ -38,7 +38,7 @@ namespace Spells
     // Q — Mystic Shot. ExtraSpell1 (slot 0) is the line missile.
     public class EzrealMysticShot : SpellScript
     {
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.25f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -50,7 +50,7 @@ namespace Spells
         {
             Vector3 end = EzrealKit.Clamp(owner, GetCastSpellTargetPos(spell), 1150f);
             FaceDirection(owner, end);
-            SpellCast(owner, default, end, end, 0, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+            SpellCast(owner, default, end, end, 0, SpellSlotType.ExtraSlots, level, true, false, false, false, false, false, default);
         }
     }
 
@@ -100,6 +100,9 @@ namespace Spells
     // W — Essence Flux. ExtraSpell3 is slot 2. Allies are hasted; enemies are damaged and slowed in attack speed.
     public class EzrealEssenceFlux : SpellScript
     {
+        // Bots: the missile's own wind-up.
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.25f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -111,7 +114,7 @@ namespace Spells
         {
             Vector3 end = EzrealKit.Clamp(owner, GetCastSpellTargetPos(spell), 1000f);
             FaceDirection(owner, end);
-            SpellCast(owner, default, end, end, 2, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+            SpellCast(owner, default, end, end, 2, SpellSlotType.ExtraSlots, level, true, false, false, false, false, false, default);
         }
     }
 

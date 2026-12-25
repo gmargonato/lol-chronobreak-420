@@ -137,6 +137,9 @@ namespace Spells
     // E — Fracture. Fires piercing line missile (ExtraSpell1 SkarnerFractureMissile).
     public class SkarnerFracture : SpellScript
     {
+        // Bots: the missile's own wind-up.
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.25f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -157,7 +160,7 @@ namespace Spells
             FaceDirection(owner, end);
             SkarnerKit.Fx(owner, "Skarner_Base_E_cas.troy", owner);
             // ExtraSpell1 = SkarnerFractureMissile (slot index 0)
-            SpellCast(owner, default, end, end, 0, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+            SpellCast(owner, default, end, end, 0, SpellSlotType.ExtraSlots, level, true, false, false, false, false, false, default);
         }
     }
 
