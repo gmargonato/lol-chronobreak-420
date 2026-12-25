@@ -11,6 +11,7 @@ using GameServerLib.Scripting.Lua.Scripts;
 using GameServerLib.Utilities;
 using Chronobreak.GameServer.API;
 using Chronobreak.GameServer.Content;
+using Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.AnimatedBuildings;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using Chronobreak.GameServer.GameObjects.StatsNS;
 using Chronobreak.GameServer.Inventory;
@@ -601,7 +602,7 @@ public class ObjAIBase : AttackableUnit
             {
                 if (!Game.Map.PathingHandler.IsWalkable(targetPos, PathfindingRadius))
                 {
-                    targetPos = Game.Map.NavigationGrid.GetClosestTerrainExit(targetPos, PathfindingRadius);
+                    targetPos = Game.Map.NavigationGrid.GetClosestTerrainExit(targetPos, Position, PathfindingRadius);
                 }
 
                 var newWaypoints = Game.Map.PathingHandler.GetPath(Position, targetPos, PathfindingRadius);
@@ -1345,10 +1346,23 @@ public class ObjAIBase : AttackableUnit
         return Stats.Range.Total + CollisionRadius;
     }
 
-    /// <summary>Attack range against a particular target. Differs from the plain range only for lane minions.</summary>
+    // Targeting radius of structures that are far bigger than their default 40 unit collision radius (ObjectCFG.cfg).
+    protected const float NexusRadius = 319f;
+    protected const float InhibitorRadius = 185f;
+
+    /// <summary>
+    /// Attack range against a particular target. Structures add their targeting/collision radius so
+    /// melee attackers (champions and minions alike) can reach them from any walkable side.
+    /// </summary>
     public virtual float GetTotalAttackRange(AttackableUnit? target)
     {
-        return GetTotalAttackRange();
+        return GetTotalAttackRange() + target switch
+        {
+            Nexus => NexusRadius,
+            Inhibitor => InhibitorRadius,
+            BaseTurret turret => turret.CollisionRadius,
+            _ => 0
+        };
     }
 
     public float GetTotalCancelAttackRange()

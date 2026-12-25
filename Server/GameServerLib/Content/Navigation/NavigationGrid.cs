@@ -1143,6 +1143,44 @@ namespace Chronobreak.GameServer.Content.Navigation
             return location;
         }
 
+        /// <summary>
+        /// Gets the closest pathable position to <paramref name="location"/>, searching first in the direction
+        /// of <paramref name="from"/> so attackers approach unwalkable targets (such as turrets) from their current side.
+        /// </summary>
+        public Vector2 GetClosestTerrainExit(Vector2 location, Vector2 from, float distanceThreshold = 0)
+        {
+            if (IsWalkable(location, distanceThreshold))
+            {
+                return location;
+            }
+
+            Vector2 dir = from - location;
+            double baseAngle = dir.LengthSquared() > 0.001f ? Math.Atan2(dir.Y, dir.X) : Math.PI / 4;
+
+            const float step = 25f;
+            const int maxSteps = 40;
+            int[] angleOffsets = [0, 1, -1, 2, -2, 3, -3, 4];
+
+            for (int i = 1; i <= maxSteps; i++)
+            {
+                float r = i * step;
+                foreach (int offset in angleOffsets)
+                {
+                    double angle = baseAngle + offset * (Math.PI / 4);
+                    Vector2 candidate = new(
+                        location.X + r * (float)Math.Cos(angle),
+                        location.Y + r * (float)Math.Sin(angle)
+                    );
+                    if (IsWalkable(candidate, distanceThreshold))
+                    {
+                        return candidate;
+                    }
+                }
+            }
+
+            return GetClosestTerrainExit(location, distanceThreshold);
+        }
+
         public NavigationGridCell GetClosestWalkableCell(Vector2 coords, float distanceThreshold = 0, bool translate = true)
         {
             if (translate)

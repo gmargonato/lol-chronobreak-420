@@ -173,8 +173,12 @@ internal static class MinionWardTests
             That(Call<bool>(script, "ObjectInAttackRange", building), $"A melee minion reaches a {building.GetType().Name}");
         }
         That(!Call<bool>(script, "ObjectInAttackRange", champion), "A minion's reach against champions is unchanged");
-        That(champion.GetTotalAttackRange(nexus) == champion.GetTotalAttackRange(),
-            "A champion's reach against structures is unchanged");
+        That(champion.GetTotalAttackRange(nexus) > champion.GetTotalAttackRange(),
+            "A champion's reach includes the Nexus radius");
+        That(champion.GetTotalAttackRange(inhibitor) > champion.GetTotalAttackRange(),
+            "A champion's reach includes the Inhibitor radius");
+        That(champion.GetTotalAttackRange(turret) == champion.GetTotalAttackRange() + turret.CollisionRadius,
+            "A champion's reach includes a turret's collision radius");
     }
 
     private static T Unit<T>(TeamId team, Vector2 position, float range = 550, float collision = 0) where T : AttackableUnit

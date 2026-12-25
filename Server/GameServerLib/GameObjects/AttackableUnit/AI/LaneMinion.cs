@@ -85,25 +85,6 @@ public class LaneMinion : Minion
         Manager.Remove(this);
     }
 
-    // Targeting radius of the structures that are far bigger than their 40 unit collision radius
-    // (ObjectCFG.cfg). Without it a melee minion can never get within reach of them.
-    private const float NexusRadius = 319f;
-    private const float InhibitorRadius = 185f;
-
-    /// <summary>
-    /// Only structures count the target's size: champions, turrets and attacks between units keep their range.
-    /// </summary>
-    public override float GetTotalAttackRange(AttackableUnit? target)
-    {
-        return GetTotalAttackRange() + target switch
-        {
-            Nexus => NexusRadius,
-            Inhibitor => InhibitorRadius,
-            BaseTurret turret => turret.CollisionRadius,
-            _ => 0
-        };
-    }
-
     /// <summary>The champion this minion is answering a call for help against.</summary>
     public AttackableUnit? ChampionAggro { get; set; }
 

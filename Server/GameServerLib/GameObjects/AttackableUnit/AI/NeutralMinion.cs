@@ -17,6 +17,7 @@ public class NeutralMinion : Minion
 {
     public NeutralMinionCamp Camp { get; private set; }
     public string SpawnAnimation { get; private set; }
+    public float SpawnTime { get; private set; }
 
     public NeutralMinion
     (
@@ -57,11 +58,12 @@ public class NeutralMinion : Minion
     protected override void OnSpawn(int userId, TeamId team, bool doVision)
     {
         //TODO: Move this to OnAdded(right now it breaks the minion)
-        Game.PacketNotifier.NotifyCreateNeutral(this, Game.Time.GameTime, userId, team, doVision);
+        Game.PacketNotifier.NotifyCreateNeutral(this, SpawnTime, userId, team, doVision);
     }
 
     internal override void OnAdded()
     {
+        SpawnTime = Game.Time.GameTime;
         base.OnAdded();
         Game.PacketNotifier.NotifyS2C_ActivateMinionCamp(Camp);
     }

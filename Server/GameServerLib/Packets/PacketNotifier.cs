@@ -128,6 +128,9 @@ namespace PacketDefinitions420
 
         public void NotifyCreateNeutral(NeutralMinion monster, float time, int userId, TeamId team, bool doVision)
         {
+            const float spawnAnimationWindowMs = 250f;
+            bool playSpawnAnimation = doVision && (Game.Time.GameTime - monster.SpawnTime) <= spawnAnimationWindowMs;
+
             var packet = new S2C_CreateNeutral
             {
                 SenderNetID = monster.NetId,
@@ -142,7 +145,7 @@ namespace PacketDefinitions420
                 GroupPosition = monster.Camp.CampPosition,
                 BuffSideTeamID = (uint)monster.Camp.BuffSide,
                 Position = monster.GetPosition3D(),
-                SpawnAnimationName = monster.SpawnAnimation,
+                SpawnAnimationName = playSpawnAnimation ? monster.SpawnAnimation : "",
                 AIscript = "",
                 //Seems to be the time it is supposed to spawn, not the time when it spawned, check this later
                 SpawnTime = time / 1000,
@@ -150,7 +153,7 @@ namespace PacketDefinitions420
                 RevealEvent = (byte)monster.Camp.RevealEvent,
                 GroupNumber = monster.Camp.CampIndex,
                 MinionRoamState = (uint)monster.RoamState,
-                SpawnDuration = monster.Camp.SpawnDuration,
+                SpawnDuration = playSpawnAnimation ? monster.Camp.SpawnDuration : 0f,
                 TeamID = (uint)monster.Team,
                 NetNodeID = (byte)NetNodeID.Spawned
             };
