@@ -68,9 +68,10 @@ namespace Buffs
         {
             SpellBuffRemoveCurrent(owner);
         }
-        public override void OnDeath(ObjAIBase attacker, ref bool becomeZombie)
+        public override void OnDeath(ObjAIBase killer, ref bool becomeZombie)
         {
-            if (!IsDead(attacker))
+            // Only Annie's own kill refunds: a turret has no spell to read a cooldown from.
+            if (killer == attacker && !IsDead(attacker))
             {
                 // 4.20 tooltip: "Mana cost and half the cooldown are refunded if Disintegrate kills the target."
                 IncPAR(attacker, manaCost, PrimaryAbilityResourceType.MANA);
