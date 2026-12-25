@@ -72,7 +72,11 @@ public partial class Spell : IEventSource
     }
 
     public int Slot { get; private set; }
-    internal void SetSlot(int slot) => Slot = slot;
+    internal void SetSlot(int slot)
+    {
+        Slot = slot;
+        ToolTipData?.MoveTo(this);
+    }
 
     private static float GetByLevel(float[] arr, int level) => arr[Math.Clamp(level, 0, arr.Length - 1)];
 
@@ -240,6 +244,12 @@ public partial class Spell : IEventSource
     public CastInfo? CurrentCastInfo { get; private set; } //HACK:
 
 
+    /// <summary>
+    /// Quicksilver works under every crowd control, also where the script takes away the ability to cast.
+    /// Not in stasis (Zhonya's Hourglass, Guardian Angel), which makes the champion untargetable.
+    /// </summary>
+    private bool IsCleanse => IsItem && Data.CanCastWhileDisabled && Caster.Status.HasFlag(StatusFlags.Targetable);
+
     public bool TryCast(CastArguments args)
     {
         return TryCast(args.Target, args.Pos, args.EndPos, args.OverrideForceLevel, args.OverrideCoolDownCheck,
@@ -369,6 +379,12 @@ public partial class Spell : IEventSource
             flags = Data.Flags;
         }
 
+        // Nothing later checks the target of an instant cast: Smite on a champion would hit and use its cooldown.
+        if ((IsItem || IsSummonerSpell) && targetingType == TargetingType.Target && !IsValidTarget(Caster, target!, flags))
+        {
+            return false;
+        }
+
         bool instantCast = fireWithoutCasting || flags.HasFlag(SpellDataFlags.InstantCast);
         bool noCast = instantCast || castTime <= 0;
         bool noChannel = instantCast || channelDuration <= 0;
@@ -379,7 +395,7 @@ public partial class Spell : IEventSource
         (
             (
                 (isAutoAttackOrOverride && Caster.CanAttack()) ||
-                (!isAutoAttackOrOverride && CanCast() && Caster.CanCast()) ||
+                (!isAutoAttackOrOverride && CanCast() && Caster.CanCast(IsCleanse)) ||
                 !IsVisibleSpell
             ) &&
             Enabled &&
@@ -421,7 +437,7 @@ public partial class Spell : IEventSource
         if
         (
             (isAutoAttackOrOverride && Caster.CanAttack()) ||
-            (!isAutoAttackOrOverride && Caster.CanCast() && CanCast()) ||
+            (!isAutoAttackOrOverride && Caster.CanCast(IsCleanse) && CanCast()) ||
             !IsVisibleSpell
         )
         {
@@ -451,8 +467,8 @@ public partial class Spell : IEventSource
         bool CanCast()
         {
             var Status = Caster.Status;
-            // Silence stops champion spells and items, and of the summoner spells only Teleport.
-            bool ignoresSilence = IsSummonerSpell && Name != "SummonerTeleport";
+            // Silence stops champion spells and items (but not Quicksilver), and of the summoner spells only Teleport.
+            bool ignoresSilence = IsCleanse || (IsSummonerSpell && Name != "SummonerTeleport");
             StatusFlags disablingFlags =
                 StatusFlags.Charmed
                 | StatusFlags.Feared
@@ -472,7 +488,7 @@ public partial class Spell : IEventSource
             bool disarmed = Status.HasFlag(StatusFlags.Disarmed);
             bool canAttack = Status.HasFlag(StatusFlags.CanAttack);
             bool silenced = Status.HasFlag(StatusFlags.Silenced) && !ignoresSilence;
-            bool canCast = Status.HasFlag(StatusFlags.CanCast);
+            bool canCast = IsCleanse || Status.HasFlag(StatusFlags.CanCast);
 
             return
             (
@@ -865,7 +881,7 @@ public partial class Spell : IEventSource
 
                 ManaCost = manaCost,
                 SpellCastLaunchPosition = castPos,
-                AmmoUsed = IsItem ? (Caster.ItemInventory.GetItem(this.SpellName)?.ItemData.Consumed ?? true ? 1 : 0) : AmmoCost,
+                AmmoUsed = IsItem ? (Caster.ItemInventory.GetItem((byte)(Slot - (int)SpellSlotType.InventorySlots))?.ItemData.Consumed ?? true ? 1 : 0) : AmmoCost,
                 AmmoRechargeTime = CurrentAmmoCooldown,
             };
         }
@@ -1025,6 +1041,9 @@ public partial class Spell : IEventSource
         }
     }
 
+    /// <summary>Also called when the spell is put in a slot, so that a script can cast it in the same tick.</summary>
+    internal void RefreshEnabled() => Enabled = !Sealed && TryCatch(() => Script.CanCast(), true);
+
     private bool inTargetExecute;
     private void TargetExecute(AttackableUnit target, SpellMissile? missile, HitResult hitResult, bool isAutoAttackOrOverride)
     {
@@ -1101,7 +1120,7 @@ public partial class Spell : IEventSource
 
         NextUpdateOrCancelled.SetResult((CSC.NotCancelled, CSS.NotCancelled, withoutCooldown: false));
 
-        Enabled = !Sealed && TryCatch(() => Script.CanCast(), true);
+        RefreshEnabled();
         TryCatch(() => Script.OnUpdate());
         //Console.WriteLine($"{Slot} OnUpdate");
         //Console.WriteLine($"{Slot} CanCast");

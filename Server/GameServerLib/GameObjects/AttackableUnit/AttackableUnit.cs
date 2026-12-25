@@ -148,7 +148,7 @@ public class AttackableUnit : GameObject, IGoldOwner
         return _shields[GetShieldID(physical, magical)];
     }
     /// <summary>Everything that currently absorbs damage, whichever of the two shield systems it came from.</summary>
-    internal float TotalShield => _shields.Sum() + Shields.Sum(shield => shield.Amount);
+    public float TotalShield => _shields.Sum() + Shields.Sum(shield => shield.Amount);
     public void SetShield(bool physical, bool magical, float amount, bool noFade = false)
     {
         int id = GetShieldID(physical, magical);

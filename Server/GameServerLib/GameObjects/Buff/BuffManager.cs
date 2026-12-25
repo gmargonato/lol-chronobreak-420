@@ -599,7 +599,8 @@ public class BuffManager(AttackableUnit owner)
 
     internal void UpdateStats()
     {
-        ForEach(buff => buff.UpdateStats());
+        // A replaced buff stays in its slot until the next Update; it must not count next to its successor.
+        ForEach(buff => { if (!buff.IsToRemove) buff.UpdateStats(); });
     }
 
     internal void Update()

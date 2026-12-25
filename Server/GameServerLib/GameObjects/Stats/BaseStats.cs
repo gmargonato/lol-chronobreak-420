@@ -148,7 +148,8 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
         public class RegenStat : SimpleStat
         {
             // "% Base Regen" from items (PercentBase) scales the champion's own regeneration, not the flat bonuses.
-            public float Total => _baseFlat * (1 + _totalPercent) + _flatBonus * (1 + _percentBonus);
+            // The percent bonus (Spirit Visage, Grievous Wounds) scales all of it.
+            public float Total => (_baseFlat * (1 + _totalPercent - _percentBonus) + _flatBonus) * (1 + _percentBonus);
             public float TotalBase => _baseFlat;
         }
 

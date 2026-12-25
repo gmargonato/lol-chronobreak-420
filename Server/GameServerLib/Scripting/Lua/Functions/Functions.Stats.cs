@@ -129,6 +129,12 @@ public static partial class Functions
         target.TakeHeal(new HealData(target, delta, healer));
     }
 
+    /// <summary>Heals like the engine's own life steal: healing modifiers are already part of the stat.</summary>
+    public static void ApplyLifeSteal(AttackableUnit unit, float amount)
+    {
+        unit.TakeHeal(new HealData(unit, amount, unit, GameServerCore.Enums.AddHealthType.RGEN));
+    }
+
     public static float GetHealth(AttackableUnit owner, PARType PARType = 0)
     {
         return //!isCompatablePARs(owner.Stats.PrimaryAbilityResourceType, PARType) ? 0 :

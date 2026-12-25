@@ -37,6 +37,16 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
             // The slots seem to start at 60 for spell tooltips.
             Slot = spell.Slot + 60;
         }
+        /// <summary>The spell moved to another slot (swapped items): the client needs every value again, there.</summary>
+        internal void MoveTo(Spell spell)
+        {
+            Slot = spell.Slot + 60;
+            foreach (var value in Values)
+            {
+                value.Changed = value.Value != 0;
+                Changed |= value.Changed;
+            }
+        }
         public ToolTipData(Buff buff) : this(buff.TargetUnit)
         {
             // Slots start at 0 for buff tooltips.

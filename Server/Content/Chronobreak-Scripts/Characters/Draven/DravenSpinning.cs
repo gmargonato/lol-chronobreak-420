@@ -175,6 +175,9 @@ namespace Spells
 
     public class DravenAttackP_R : SpellScript
     {
+        // A basic attack, although it is released from an extra slot.
+        public override SpellScriptMetadata MetaData { get; } = new() { DoesntBreakShields = true };
+
         public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
         {
             hitResult = missile.CastInfo.Target?.HitResult ?? hitResult;
@@ -207,6 +210,7 @@ namespace Spells
         private static readonly float[] Ratio = { 0.45f, 0.55f, 0.65f, 0.75f, 0.85f };
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            DoesntBreakShields = true,
             IsDamagingSpell = true,
             SpellFXOverrideSkins = new[] { "Draven_Gladiator", "DravenSkin03" }
         };

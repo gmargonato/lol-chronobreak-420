@@ -8,7 +8,7 @@ public class HealData
 
     public AttackableUnit? SourceUnit { get; private set; }
     public AttackableUnit TargetUnit { get; private set; }
-    public float HealAmount { get; internal set; }
+    public float HealAmount { get; set; }
     public AddHealthType HealType { get; private set; }
     public IEventSource SourceScript { get; private set; }
 

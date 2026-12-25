@@ -833,6 +833,18 @@ public static partial class Functions
         target.Spells[slot].Sealed = state;
     }
 
+    /// <summary>Cleanses: a champion keeps the markers it put on itself (Anivia's egg cooldown...).</summary>
+    public static void SpellBuffRemoveTypesFromOthers(AttackableUnit target, params BuffType[] types)
+    {
+        foreach (var buff in System.Linq.Enumerable.ToArray(target.Buffs.All()))
+        {
+            if (buff.SourceUnit != target && System.Array.IndexOf(types, buff.BuffType) >= 0)
+            {
+                target.Buffs.RemoveStack(buff);
+            }
+        }
+    }
+
     [BBFunc]
     public static void SpellBuffRemoveType(
         AttackableUnit target,
@@ -866,6 +878,11 @@ public static partial class Functions
         ObjAIBase target
     )
     {
+        // OnUpdate hands the summoner spells their absolute slot (4 or 5), scripts pass it on.
+        if (slotBook == SpellbookType.SPELLBOOK_SUMMONER && slotNumber >= (int)SpellSlotType.SummonerSpellSlots)
+        {
+            slotNumber -= (int)SpellSlotType.SummonerSpellSlots;
+        }
         var slot = ConvertAPISlot(slotNumber, slotType, slotBook);
         target.Spells[slot].SetToolTipVar(index - 1, value);
     }

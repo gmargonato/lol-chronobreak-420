@@ -409,7 +409,12 @@ namespace Chronobreak.GameServer.Inventory
             if (!ItemScripts.ContainsKey(item.Id))
             {
                 //Loads the Script
-                ItemScripts.Add(item.Id, Game.ScriptEngine.CreateObject<IItemScript>("ItemPassives", $"ItemID_{item.Id}") ?? new ItemScript());
+                IItemScript script = Game.ScriptEngine.CreateObject<IItemScript>("ItemPassives", $"ItemID_{item.Id}") ?? new ItemScript();
+                if (script is CItemScript itemScript)
+                {
+                    itemScript.ItemId = item.Id;
+                }
+                ItemScripts.Add(item.Id, script);
                 try
                 {
                     ItemScripts[item.Id].OnActivate(Owner);

@@ -450,9 +450,9 @@ public class ObjAIBase : AttackableUnit
     /// Whether or not this AI is able to cast spells. Stats
     /// </summary>
     /// <returns></returns>
-    internal bool CanCast()
+    internal bool CanCast(bool evenWhileDisabled = false)
     {
-        return Status.HasFlag(StatusFlags.CanCast)
+        return (evenWhileDisabled || Status.HasFlag(StatusFlags.CanCast))
                && (_castingSpell == null || !_castingSpell.SpellData.CantCancelWhileWindingUp)
                && (ChannelSpell == null || !ChannelSpell.SpellData.CantCancelWhileChanneling);
     }
@@ -770,7 +770,9 @@ public class ObjAIBase : AttackableUnit
 
         if (Spells[slot] == null || name != Spells[slot].SpellName)
         {
-            Spell toReturn = Spells.FirstOrDefault(spell => spell?.SpellName == name) ?? new Spell(this, name, slot);
+            // Items never share a spell: two items can have the same spell name, but each has its own cooldown and tooltip.
+            bool isItemSlot = slot >= (int)SpellSlotType.InventorySlots && slot < (int)SpellSlotType.BluePillSlot;
+            Spell toReturn = (isItemSlot ? null : Spells.FirstOrDefault(spell => spell?.SpellName == name)) ?? new Spell(this, name, slot);
 
             if (Spells[slot] != null)
             {
@@ -785,6 +787,7 @@ public class ObjAIBase : AttackableUnit
 
             Spells[slot] = toReturn;
             Spells[slot].Sealed = !enabled;
+            Spells[slot].RefreshEnabled();
         }
 
         if (this is Champion champion)
