@@ -12,6 +12,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // Jax still leaps at a spell-shielded target: the shield is broken when he lands.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
@@ -91,7 +93,7 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
-            TriggersSpellCasts = true,
+            TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
         };
@@ -111,10 +113,11 @@ namespace Spells
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
-                if (unit == owner || IsDead(unit))
+                if (!ApiFunctionManager.IsValidEnemyTarget(owner, unit))
                 {
                     continue;
                 }
+                Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
                 ApplyStun(attacker, unit, data.Effect2Amount[rank]);
             }
@@ -257,7 +260,6 @@ namespace Buffs
         private readonly float damage;
         private readonly float gravity;
         private readonly float speed;
-        private bool landed;
 
         public JaxLeapStrike(AttackableUnit leapTarget = null, float damage = 0, float gravity = 0, float speed = 1100)
         {
@@ -287,23 +289,19 @@ namespace Buffs
             SpellBuffRemoveCurrent(owner);
         }
 
-        public override void OnDeactivate(bool expired)
+        // A leap broken by crowd control or death hits nothing and keeps Empower.
+        public override void OnMoveFailure()
         {
-            Land();
+            SpellBuffRemoveCurrent(owner);
         }
 
         private void Land()
         {
-            if (landed || leapTarget == null || IsDead(leapTarget))
-            {
-                landed = true;
-                return;
-            }
-            landed = true;
-            if (leapTarget.Team == owner.Team)
+            if (leapTarget == null || !ApiFunctionManager.IsValidEnemyTarget(owner, leapTarget))
             {
                 return;
             }
+            Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.BreakSpellShields(leapTarget);
             var jax = (ObjAIBase)owner;
             if (SpellBuffCount(owner, nameof(JaxEmpowerTwo), jax) > 0)
             {
@@ -358,7 +356,9 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult == HitResult.HIT_Dodge || hitResult == HitResult.HIT_Miss)
+            // Empower is kept, not spent, on structures and wards.
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult == HitResult.HIT_Dodge || hitResult == HitResult.HIT_Miss
+                || ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
             }
@@ -382,7 +382,6 @@ namespace Buffs
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, int> PendingDodgesByNetId = new();
         private readonly int rank;
         private int dodges;
-        private int lastDodgeMs = -1;
         private bool opened;
         private float unsealAt;
 
@@ -429,7 +428,7 @@ namespace Buffs
 
         public override void OnDodge(AttackableUnit attacker)
         {
-            CountDodge();
+            dodges++;
         }
 
         public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
@@ -439,11 +438,6 @@ namespace Buffs
             if (damageSource == DamageSource.DAMAGE_SOURCE_SPELLAOE)
             {
                 damageAmount *= 1f - jax.Spells.E.Data.Effect3Amount[clamped] / 100f;
-            }
-            if (damageSource == DamageSource.DAMAGE_SOURCE_ATTACK && damageAmount > 0)
-            {
-                damageAmount = 0;
-                CountDodge();
             }
         }
 
@@ -460,16 +454,6 @@ namespace Buffs
             }
         }
 
-        private void CountDodge()
-        {
-            int now = (int)(GetGameTime() * 1000f);
-            if (now == lastDodgeMs)
-            {
-                return;
-            }
-            lastDodgeMs = now;
-            dodges++;
-        }
     }
 
     public class JaxRelentlessAssaultAS : BuffScript
@@ -614,7 +598,7 @@ namespace Buffs
             lastAttackTime = now;
 
             AddBuff(jax, owner, new JaxRelentlessAssaultAS(), 6, 1, 2.5f, BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            if (target is not ObjAIBase || target is BaseTurret)
+            if (target is not ObjAIBase || ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
             }
