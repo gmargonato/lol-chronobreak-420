@@ -85,6 +85,24 @@ public static class Functions_CS
         return !IsInFront(me, target);
     }
 
+    /// <summary>Whether the target is in a cone from me, along its facing: halfAngleRad to each side, range to the target's edge.</summary>
+    public static bool IsInCone(AttackableUnit me, AttackableUnit target, float halfAngleRad, float range)
+    {
+        return IsInCone(me.Position, me.Direction.ToVector2(), target, halfAngleRad, range);
+    }
+
+    /// <summary>Same cone with its own apex and direction, e.g. from the caster toward the cast position.</summary>
+    public static bool IsInCone(Vector2 apex, Vector2 direction, AttackableUnit target, float halfAngleRad, float range)
+    {
+        Vector2 offset = target.Position - apex;
+        float distance = offset.Length();
+        if (distance > range + target.CollisionRadius)
+        {
+            return false;
+        }
+        return distance == 0 || Vector2.Dot(offset / distance, direction.Normalized()) >= MathF.Cos(halfAngleRad);
+    }
+
     public static float RandomChance() // [0;1)
     {
         return random.NextSingle();
@@ -239,20 +257,25 @@ public static class Functions_CS
     )
     {
         //TODO: Implement rectangle support in QuadTree.
-        // The implementation below is very approximate.
-        float range = Math.Max(halfWidth, halfLength);
+        // Search the circle through the corners, then keep the units touching the rectangle itself.
+        float range = MathF.Sqrt(halfWidth * halfWidth + halfLength * halfLength);
         var units = GetUnitsInArea(
             attacker, center, range, flags, buffNameFilter, inclusiveBuffFilter
         );
         var c2d = center.ToVector2();
-        var dir = (c2d - attacker.Position).Normalized() * halfLength;
-        var v = c2d - dir;
-        var w = c2d + dir;
+        // The rectangle is centred on "center" and runs away from the attacker.
+        var dir = (c2d - attacker.Position).Normalized();
+        if (dir == Vector2.Zero)
+        {
+            dir = attacker.Direction.ToVector2().Normalized();
+        }
+        var side = dir.Perpendicular();
         foreach (var u in units)
         {
-            var p = u.Position;
-            var r = halfWidth + u.CollisionRadius;
-            if (p.DistanceToSegmentSquared(v, w) <= r * r)
+            var offset = u.Position - c2d;
+            float beyondLength = MathF.Max(0, MathF.Abs(Vector2.Dot(offset, dir)) - halfLength);
+            float beyondWidth = MathF.Max(0, MathF.Abs(Vector2.Dot(offset, side)) - halfWidth);
+            if (beyondLength * beyondLength + beyondWidth * beyondWidth <= u.CollisionRadius * u.CollisionRadius)
                 yield return u;
         }
     }
