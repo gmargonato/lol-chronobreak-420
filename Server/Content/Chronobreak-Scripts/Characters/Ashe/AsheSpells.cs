@@ -2,17 +2,21 @@
 // Numbers come from the 4.20 spell data. EffectNAmount is 1-based (index 0 is Level0).
 using System;
 using GameServerCore;
+using Chronobreak.GameServer.API;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 
 namespace Spells
 {
-    static class AsheKit
+    public static class AsheKit
     {
         public const SpellDataFlags Enemies =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
         public static readonly Dictionary<uint, HashSet<uint>> VolleyHits = new();
+
+        public static bool TakesFrost(AttackableUnit target) =>
+            !ApiFunctionManager.IsStructure(target) && !ApiFunctionManager.IsWard(target);
 
         public static Vector3 RotateFlat(Vector3 forward, float degrees)
         {
@@ -63,9 +67,9 @@ namespace Spells
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
             ApplyDamage(attacker, target, GetTotalAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL,
-                DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 1, false, false, attacker);
+                DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, false, attacker);
             int q = GetSlotSpellLevel(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (q <= 0 || target is BaseTurret)
+            if (q <= 0 || !AsheKit.TakesFrost(target))
             {
                 return;
             }
@@ -140,7 +144,7 @@ namespace Spells
             float damage = data.Effect2Amount[rank] + GetTotalAttackDamage(owner);
             ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
             int q = GetSlotSpellLevel(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (q > 0 && target is not BaseTurret)
+            if (q > 0 && AsheKit.TakesFrost(target))
             {
                 var frost = owner.Spells.Q.Data;
                 int frostRank = Math.Clamp(q, 1, 5);
@@ -242,6 +246,10 @@ namespace Spells
             float slow = -data.Effect3Amount[rank] / 100f;
             foreach (AttackableUnit unit in GetUnitsInArea(owner, target.Position3D, 400f, AsheKit.Enemies, default, true))
             {
+                if (ApiFunctionManager.IsWard(unit))
+                {
+                    continue;
+                }
                 bool primary = unit == target;
                 ApplyDamage(attacker, unit, primary ? full : full * 0.5f, DamageType.DAMAGE_TYPE_MAGICAL,
                     DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
@@ -326,7 +334,9 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
+            // Structures and wards cannot be crit, so they leave the guaranteed crit for the next target.
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss
+                || !Spells.AsheKit.TakesFrost(target))
             {
                 return;
             }
