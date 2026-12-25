@@ -63,6 +63,7 @@ namespace Spells
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(sejuani, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, sejuani);
                 ApplyFrost(sejuani, unit);
                 if (stun)
@@ -172,6 +173,7 @@ namespace Spells
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, bonusDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
                 SejuaniKit.ApplyFrost(owner, unit);
             }
@@ -222,6 +224,7 @@ namespace Spells
                     continue;
                 }
                 SpellBuffRemove(unit, nameof(Buffs.SejuaniFrost), owner, 0);
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
                 SejuaniKit.Fx(owner, "Sejuani_E_tar.troy", unit);
                 AddBuff(owner, unit, new Buffs.SejuaniFrostArctic(slowAmount), 1, 1, slowDuration,
@@ -357,14 +360,8 @@ namespace Buffs
             float bonus = lvl >= 17 ? 25f : lvl >= 12 ? 20f : lvl >= 7 ? 15f : 10f;
             IncFlatArmorMod(owner, bonus);
 
-            // Counteract active slows by 10/15/20/25%
-            float slowResist = bonus / 100f;
-            float baseMs = 340f + owner.Stats.MoveSpeed.FlatBonus;
-            float curMs = GetMovementSpeed(owner);
-            if (curMs < baseMs)
-            {
-                IncFlatMovementSpeedMod(owner, (baseMs - curMs) * slowResist);
-            }
+            // 10/15/20/25% slow resistance.
+            ((ObjAIBase)owner).Stats.MoveSpeed.IncSlowResist(bonus / 100f);
         }
     }
 
@@ -437,6 +434,7 @@ namespace Buffs
                 }
                 float totalDmg = baseDmg + apDmg + pctDmg;
 
+                BreakSpellShields(unit);
                 ApplyDamage(ai, unit, totalDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, ai);
                 Spells.SejuaniKit.ApplyFrost(ai, unit);
                 ApplyStun(ai, unit, 0.5f);
