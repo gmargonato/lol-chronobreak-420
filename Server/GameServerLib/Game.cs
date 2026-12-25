@@ -151,17 +151,13 @@ namespace Chronobreak.GameServer
         public void RunHeadless(float gameSeconds)
         {
             _logger.Info($"Headless match for {gameSeconds:0} game seconds");
-            Map.LoadMapObjects();
-            Map.OnLevelLoad();
-            PlayerManager.AddPlayers(Config.Players);
-            StateHandler.Start();
+            StartHeadless();
             // BOT_POSITION_LOG=1: where every champion is and whether it is trying to walk, five times a second.
             bool logPositions = Environment.GetEnvironmentVariable("BOT_POSITION_LOG") == "1";
             float nextPositions = 0;
             while (StateHandler.State is GameState.GAMELOOP && Time.GameTime < gameSeconds * 1000f)
             {
-                Time.Update(Time.TickRate);
-                Update(); // no network poll: nobody is connected, and even a zero timeout sleeps a whole timer tick
+                Step();
                 if (logPositions && Time.GameTime >= nextPositions)
                 {
                     nextPositions = Time.GameTime + 200f;
@@ -170,6 +166,22 @@ namespace Chronobreak.GameServer
             }
             PrintTelemetrySummary();
             _logger.Info($"Headless match ended at {Time.GameTime / 1000f:0.0}s ({StateHandler.State})");
+        }
+
+        /// <summary>Loads the map and the players and starts the match, without waiting for clients.</summary>
+        internal void StartHeadless()
+        {
+            Map.LoadMapObjects();
+            Map.OnLevelLoad();
+            PlayerManager.AddPlayers(Config.Players);
+            StateHandler.Start();
+        }
+
+        /// <summary>One fixed headless tick.</summary>
+        internal static void Step()
+        {
+            Time.Update(Time.TickRate);
+            Update(); // no network poll: nobody is connected, and even a zero timeout sleeps a whole timer tick
         }
 
         private static void PrintTelemetrySummary()

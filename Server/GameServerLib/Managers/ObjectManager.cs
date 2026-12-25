@@ -35,6 +35,10 @@ namespace Chronobreak.GameServer
 
         private bool _currentlyInUpdate = false;
 
+        // Observation only (ChampionLab): missiles, particles and units as they appear and disappear.
+        internal Action<GameObject>? ObjectAdded;
+        internal Action<GameObject>? ObjectRemoved;
+
         /// <summary>
         /// List of all possible teams in League of Legends. Normally there are only three.
         /// </summary>
@@ -220,6 +224,7 @@ namespace Chronobreak.GameServer
                         _logger.Error($"Can't add object \"{o.Name}\"(ID: {o.NetId}) to ObjectManager!");
                     }
                 }
+                ObjectAdded?.Invoke(o);
                 o.OnAdded();
             }
         }
@@ -244,6 +249,7 @@ namespace Chronobreak.GameServer
                 }
 
                 VisionService.ObjectRemoved(o);
+                ObjectRemoved?.Invoke(o);
                 o.OnRemoved();
             }
         }
