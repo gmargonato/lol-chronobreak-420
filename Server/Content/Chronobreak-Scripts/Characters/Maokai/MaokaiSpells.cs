@@ -228,24 +228,19 @@ namespace Spells
 
         public override void SelfExecute()
         {
-            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.MaokaiDrain3)) > 0)
-            {
-                SpellBuffRemove(owner, nameof(Buffs.MaokaiDrain3), owner);
-                return;
-            }
-
             int rank = System.Math.Clamp(level, 1, 3);
             var data = spell.Data;
             float maxDuration = data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : 10f;
             AddBuff(owner, owner, new Buffs.MaokaiDrain3(rank), 1, 1, maxDuration,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            SetSlotSpellCooldownTime(owner, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, 0.5f);
         }
     }
 
-    // ExtraSpell4 — MaokaiDrain3Toggle (toggle-off cast).
+    // ExtraSpell4 — MaokaiDrain3Toggle: the R slot holds this while the aura is up, so turning it off costs nothing.
     public class MaokaiDrain3Toggle : SpellScript
     {
+        public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.MaokaiDrain3)), 475f);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -431,8 +426,22 @@ namespace Buffs
             SetTargetable(owner, false);
             SetNoRender(owner, true);
             SetGhosted(owner, true);
+            Lock();
             SpellEffectCreate(out travelFx, out _, "Maokai_Base_W_mis.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+        }
+
+        public override void OnUpdateStats()
+        {
+            Lock();
+        }
+
+        // Nothing else can be done mid-travel. These flags end with the buff.
+        private void Lock()
+        {
+            SetCanMove(owner, false);
+            SetCanAttack(owner, false);
+            SetCanCast(owner, false);
         }
 
         public override void OnUpdateActions()
@@ -600,7 +609,7 @@ namespace Buffs
                 float bestDist = float.MaxValue;
                 foreach (var unit in GetUnitsInArea(attacker, owner.Position3D, 500f, Spells.MaokaiKit.Enemies, default, true))
                 {
-                    if (unit == attacker || IsDead(unit)) continue;
+                    if (unit == attacker || IsDead(unit) || ApiFunctionManager.IsWard(unit)) continue;
                     float d = DistanceBetweenObjects(owner, unit);
                     if (d < bestDist)
                     {
@@ -726,6 +735,9 @@ namespace Buffs
 
             SpellEffectCreate(out auraFx, out _, "Maokai_Base_R_Aura.troy", default, maokai.Team, 475, 0,
                 TeamId.TEAM_UNKNOWN, default, maokai, false, maokai, default, default, maokai, default, default, false, false, false, false, false);
+
+            SetSpell(maokai, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.MaokaiDrain3Toggle));
+            SetSlotSpellCooldownTime(maokai, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, 0.5f);
         }
 
         public override void OnUpdateActions()
@@ -780,6 +792,7 @@ namespace Buffs
                     1, 0, 0, false, false, maokai);
             }
 
+            SetSpell(maokai, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.MaokaiDrain3));
             float baseCd = data.Cooldown[r] > 0 ? data.Cooldown[r] : (40f - (r - 1) * 10f);
             float cdr = System.Math.Clamp(-GetPercentCooldownMod(maokai), 0f, 0.4f);
             SetSlotSpellCooldownTime(maokai, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, baseCd * (1f - cdr));
@@ -804,18 +817,25 @@ namespace Buffs
             this.drFraction = drFraction;
         }
 
-        public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        // A listener, not OnPreDamage: the reduction depends on who is dealing the damage.
+        public override void OnActivate()
         {
-            if (damageAmount <= 0f || damageType == DamageType.DAMAGE_TYPE_TRUE)
+            ApiEventManager.OnPreTakeDamage.AddListener(this, owner, Reduce);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            ApiEventManager.OnPreTakeDamage.RemoveListener(this);
+        }
+
+        private void Reduce(DamageData data)
+        {
+            if (data.Damage <= 0f || data.DamageType == DamageType.DAMAGE_TYPE_TRUE || data.Attacker is BaseTurret)
             {
                 return;
             }
-            if (target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding)
-            {
-                return;
-            }
-            float mitigated = damageAmount * drFraction;
-            damageAmount -= mitigated;
+            float mitigated = data.Damage * drFraction;
+            data.Damage -= mitigated;
             source?.RecordMitigatedDamage(mitigated);
         }
     }
