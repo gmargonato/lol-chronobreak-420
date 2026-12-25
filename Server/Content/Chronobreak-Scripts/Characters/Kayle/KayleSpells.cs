@@ -95,19 +95,28 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
+            if (hitResult == HitResult.HIT_Dodge || hitResult == HitResult.HIT_Miss)
+            {
+                return;
+            }
             int rank = System.Math.Clamp(GetSlotSpellLevel(owner, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
             var data = owner.Spells.E.Data;
             float magic = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
             float cleave = GetTotalAttackDamage(owner) * data.Effect3Amount[rank];
 
-            ApplyDamage(owner, target, GetTotalAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL,
+            // physicalDamageRatio adds the bonus AD on top of the base AD.
+            ApplyDamage(owner, target, GetBaseAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL,
                 DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 1, false, false, attacker);
 
+            if (ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target))
+            {
+                return;
+            }
             foreach (var unit in GetUnitsInArea(owner, target.Position3D, 300,
-                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectTurrets,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
-                if (target is BaseTurret || unit is BaseTurret)
+                if (ApiFunctionManager.IsStructure(unit) || ApiFunctionManager.IsWard(unit))
                 {
                     continue;
                 }
@@ -214,6 +223,11 @@ namespace Buffs
             BuffTextureName = "Judicator_RighteousFury.dds",
         };
 
+        public override void OnActivate()
+        {
+            OverrideAutoAttack(0, SpellSlotType.ExtraSlots, owner, 1, false);
+        }
+
         public override void OnDeactivate(bool expired)
         {
             RemoveOverrideAutoAttack(owner, true);
@@ -223,7 +237,6 @@ namespace Buffs
         public override void OnUpdateStats()
         {
             IncFlatAttackRangeMod(owner, attackRangeIncrease);
-            OverrideAutoAttack(0, SpellSlotType.ExtraSlots, owner, 1, false);
         }
     }
 
@@ -280,7 +293,7 @@ namespace Buffs
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, ref HitResult hitResult)
         {
-            if (target is Champion)
+            if (target is Champion && hitResult != HitResult.HIT_Dodge && hitResult != HitResult.HIT_Miss)
             {
                 AddBuff(attacker, target, new Buffs.JudicatorHolyFervorDebuff(), 5, 1, 5,
                     BuffAddType.STACKS_AND_RENEWS, BuffType.SHRED, 0, true, false, false);
