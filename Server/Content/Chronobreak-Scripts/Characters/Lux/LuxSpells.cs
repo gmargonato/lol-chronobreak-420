@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using GameServerCore;
 using Chronobreak.GameServer.GameObjects.SpellNS;
+using Chronobreak.GameServer.GameObjects.SpellNS.Missile;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 
@@ -38,6 +39,8 @@ namespace Spells
 
         public static readonly Dictionary<uint, BindingContext> BindingContexts = new();
         public static readonly Dictionary<uint, ShieldContext> ShieldContexts = new();
+        // Where each Lux's Lucent Singularity lies, for the bot's second press.
+        public static readonly Dictionary<uint, Vector3> Zones = new();
 
         public static bool IsBuilding(AttackableUnit target) =>
             target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding;
@@ -260,47 +263,36 @@ namespace Spells
                 TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true, false, false, false, false);
         }
 
-        public override void OnMissileEnd(string spellName, Vector3 missileEndPosition)
+        // The engine flies the wand back to Lux (LineMissileBounces); the way back shields everyone again.
+        public override void OnMissileUpdate(SpellMissile missile)
         {
-            if (!LuxKit.ShieldContexts.TryGetValue(owner.NetId, out var ctx))
-            {
-                return;
-            }
-
-            if (!ctx.Returning)
+            if (missile is SpellLineMissile { Bounced: true } line
+                && LuxKit.ShieldContexts.TryGetValue(owner.NetId, out var ctx) && !ctx.Returning)
             {
                 ctx.Returning = true;
-                int rank = Math.Clamp(owner.Spells.W.Level, 1, 5);
-                Vector3 luxPos = GetUnitPosition(owner);
-                // Return missile to Lux.
-                SpellCast(owner, owner, luxPos, luxPos, 3, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, true, missileEndPosition);
+                line.ResetHitHistory();
             }
-            else
+        }
+
+        public override void OnMissileEnd(string spellName, Vector3 missileEndPosition)
+        {
+            // Re-shield Lux upon wand return if alive.
+            if (LuxKit.ShieldContexts.TryGetValue(owner.NetId, out var ctx)
+                && ctx.Returning && !owner.Stats.IsDead && ctx.ReturnHit.Add(owner.NetId))
             {
-                // Re-shield Lux upon wand return if alive.
-                if (!owner.Stats.IsDead && ctx.ReturnHit.Add(owner.NetId))
-                {
-                    AddBuff(owner, owner, new Buffs.LuxPrismaticWaveShield(ctx.ShieldAmount), 1, 1, 3.0f,
-                        BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-                }
+                AddBuff(owner, owner, new Buffs.LuxPrismaticWaveShield(ctx.ShieldAmount), 1, 1, 3.0f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
         }
     }
 
     // E — Lucent Singularity.
-    // Creates 5s slow zone (20/24/28/32/36% slow, 350 radius). Recastable to detonate early for 60/105/150/195/240 (+0.6 AP) magic dmg + Illumination.
+    // Lobs a sphere that leaves a 5s slow zone (20/24/28/32/36% slow, 350 radius). Pressed again it detonates for
+    // 60/105/150/195/240 (+0.6 AP) magic dmg + Illumination.
     public class LuxLightStrikeKugel : SpellScript
     {
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Range: 1100);
-
-        private Vector3 zone;
-        private bool ZoneActive => GetBuffCountFromCaster(owner, owner, nameof(Buffs.LuxLightStrikeKugelZone)) > 0;
-
-        // With the zone down, the next press sets it off: only while this enemy stands in it.
-        public override bool? BotWantsCast(AttackableUnit target) =>
-            ZoneActive ? Vector2.Distance(target.Position, zone.ToVector2()) <= 350f : null;
-
-        public override Vector2? BotAim(AttackableUnit target) => ZoneActive ? target.Position : null;
+        // Bots: the sphere flies at the missile's speed before the zone is there.
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1300, Range: 1100);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -310,31 +302,27 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
-        public override void SelfExecute()
+        // The sphere lands: the data's own missile carries it to the cast point.
+        public override void OnMissileEnd(string spellName, Vector3 missileEndPosition)
         {
-            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.LuxLightStrikeKugelZone)) > 0)
-            {
-                SpellBuffRemove(owner, nameof(Buffs.LuxLightStrikeKugelZone), owner, 0);
-                return;
-            }
-
-            int rank = Math.Clamp(level, 1, 5);
-            var data = spell.Data;
+            int rank = Math.Clamp(owner.Spells.E.Level, 1, 5);
+            var data = owner.Spells.E.Data;
             float slowPct = data.Effect1Amount[rank] / 100f;
             float damage = data.Effect2Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
             float duration = data.Effect3Amount[rank] > 0f ? data.Effect3Amount[rank] : 5.0f;
 
-            Vector3 targetPos = LuxKit.ClampPoint(GetUnitPosition(owner), GetCastSpellTargetPos(spell), 1100f);
-            zone = targetPos;
-
-            AddBuff(owner, owner, new Buffs.LuxLightStrikeKugelZone(targetPos, rank, damage, slowPct), 1, 1, duration,
+            AddBuff(owner, owner, new Buffs.LuxLightStrikeKugelZone(missileEndPosition, rank, damage, slowPct), 1, 1, duration,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
     }
 
-    // ExtraSpell1 — LuxLightstrikeToggle (E recast to detonate zone early).
+    // E pressed again (the slot holds this while the zone is down).
     public class LuxLightstrikeToggle : SpellScript
     {
+        // With the zone down, the next press sets it off: only while this enemy stands in it.
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            LuxKit.Zones.TryGetValue(owner.NetId, out var zone) && Vector2.Distance(target.Position, zone.ToVector2()) <= 350f;
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -482,6 +470,7 @@ namespace Buffs
         private readonly float slowPct;
         private float lastTickTime;
         private EffectEmitter? zoneFx;
+        private Region? vision;
 
         public LuxLightStrikeKugelZone(Vector3 targetPos = default, int rank = 1, float damage = 60f, float slowPct = 0.2f)
         {
@@ -495,6 +484,7 @@ namespace Buffs
         {
             BuffName = "LuxLightStrikeKugel",
             BuffTextureName = "LuxLightStrikeKugel.dds",
+            PersistsThroughDeath = true,
         };
 
         public override void OnActivate()
@@ -503,8 +493,12 @@ namespace Buffs
                 GetTeamID_CS(owner), 350, 0, TeamId.TEAM_UNKNOWN, default, owner, false, default, default, targetPos,
                 default, default, targetPos, false, false, false, false, false);
 
+            Spells.LuxKit.Zones[owner.NetId] = targetPos;
+            vision = AddPosPerceptionBubble(GetTeamID_CS(owner), 650, targetPos, 6, default, false);
+
             if (owner is ObjAIBase ai)
             {
+                SetSpell(ai, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.LuxLightstrikeToggle));
                 float manaCost = ai.Spells.E.Data.ManaCost[Math.Clamp(rank, 1, 5)];
                 SetPARCostInc(ai, 2, SpellSlotType.SpellSlots, -manaCost, PrimaryAbilityResourceType.MANA);
                 SetSlotSpellCooldownTimeVer2(0.25f, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, ai, false);
@@ -539,6 +533,11 @@ namespace Buffs
             {
                 SpellEffectRemove(zoneFx);
             }
+            if (vision != null)
+            {
+                RemovePerceptionBubble(vision);
+            }
+            Spells.LuxKit.Zones.Remove(owner.NetId);
 
             if (owner is not ObjAIBase lux)
             {
@@ -560,6 +559,7 @@ namespace Buffs
                     BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
             }
 
+            SetSpell(lux, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.LuxLightStrikeKugel));
             SetPARCostInc(lux, 2, SpellSlotType.SpellSlots, 0f, PrimaryAbilityResourceType.MANA);
             int eRank = Math.Clamp(lux.Spells.E.Level, 1, 5);
             float baseCd = lux.Spells.E.Data.Cooldown[eRank];
@@ -612,19 +612,26 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            SetCanMove(owner, false);
+            Lock();
             SpellEffectCreate(out beamFx, out _, "LuxMaliceCannon_beam.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, default, default, startPos, default, default, endPos, true, false, false, false, false);
         }
 
         public override void OnUpdateStats()
         {
+            Lock();
+        }
+
+        // The wind-up: no walking, attacking or casting until the beam fires. The flags end with the buff.
+        private void Lock()
+        {
             SetCanMove(owner, false);
+            SetCanAttack(owner, false);
+            SetCanCast(owner, false);
         }
 
         public override void OnDeactivate(bool expired)
         {
-            SetCanMove(owner, true);
             if (beamFx != null)
             {
                 SpellEffectRemove(beamFx);
