@@ -30,6 +30,7 @@ namespace Spells
                 float selfBonus = 1f + data.Effect4Amount[rank] / 100f;
                 heal = data.Effect2Amount[rank] + ap * data.Coefficient2 + bonusHealth * selfBonus;
                 IncHealth(owner, heal, owner);
+                SpellEffectCreate(out _, out _, "Global_Heal.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
                 return;
             }
 
@@ -362,6 +363,8 @@ namespace Buffs
             if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK
                 || hitResult == HitResult.HIT_Miss
                 || hitResult == HitResult.HIT_Dodge
+                || ApiFunctionManager.IsStructure(target)
+                || ApiFunctionManager.IsWard(target)
                 || owner is not ObjAIBase taric)
             {
                 return;
@@ -438,46 +441,25 @@ namespace CharScripts
                 SetSpellToolTipVar(armor * wData.Effect6Amount[clampedW], 3, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner);
             }
 
-            if (shatterRank <= 0 || !ExecutePeriodically(1, ref auraTimer, true) || IsDead(owner))
+            if (shatterRank <= 0 || IsDead(owner))
             {
                 return;
             }
-            foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, 1000, SpellDataFlags.AffectFriends | SpellDataFlags.AffectHeroes, default, true))
-            {
-                AddBuff(owner, unit, new Buffs.ShatterAura(), 1, 1, 1.25f, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
-            }
+            // Checked every update so the armor comes back the moment W is off cooldown.
             if (GetSlotSpellCooldownTime(owner, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) <= 0)
             {
                 AddBuff(owner, owner, new Buffs.ShatterSelfBonus(), 1, 1, 25000, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
+            if (!ExecutePeriodically(1, ref auraTimer, true))
+            {
+                return;
+            }
+            // The aura is for allies only: on Taric it would feed his own armor back into itself.
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, 1000, SpellDataFlags.AffectFriends | SpellDataFlags.AffectHeroes | SpellDataFlags.NotAffectSelf, default, true))
+            {
+                AddBuff(owner, unit, new Buffs.ShatterAura(), 1, 1, 1.25f, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+            }
         }
 
-        public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
-            DamageSource damageSource, ref HitResult hitResult)
-        {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK
-                || hitResult == HitResult.HIT_Miss
-                || hitResult == HitResult.HIT_Dodge)
-            {
-                return;
-            }
-            if (GetSlotSpellLevel(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) <= 0)
-            {
-                return;
-            }
-            float cooldown = GetSlotSpellCooldownTime(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (cooldown <= 0)
-            {
-                return;
-            }
-            var data = owner.Spells.Q.Data;
-            float refund = target is Champion ? data.Effect3Amount[1] : data.Effect5Amount[1];
-            SetSlotSpellCooldownTime(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, System.Math.Max(0, cooldown - refund));
-        }
-
-        public override void OnDisconnect()
-        {
-            SpellCast(owner, owner, owner.Position3D, owner.Position3D, 6, SpellSlotType.InventorySlots, 1, true, false, false, false, false, false);
-        }
     }
 }
