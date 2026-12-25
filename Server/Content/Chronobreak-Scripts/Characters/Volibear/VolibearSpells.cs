@@ -283,10 +283,25 @@ namespace Buffs
             if (owner is ObjAIBase ai)
             {
                 SealSpellSlot(0, SpellSlotType.SpellSlots, ai, false, SpellbookType.SPELLBOOK_CHAMPION);
+                RemoveOverrideAutoAttack(ai, false);
                 int qRank = Math.Clamp(ai.Spells.Q.Level, 1, 5);
                 float baseCd = ai.Spells.Q.Data.Cooldown[qRank];
                 float cd = baseCd * (1f + GetPercentCooldownMod(ai));
                 SetSlotSpellCooldownTimeVer2(Math.Max(0.5f, cd), 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, ai, false);
+            }
+        }
+
+        public override void OnPreAttack(AttackableUnit target)
+        {
+            if (owner is not ObjAIBase ai)
+            {
+                return;
+            }
+            RemoveOverrideAutoAttack(ai, false);
+            if (!Spells.VolibearKit.IsStructureOrWard(target))
+            {
+                // ExtraSpell1 (slot 0) = VolibearQAttack, the swing that flings.
+                OverrideAutoAttack(0, SpellSlotType.ExtraSlots, ai, 1, false);
             }
         }
 
