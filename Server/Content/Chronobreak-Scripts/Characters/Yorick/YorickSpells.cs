@@ -125,10 +125,12 @@ namespace Spells
                 true, false, false, false, false);
 
             BreakSpellShields(target);
+            float healthBefore = target.Stats.CurrentHealth;
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, owner);
 
-            IncHealth(owner, damage * healRatio, owner);
+            // Heals from the damage actually dealt, not the pre-mitigation number.
+            IncHealth(owner, Math.Clamp(healthBefore - target.Stats.CurrentHealth, 0f, healthBefore) * healRatio, owner);
             SpellEffectCreate(out _, out _, "yorick_ravenousGhoul_activeHeal.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 true, false, false, false, false);
@@ -289,6 +291,7 @@ namespace Buffs
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
             if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target == null || owner is not ObjAIBase yorick) return;
+            if (hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss) return;
 
             // Bonus physical damage: Effect1 + 0.2 total AD (total 1.2 AD + Effect1)
             float extra = bonusDmg + GetTotalAttackDamage(yorick) * 0.2f;
@@ -299,7 +302,7 @@ namespace Buffs
                 true, false, false, false, false);
 
             // Summon Spectral Ghoul if target is not a building
-            if (target is not BaseTurret && target is not Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding)
+            if (!ApiFunctionManager.IsStructure(target) && !ApiFunctionManager.IsWard(target))
             {
                 Vector3 pos = GetUnitPosition(target);
                 var ghoul = SpawnMinion("Spectral Ghoul", "YorickSpectralGhoul", "Minion.lua", pos, GetTeamID_CS(yorick),
@@ -450,13 +453,16 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target == null) return;
-
-            if (kind == YorickGhoulKind.Spectral && bonusDmg > 0f)
+            if (damageSource == DamageSource.DAMAGE_SOURCE_ATTACK && kind == YorickGhoulKind.Spectral)
             {
                 damageAmount += bonusDmg;
             }
-            else if (kind == YorickGhoulKind.Ravenous && !IsDead(attacker))
+        }
+
+        // The Ravenous Ghoul heals Yorick from the damage actually dealt.
+        public override void OnDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        {
+            if (damageSource == DamageSource.DAMAGE_SOURCE_ATTACK && kind == YorickGhoulKind.Ravenous && !IsDead(attacker))
             {
                 float heal = target is Champion ? damageAmount : damageAmount * 0.5f;
                 IncHealth(attacker, heal, attacker);
@@ -568,10 +574,9 @@ namespace Buffs
             }
         }
 
-        public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        public override void OnLethalDamage(ObjAIBase lethalAttacker, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
             if (triggered || revenant == null || IsDead(revenant)) return;
-            if (GetHealth(owner) - damageAmount > 0f) return;
 
             // Sacrifice revenant to reanimate ally for 10 seconds
             triggered = true;
