@@ -28,6 +28,9 @@ public class ArgsOptions
     [Option("map", Default = 0, HelpText = "Override the map id from GameInfo.json (e.g. 11 for the reworked Summoner's Rift).")]
     public int MapOverride { get; set; }
 
+    [Option("content", Default = "", HelpText = "Override CONTENT_PATH from GameInfo.json (used when running Sandbox against its own content).")]
+    public string ContentPathOverride { get; set; }
+
     public static ArgsOptions Parse(string[] args)
     {
         ArgsOptions options = null;

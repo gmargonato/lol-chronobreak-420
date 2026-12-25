@@ -75,17 +75,30 @@ namespace Chronobreak.GameServerConsole
                 {
                     throw new ArgumentException($"Invalid --map value: {_parsedArgs.MapOverride}. Expected a positive map id.");
                 }
-                if (_parsedArgs.MapOverride > 0)
+                if (_parsedArgs.MapOverride > 0 || !string.IsNullOrWhiteSpace(_parsedArgs.ContentPathOverride))
                 {
                     var gameInfo = Newtonsoft.Json.Linq.JObject.Parse(_parsedArgs.GameInfoJson);
-                    if (gameInfo["game"] is not Newtonsoft.Json.Linq.JObject game)
+                    if (_parsedArgs.MapOverride > 0)
                     {
-                        game = new Newtonsoft.Json.Linq.JObject();
-                        gameInfo["game"] = game;
+                        if (gameInfo["game"] is not Newtonsoft.Json.Linq.JObject game)
+                        {
+                            game = new Newtonsoft.Json.Linq.JObject();
+                            gameInfo["game"] = game;
+                        }
+                        game["map"] = _parsedArgs.MapOverride;
+                        _logger.Info($"Map: {_parsedArgs.MapOverride} (override)");
                     }
-                    game["map"] = _parsedArgs.MapOverride;
+                    if (!string.IsNullOrWhiteSpace(_parsedArgs.ContentPathOverride))
+                    {
+                        if (gameInfo["gameInfo"] is not Newtonsoft.Json.Linq.JObject info)
+                        {
+                            info = new Newtonsoft.Json.Linq.JObject();
+                            gameInfo["gameInfo"] = info;
+                        }
+                        info["CONTENT_PATH"] = _parsedArgs.ContentPathOverride;
+                        _logger.Info($"Content: {_parsedArgs.ContentPathOverride} (override)");
+                    }
                     _parsedArgs.GameInfoJson = gameInfo.ToString();
-                    _logger.Info($"Map: {_parsedArgs.MapOverride} (override)");
                 }
                 _config = new Config(_parsedArgs.GameInfoJson);
             }
