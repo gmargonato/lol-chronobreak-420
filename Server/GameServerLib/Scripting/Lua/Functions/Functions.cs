@@ -1822,7 +1822,16 @@ public static partial class Functions
         Vector3 position
     )
     {
-        return position;
+        var grid = Game.Map.NavigationGrid;
+        float radius = owner?.PathfindingRadius ?? 0;
+        Vector2 wanted = new(position.X, position.Z);
+        Vector2 spot = grid.GetClosestTerrainExit(wanted, radius);
+        // As in TeleportTo: a gap inside a wall can fit the unit and still not let it out.
+        if (!grid.CanLeave(spot, radius))
+        {
+            spot = grid.FindOpenSpot(spot, radius, AttackableUnit.TELEPORT_OPEN_SPOT_RANGE, false) ?? spot;
+        }
+        return spot == wanted ? position : new Vector3(spot.X, position.Y, spot.Y);
     }
 
     [BBFunc]

@@ -41,7 +41,7 @@ public class AttackableUnit : GameObject, IGoldOwner
     //TODO: Find out where this variable came from and if it can be unhardcoded
     internal const float DETECT_RANGE = 475.0f;
     // How far a teleport may be moved when its destination is a spot the unit could not walk away from.
-    private const float TELEPORT_OPEN_SPOT_RANGE = 2500.0f;
+    internal const float TELEPORT_OPEN_SPOT_RANGE = 2500.0f;
 
     /// <summary>
     /// Variable containing all data about the this unit's current character such as base health, base mana, whether or not they are melee, base movespeed, per level stats, etc.
