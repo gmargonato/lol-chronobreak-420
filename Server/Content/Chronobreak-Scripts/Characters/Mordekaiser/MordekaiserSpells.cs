@@ -469,6 +469,7 @@ namespace Buffs
     public class MordekaiserCOTGDot : BuffScript
     {
         readonly float _upfront;
+        bool _struck;
         float _next = 1f;
         int _ticks;
 
@@ -484,16 +485,14 @@ namespace Buffs
             IsDeathRecapSource = true,
         };
 
-        public override void OnActivate()
-        {
-            if (attacker is ObjAIBase morde && !IsDead(owner))
-            {
-                Spells.MordeKit.Leech(morde, owner, _upfront);
-            }
-        }
-
         public override void OnUpdateActions()
         {
+            // Not in OnActivate: a kill there came before the revive buff and R's cooldown, so no ghost rose.
+            if (!_struck && attacker is ObjAIBase caster && !IsDead(owner))
+            {
+                _struck = true;
+                Spells.MordeKit.Leech(caster, owner, _upfront);
+            }
             if (_ticks >= 10 || lifeTime < _next || attacker is not ObjAIBase morde || IsDead(owner))
             {
                 return;
