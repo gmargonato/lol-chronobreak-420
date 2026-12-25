@@ -308,6 +308,12 @@ internal sealed class World
                 string model = $"SRUAP_Turret_{(team == TeamId.TEAM_ORDER ? "Order" : "Chaos")}1";
                 var turret = new LaneTurret($"Turret_Lab_C_{_spawned}", model, at, 1, team, Lane.LANE_C);
                 Observer.Track(turret, name);
+                // Turrets are built protected; the map script opens the outer ones, as here.
+                if (!line.Args.Contains("invulnerable"))
+                {
+                    turret.SetStatus(StatusFlags.Invulnerable, false);
+                    turret.SetStatus(StatusFlags.Targetable, true);
+                }
                 unit = turret;
                 break;
             }
