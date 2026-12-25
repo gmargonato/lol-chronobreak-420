@@ -551,8 +551,10 @@ namespace Buffs
             SpellEffectCreate(out _, out _, "Fiora_Dance_tar.troy", default, GetTeamID_CS(fiora), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, fiora, false, target, default, default, target, default, default, true, false, false, false, false);
             BreakSpellShields(target);
-            // Attack damage source: every strike applies on-hit effects.
-            ApplyDamage(fiora, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, true, fiora);
+            // Attack damage source: every strike applies on-hit effects. Not ApplyDamage: for attack damage it reuses the
+            // result of the last basic attack on this target, so after a blinded or dodged one every strike would miss.
+            target.TakeDamage(fiora, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK,
+                DamageResultType.RESULT_NORMAL, ignoreDamageCrit: true);
         }
 
         void Lock(bool state)
