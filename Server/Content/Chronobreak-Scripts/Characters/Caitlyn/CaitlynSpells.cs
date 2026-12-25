@@ -3,7 +3,6 @@
 // Numbers come from 4.20 spell data (CaitlynPiltoverPeacemaker, CaitlynYordleTrap, CaitlynEntrapment, CaitlynAceintheHole).
 // EffectNAmount is 1-based (index 0 is Level0).
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 using GameServerCore;
 using Chronobreak.GameServer.GameObjects.SpellNS;
@@ -17,10 +16,9 @@ namespace Spells
         public const SpellDataFlags Enemies =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
 
-        public static readonly Dictionary<uint, int> PeacemakerHitCount = new();
-
-        public static bool IsBuilding(AttackableUnit target) =>
-            target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding;
+        // Structures and wards: skillshots pass them by and Headshot is not spent on them.
+        public static bool IsStructureOrWard(AttackableUnit target) =>
+            ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target);
 
         // Patch 4.20 Headshot cadence: every 8th AA (lv 1-6), 7th AA (lv 7-12), 6th AA (lv 13-18).
         // Stacks required before gaining Headshot Ready = 7 / 6 / 5.
@@ -63,26 +61,27 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
+        // Targets already pierced by the shot in flight.
+        private int hits;
+
         public override void SelfExecute()
         {
-            CaitlynKit.PeacemakerHitCount[owner.NetId] = 0;
+            hits = 0;
         }
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (CaitlynKit.IsBuilding(target))
+            if (CaitlynKit.IsStructureOrWard(target))
             {
                 return;
             }
 
             int rank = Math.Clamp(level, 1, 5);
             var data = spell.Data;
-            CaitlynKit.PeacemakerHitCount.TryGetValue(owner.NetId, out int hits);
-            CaitlynKit.PeacemakerHitCount[owner.NetId] = hits + 1;
 
             float falloff = (data.Effect2Amount[rank] > 0f ? data.Effect2Amount[rank] : 10f) / 100f;
             float minMult = (data.Effect3Amount[rank] > 0f ? data.Effect3Amount[rank] : 50f) / 100f;
-            float mult = Math.Max(minMult, 1f - falloff * hits);
+            float mult = Math.Max(minMult, 1f - falloff * hits++);
 
             float baseDmg = data.Effect1Amount[rank] + GetTotalAttackDamage(owner) * data.Coefficient;
             ApplyDamage(owner, target, baseDmg * mult, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
@@ -191,7 +190,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (CaitlynKit.IsBuilding(target))
+            if (CaitlynKit.IsStructureOrWard(target))
             {
                 return;
             }
@@ -285,6 +284,26 @@ namespace Spells
             NotSingleTargetSpell = false,
         };
 
+        // The missile homes on its target, so interception by other enemy champions is checked here.
+        public override void OnMissileUpdate(SpellMissile missile)
+        {
+            if (missile.TargetUnit == null)
+            {
+                return;
+            }
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, missile.Position3D, spell.Data.LineWidth,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (unit != missile.TargetUnit && unit is Champion && ApiFunctionManager.IsValidEnemyTarget(owner, unit))
+                {
+                    HitResult hitResult = HitResult.HIT_Normal;
+                    TargetExecute(unit, missile, ref hitResult);
+                    missile.SetToRemove();
+                    return;
+                }
+            }
+        }
+
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
             if (target is not Champion)
@@ -336,9 +355,10 @@ namespace Spells
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
             float totalAd = GetTotalAttackDamage(owner);
-            ApplyDamage(owner, target, totalAd, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 1, false, false, owner);
+            // totalAd already holds the bonus AD: a physical ratio here would count it twice.
+            ApplyDamage(owner, target, totalAd, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, false, owner);
 
-            if (!CaitlynKit.IsBuilding(target))
+            if (hitResult != HitResult.HIT_Miss && !CaitlynKit.IsStructureOrWard(target))
             {
                 float bonusMult = target is Champion ? 0.5f : 1.5f;
                 ApplyDamage(owner, target, totalAd * bonusMult, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_PROC, 1, 0, 0, false, false, owner);
@@ -412,7 +432,7 @@ namespace Buffs
                 return;
             }
             RemoveOverrideAutoAttack(ai, false);
-            if (target is ObjAIBase && !Spells.CaitlynKit.IsBuilding(target))
+            if (target is ObjAIBase && !Spells.CaitlynKit.IsStructureOrWard(target))
             {
                 // ExtraSpell3 (slot 2) = CaitlynHeadshotMissile
                 OverrideAutoAttack(2, SpellSlotType.ExtraSlots, ai, 1, true);
@@ -670,7 +690,8 @@ namespace CharScripts
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, ref HitResult hitResult)
         {
-            if (hitResult == HitResult.HIT_Dodge || damageSource != DamageSource.DAMAGE_SOURCE_ATTACK)
+            if (hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss || damageSource != DamageSource.DAMAGE_SOURCE_ATTACK
+                || ApiFunctionManager.IsWard(target))
             {
                 return;
             }
