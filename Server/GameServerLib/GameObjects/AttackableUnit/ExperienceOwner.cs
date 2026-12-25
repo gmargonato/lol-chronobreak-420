@@ -93,15 +93,14 @@ public class Experience
 
     public void LevelUp(byte ammount = 1)
     {
-        int oldLevel = Level;
-        Level = Math.Clamp(Level + ammount, 0, LevelCap);
-
-        if (Level - oldLevel > 0)
+        // One level at a time: scripts add their per-level bonuses on each OnLevelUp.
+        for (int i = 0; i < ammount && Level < LevelCap; i++)
         {
+            Level++;
             if (Owner is Champion c)
             {
-                c.StatsLevelUp(oldLevel, ammount);
-                SpellTrainingPoints.AddTrainingPoints(ammount);
+                c.StatsLevelUp(Level - 1, 1);
+                SpellTrainingPoints.AddTrainingPoints();
                 Game.PacketNotifier.NotifyNPC_LevelUp(c);
 
                 //Direct replication call is probably a hack
