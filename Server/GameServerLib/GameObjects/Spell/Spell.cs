@@ -898,6 +898,10 @@ public partial class Spell : IEventSource
             SpellMissile m;
             switch (_castType)
             {
+                // A homing missile needs a unit. A position cast of one (Syndra's throw, Xerath's pulse) is all script.
+                case CastType.CAST_TargetMissile or CastType.CAST_ChainMissile
+                    when castInfo.Target?.Unit == null && !SpellTargetMissile.IsAxeReturn(this):
+                    return null;
                 case CastType.CAST_TargetMissile:
                     m = new SpellTargetMissile(this, castInfo, flags);
                     break;

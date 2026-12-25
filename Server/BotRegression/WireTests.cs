@@ -20,7 +20,7 @@ internal static class WireTests
     public static void Run()
     {
         sim = new WireSim([("Ashe", "BLUE"), ("Garen", "BLUE"), ("Garen", "RED"),
-            ("Ashe", "RED"), ("Sivir", "BLUE"), ("Caitlyn", "BLUE"), ("Draven", "BLUE"),
+            ("Ashe", "RED"), ("Sivir", "BLUE"), ("Caitlyn", "BLUE"), ("Syndra", "BLUE"), ("Draven", "BLUE"),
             .. ChildWindups.Select(s => s.Champion).Distinct().Select(c => (c, "BLUE"))]);
         ashe = WireSim.Champion("Ashe");
         garen = WireSim.Champion("Garen");
@@ -36,6 +36,29 @@ internal static class WireTests
         BouncesDescribeTheirOwnStretch();
         ABrokenWindupLeavesNoOrb();
         AttackStopsBeforeTheCastThatBreaksIt();
+        PositionCastOfAHomingSpellIsSafe();
+    }
+
+    /// <summary>Syndra's throw is a target-missile spell cast at the ground; it used to fail an assert.</summary>
+    private static void PositionCastOfAHomingSpellIsSafe()
+    {
+        var syndra = WireSim.Champion("Syndra");
+        var sphere = WireSim.Learn(syndra, 0);
+        WireSim.Learn(syndra, 1);
+        Approach(syndra);
+        var near = syndra.Position3D + new Vector3(0, 0, 400);
+        sphere.TryCast(null, near, near);
+        sim.Run(0.8f);
+        syndra.Spells.W.TryCast(null, near, near);
+        sim.Run(0.5f);
+        var release = syndra.Spells.W;
+        That(release.SpellName == "SyndraWCast", $"Syndra holds her sphere, not {release.SpellName}.");
+        // Open ground: no unit inside the landing area.
+        var ground = syndra.Position3D + new Vector3(0, 0, -600);
+        release.SetCooldown(0);
+        That(release.TryCast(null, ground, ground), "The sphere is thrown at the ground.");
+        sim.Run(1);
+        That(syndra.Spells.W.SpellName == "SyndraW", "The throw ran its script.");
     }
 
     private static void ABrokenWindupLeavesNoOrb()

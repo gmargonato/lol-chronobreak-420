@@ -9,13 +9,13 @@ namespace Chronobreak.GameServer.GameObjects.SpellNS.Missile;
 public class SpellTargetMissile : SpellMissile
 {
     private readonly ILog _logger = LoggerProvider.GetLogger();
-    private bool IsAxeReturn => SpellOrigin.Name is "DravenSpinningReturn" or "DravenSpinningReturnLeftAxe";
+    internal static bool IsAxeReturn(Spell spell) => spell.Name is "DravenSpinningReturn" or "DravenSpinningReturnLeftAxe";
     public override MissileType Type => MissileType.Target;
     public SpellTargetMissile(Spell spell, CastInfo castInfo, SpellDataFlags flags) : base(spell, castInfo, flags)
     {
-        Debug.Assert(TargetUnit != null || IsAxeReturn);
+        Debug.Assert(TargetUnit != null || IsAxeReturn(SpellOrigin));
         EndPoint = TargetUnit?.Position3D ?? castInfo.TargetPosition;
-        if (IsAxeReturn && UseFixedTravelTime)
+        if (IsAxeReturn(SpellOrigin) && UseFixedTravelTime)
         {
             Vector3 travel = EndPoint - StartPoint;
             Direction = travel.LengthSquared() > 0.001f ? Vector3.Normalize(travel) : Vector3.UnitY;
@@ -24,7 +24,7 @@ public class SpellTargetMissile : SpellMissile
     }
     internal override float GetHeight()
     {
-        if (!IsAxeReturn || !UseFixedTravelTime) return base.GetHeight();
+        if (!IsAxeReturn(SpellOrigin) || !UseFixedTravelTime) return base.GetHeight();
         float duration = SpellOrigin.Data.MissileFixedTravelTime;
         float time = System.Math.Clamp(TimeSinceCreation, 0f, duration);
         float height = StartPoint.Y + (EndPoint.Y - StartPoint.Y) * time / duration;
@@ -36,13 +36,13 @@ public class SpellTargetMissile : SpellMissile
         base.Update();
         // A script can end the missile during OnMissileUpdate (e.g. Draven lost his target).
         if (IsToRemove()) return;
-        if (TargetUnit is null && !IsAxeReturn)
+        if (TargetUnit is null && !IsAxeReturn(SpellOrigin))
         {
             _logger.Warn("TargetUnit can't be null!");
             SetToRemove();
             return;
         }
-        if (IsAxeReturn && UseFixedTravelTime)
+        if (IsAxeReturn(SpellOrigin) && UseFixedTravelTime)
         {
             float progress = System.Math.Clamp(TimeSinceCreation / SpellOrigin.Data.MissileFixedTravelTime, 0f, 1f);
             Position = Vector2.Lerp(new Vector2(StartPoint.X, StartPoint.Z), Destination, progress);
