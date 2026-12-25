@@ -119,7 +119,6 @@ internal sealed class World
         _game.StartHeadless();
 
         foreach (var unit in Game.ObjectManager.GetObjects().Values.OfType<ObjAIBase>()) unit.PauseAI(true);
-        PadExpCurve();
         Tick();
 
         foreach (var line in _scenario.Champions) Prepare((Champion)Unit(line.Arg(0)), line);
@@ -148,16 +147,6 @@ internal sealed class World
 
         foreach (var line in _scenario.Champions.Where(l => l.Keys.ContainsKey("attacks")))
             Attack((ObjAIBase)Unit(line.Arg(0)), Unit(line.Key("attacks")));
-    }
-
-    // Engine bug: the curve read from ExpCurve.ini has no entry at index 18, so killing a level 18 champion throws in
-    // Experience.GetEXPGrantedFromChampion and the victim never dies. Scenarios need deaths, so the lab adds the entry.
-    private static void PadExpCurve()
-    {
-        var curve = Game.Map.MapData.ExpCurve;
-        if (curve.Count != Game.Map.GameMode.MapScriptMetadata.MaxLevel) return;
-        curve.Add(curve[^1] + (curve[^1] - curve[^2]));
-        Log.Plain("NOTE  added the missing level 18 entry to the experience curve (engine bug: killing a level 18 champion throws)");
     }
 
     private void Prepare(Champion champion, Line line)

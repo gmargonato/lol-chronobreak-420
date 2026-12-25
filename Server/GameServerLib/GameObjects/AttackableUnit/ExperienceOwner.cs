@@ -40,7 +40,9 @@ public class Experience
     public float GetEXPGrantedFromChampion(Champion c)
     {
         int cLevel = c.Experience.Level;
-        float EXP = (c.Experience.ExpNeededPerLevel[cLevel] - c.Experience.ExpNeededPerLevel[cLevel - 1]) * BaseExpMultiplier;
+        // The curve ends at the level cap: a capped champion is worth its last level.
+        int next = Math.Min(cLevel, c.Experience.ExpNeededPerLevel.Count - 1);
+        float EXP = (c.Experience.ExpNeededPerLevel[next] - c.Experience.ExpNeededPerLevel[next - 1]) * BaseExpMultiplier;
 
         float levelDifference = cLevel - Level;
 
