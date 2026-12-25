@@ -118,7 +118,6 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
-            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
         };
@@ -154,8 +153,10 @@ namespace Spells
             AttackableUnit victim = target;
             CreateTimer(Math.Max(0.05f, distance / speed), () =>
             {
-                if (!victim.Stats.IsDead)
+                // No strike if Akali died or was stopped before reaching the target.
+                if (!victim.Stats.IsDead && !owner.Stats.IsDead && Vector2.Distance(owner.Position, destination.ToVector2()) <= 150f)
                 {
+                    BreakSpellShields(victim);
                     ApplyDamage(owner, victim, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
                 }
             }, false, false);
@@ -251,6 +252,8 @@ namespace Buffs
         {
             BuffName = "AkaliSmokeBomb",
             BuffTextureName = "AkaliTwilightShroud.dds",
+            // The shroud stays on the ground if Akali dies.
+            PersistsThroughDeath = true,
         };
 
         public override void OnActivate()
@@ -273,7 +276,7 @@ namespace Buffs
         public override void OnUpdateActions()
         {
             var akali = (ObjAIBase)owner;
-            bool inside = DistanceBetweenObjectAndPoint(owner, center) <= radius;
+            bool inside = !akali.Stats.IsDead && DistanceBetweenObjectAndPoint(owner, center) <= radius;
             if (inside && !wasInside && GetBuffCountFromCaster(owner, owner, nameof(AkaliWBuff)) == 0)
             {
                 AddBuff(akali, owner, new AkaliWBuff(speedBurst), 1, 1, 1f, BuffAddType.REPLACE_EXISTING, BuffType.HASTE, 0, true, false, false);
@@ -486,7 +489,7 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target is BaseTurret)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
             }
