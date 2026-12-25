@@ -150,7 +150,7 @@ namespace Spells
 namespace Buffs
 {
     // Shared ward behaviour, as in Buffs.SightWard: vision bubble, CC immunity from enemies,
-    // 1 damage per enemy basic attack, no healing, dies when the buff ends.
+    // no healing, dies when the buff ends. The engine takes 1 health per basic attack.
     public abstract class WardLifetimeBase : BuffScript
     {
         protected virtual bool Stealthed => true;
@@ -210,15 +210,6 @@ namespace Buffs
             if (!Buff.IsInfiniteDuration && ExecutePeriodically(1, ref lastTimeExecuted, false))
             {
                 IncPAR(owner, -1, PrimaryAbilityResourceType.Shield);
-            }
-        }
-
-        public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
-        {
-            // Any hit counts, even below 1 damage: a fraction would leave the ward alive showing 0 health.
-            if (damageAmount > 0 && attacker is not BaseTurret)
-            {
-                damageAmount = damageSource != DamageSource.DAMAGE_SOURCE_ATTACK ? 0 : 1;
             }
         }
 

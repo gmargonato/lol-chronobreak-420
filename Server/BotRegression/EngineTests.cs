@@ -43,6 +43,7 @@ internal static class EngineTests
             SecondsTicks();
             TotalAttackDamage();
             LethalDamage();
+            WardDamage();
             SlotTargeting();
             PassablePosition();
             Geometry();
@@ -249,6 +250,25 @@ internal static class EngineTests
             Saves++;
             damageAmount = owner.Stats.CurrentHealth - 1;
         }
+    }
+
+    // Placed wards count hits: no attack is stronger than another and abilities do nothing.
+    private static void WardDamage()
+    {
+        var attacker = Unit<LaneMinion>(Chaos);
+        var ward = Unit<Minion>(Order);
+        ward.IsPlacedWard = true;
+        ward.Stats.CurrentHealth = 3;
+        void Hit(DamageSource source, DamageResultType result = DamageResultType.RESULT_NORMAL) =>
+            ward.TakeDamage(attacker, 500, DamageType.DAMAGE_TYPE_TRUE, source, result);
+
+        Hit(DamageSource.DAMAGE_SOURCE_SPELL);
+        Hit(DamageSource.DAMAGE_SOURCE_PERIODIC);
+        Hit(DamageSource.DAMAGE_SOURCE_RAW);
+        That(ward.Stats.CurrentHealth == 3, "Abilities do not damage a placed ward");
+        Hit(DamageSource.DAMAGE_SOURCE_ATTACK);
+        Hit(DamageSource.DAMAGE_SOURCE_ATTACK, DamageResultType.RESULT_CRITICAL);
+        That(ward.Stats.CurrentHealth == 1, "Every basic attack takes exactly 1 health from a placed ward");
     }
 
     private static void LethalDamage()

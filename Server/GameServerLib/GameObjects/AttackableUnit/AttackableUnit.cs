@@ -819,6 +819,14 @@ public class AttackableUnit : GameObject, IGoldOwner
             return;
         }
 
+        // A placed ward loses exactly 1 health to a basic attack, however hard, and nothing to anything else.
+        // Only its own end (timer, ward limit), dealt as internal raw damage, takes it all at once.
+        if (this is Minion { IsPlacedWard: true } && damageData.DamageSource is not DamageSource.DAMAGE_SOURCE_INTERNALRAW)
+        {
+            if (damageData.DamageSource is not DamageSource.DAMAGE_SOURCE_ATTACK) return;
+            damageData.Damage = 1;
+        }
+
         ApiEventManager.OnPreTakeDamage.Publish(damageData.Target, damageData);
 
         damageData.Damage = GetFinalDamage(damageData, originalDamage, damageData.Damage);
