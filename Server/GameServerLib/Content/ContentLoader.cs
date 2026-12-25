@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Chronobreak.GameServer;
 using Chronobreak.GameServer.Content;
@@ -14,6 +15,7 @@ namespace GameServerLib.Content;
 internal static class ContentLoader
 {
     private static readonly ILog _logger = LoggerProvider.GetLogger();
+    private static int _keyCollisions;
     public static ContentPathCache Cache { get; private set; } = new();
 
     //TODO: Rework to return cache rather than storing it in this class.
@@ -31,10 +33,14 @@ internal static class ContentLoader
             bool missing = !File.Exists(cacheLocation);
             if (missing || IsOutdated(cacheLocation, directory))
             {
-                _logger.Warn($"ContentCache.json is {(missing ? "missing" : "outdated")}: {cacheLocation}.");
-                _logger.Warn("Generating new ContentCache.json...");
+                _logger.Warn($"ContentCache.json is {(missing ? "missing" : "outdated")}; regenerating...");
+                _keyCollisions = 0;
                 LoadContent();
                 WriteToFile(cacheLocation);
+                if (_keyCollisions > 0)
+                {
+                    _logger.Warn($"ContentCache.json rebuilt with {_keyCollisions} key collision(s) (details in Logs/).");
+                }
             }
             else
             {
@@ -256,16 +262,24 @@ internal static class ContentLoader
         return file;
     }
 
+    private static string FormatContentPath(string path)
+    {
+        if (!string.IsNullOrEmpty(ContentManager.ContentPath))
+        {
+            path = Path.GetRelativePath(ContentManager.ContentPath, path);
+        }
+        return path.Replace('\\', '/');
+    }
+
     private static void KeyCollision(string key, string oldPath, string newPath)
     {
+        Interlocked.Increment(ref _keyCollisions);
         if (!Game.Config.EnableContentLogs)
         {
             return;
         }
 
-        _logger.Warn($"ContentCache Key Collision: {key}\n" +
-                     $"Old: {oldPath}\n" +
-                     $"New: {newPath}");
+        _logger.Debug($"ContentCache collision: {key} (kept {FormatContentPath(newPath)}, replaced {FormatContentPath(oldPath)})");
     }
 
     private static void WriteToFile(string file)
