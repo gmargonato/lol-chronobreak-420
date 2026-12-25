@@ -98,7 +98,6 @@ namespace Spells
 
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Garen cast {spell.Name}, rank {level}");
             if (target != null)
             {
                 GarenRFx.CastIndicator(owner, target);
@@ -128,7 +127,6 @@ namespace Spells
 
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Garen cast {spell.Name}, rank {level}");
             if (target != null)
             {
                 GarenRFx.CastIndicator(owner, target);

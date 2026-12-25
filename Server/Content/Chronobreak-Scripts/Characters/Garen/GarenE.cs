@@ -18,8 +18,8 @@ namespace GarenEInternal
 namespace Spells
 {
     // Judgment (cast): starts the 3 second spin. Recast (while spinning) swaps this slot for
-    // GarenECancel, which stops the spin early. Cooldown always starts from the moment of the
-    // original cast (matches 4.20: cancelling early does not shorten the cooldown).
+    // GarenECancel, which stops the spin early. The full cooldown starts when the spin ends or is
+    // cancelled (as in Riot's converted script), so cancelling early does not shorten it.
     public class GarenE : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -31,7 +31,6 @@ namespace Spells
 
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Garen cast {spell.Name}, rank {level}");
 
             var cas = new EffectEmitter("Garen", "garen_base_e_cas.troy", owner, owner, owner,
                 boneName: "root", flags: FXFlags.BindDirection);
@@ -49,12 +48,11 @@ namespace Spells
         }
     }
 
-    // Recast of GarenE while spinning: ends Judgment early (cooldown was already fixed at cast time).
+    // Recast of GarenE while spinning: ends Judgment early.
     public class GarenECancel : SpellScript
     {
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Garen cast {spell.Name}, rank {level}");
             SpellBuffClear(owner, nameof(Buffs.GarenE));
         }
     }
@@ -73,9 +71,11 @@ namespace Buffs
         private readonly float cooldownOnCast;
         private EffectEmitter spin;
         private float lastTick;
+        private int ticks;
         private bool slowedByMinion;
         private static readonly System.Random CritRoll = new();
         private const float TickInterval = 0.5f;
+        private const int TotalTicks = 6;
 
         public GarenE(float cooldownOnCast = default)
         {
@@ -106,9 +106,6 @@ namespace Buffs
             SetCanAttack(owner, true);
             StopCurrentOverrideAnimation("Spell3", owner, false);
             ClearOverrideAnimation("Run", owner);
-            // 4.20 data does not say whether the cooldown is fixed at cast time or starts once the
-            // spin ends/is cancelled; keeping cast-time (cooldownOnCast was captured in SelfExecute)
-            // since that matches most contemporaneous implementations of this spell.
             ai.Spells.E.SetCooldown(cooldownOnCast);
             spin?.SetToRemove();
             slowedByMinion = false;
@@ -125,7 +122,9 @@ namespace Buffs
         public override void OnUpdateActions()
         {
             var ai = (ObjAIBase)owner;
-            if (!Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS.ExecutePeriodically(TickInterval, ref lastTick, false)) return;
+            // Six ticks over the 3s spin, the first as it starts.
+            if (ticks >= TotalTicks || !Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS.ExecutePeriodically(TickInterval, ref lastTick, true)) return;
+            ticks++;
 
             var originSpell = Buff.OriginSpell;
             if (originSpell == null) return;
@@ -138,10 +137,6 @@ namespace Buffs
             // Effect1/Effect3 are PER-SECOND amounts; split evenly across however many ticks occur
             // per second so the per-second total paid out stays exact regardless of tick rate.
             float ticksPerSecond = 1f / TickInterval;
-            float championDamagePerTick = (baseDamage + adRatio * totalAD) / ticksPerSecond;
-            // "25% less damage to minions" - only true minions are reduced; neutral monsters and
-            // other non-champion targets take full damage.
-            float minionDamagePerTick = championDamagePerTick * minionRatio;
 
             bool touchingMinionOrMonster = false;
 
@@ -151,14 +146,15 @@ namespace Buffs
                 if (unit == owner || unit.Stats.IsDead) continue;
                 if (!(unit is Champion) && !CanSeeTarget(ai, unit) && GetStealthed(unit)) continue;
 
-                bool isLaneMinion = unit is Minion { IsLaneMinion: true };
-                float damage = isLaneMinion ? minionDamagePerTick : championDamagePerTick;
-
-                // Judgment can critically strike, dealing bonus damage like a normal attack crit.
+                // Judgment can critically strike; only the attack damage part is multiplied.
                 bool crit = CritRoll.Next(0, 100) < ai.Stats.CriticalChance.Total * 100;
-                if (crit)
+                float adDamage = adRatio * totalAD * (crit ? ai.Stats.CriticalDamage.Total : 1f);
+                float damage = (baseDamage + adDamage) / ticksPerSecond;
+                // "25% less damage to minions" - only true minions are reduced; neutral monsters and
+                // other non-champion targets take full damage.
+                if (unit is Minion { IsLaneMinion: true })
                 {
-                    damage *= ai.Stats.CriticalDamage.Total;
+                    damage *= minionRatio;
                 }
 
                 ApplyDamage(ai, unit, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
@@ -175,7 +171,7 @@ namespace Buffs
                 owner.CollisionRadius + 60, SpellDataFlags.AffectMinions | SpellDataFlags.AffectNeutral))
             {
                 if (unit == owner || unit.Stats.IsDead) continue;
-                if (unit is Minion)
+                if (unit is Minion && !ApiFunctionManager.IsWard(unit))
                 {
                     touchingMinionOrMonster = true;
                     break;

@@ -164,13 +164,9 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info("Garen's Perseverance activates");
-
             beam = new EffectEmitter("Garen", "garen_base_p_heal.troy", owner, owner, owner,
                 boneName: "root", flags: FXFlags.BindDirection, lifetime: 999999f);
             SpecialEffectService.SpawnFx([beam], owner.NetId);
-
-            Tick();
         }
 
         public override void OnUpdateActions() => Tick();
