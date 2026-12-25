@@ -215,6 +215,8 @@ namespace Spells
             float remaining = GetBuffCountFromCaster(owner, owner, nameof(Buffs.DianaShield)) > 0 &&
                 DianaKit.Shields.TryGetValue(owner.NetId, out Shield current) ? current.Amount : 0f;
             SpellBuffRemove(owner, nameof(Buffs.DianaShield), owner, 0);
+            SpellEffectCreate(out _, out _, "Diana_Base_W_Refreshed.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true);
             AddBuff(owner, owner, new Buffs.DianaShield(remaining + shield), 1, 1, data.Effect1Amount[rank],
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
@@ -238,6 +240,8 @@ namespace Spells
             var data = spell.Data;
             float duration = data.Effect2Amount[rank];
             Vector3 to = GetUnitPosition(owner);
+            SpellEffectCreate(out _, out _, "Diana_Base_E_Cas.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true);
             foreach (AttackableUnit target in GetUnitsInArea(owner, to, data.CastRadius[0], DianaKit.Enemies, default, true))
             {
                 if (target.Stats.IsDead || ApiFunctionManager.IsWard(target))
@@ -245,6 +249,8 @@ namespace Spells
                     continue;
                 }
                 BreakSpellShields(target);
+                SpellEffectCreate(out _, out _, "Diana_Base_E_Tar.troy", default, GetTeamID_CS(owner), 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true);
                 Vector3 from = GetUnitPosition(target);
                 Vector3 delta = to - from;
                 delta.Y = 0;
