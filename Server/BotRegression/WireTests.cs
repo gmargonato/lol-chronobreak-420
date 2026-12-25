@@ -25,6 +25,29 @@ internal static class WireTests
         StandingAttackerSendsNoMovement(ashe);
         StandingAttackerSendsNoMovement(garen);
         StopIsSentBeforeAttackAndCast();
+        NoAttackStopWithoutAnAttack();
+    }
+
+    private static void NoAttackStopWithoutAnAttack()
+    {
+        Approach(ashe);
+        int from = sim.Log.Count;
+        WireSim.Attack(ashe, dummy);
+        sim.RunUntil(() => sim.About(ashe, from).Any(p => p.Kind.StartsWith("Missile")));
+        // Kite after the arrow is away, chase again and attack: no attack is ever interrupted.
+        WireSim.MoveTo(ashe, ashe.Position - new Vector2(150, 0));
+        sim.Run(0.4f);
+        WireSim.Attack(ashe, dummy);
+        sim.Run(2);
+        That(Count(sim.About(ashe, from), "InstantStop") == 0 && Count(sim.About(ashe, from), Attacks) >= 2,
+            $"Walking, chasing and kiting send no attack stop.\n{sim.Dump(ashe, from)}");
+
+        sim.RunUntil(() => ashe.AutoAttackSpell.State == SpellState.CASTING);
+        from = sim.Log.Count;
+        WireSim.MoveTo(ashe, ashe.Position - new Vector2(150, 0));
+        sim.Run(0.3f);
+        That(sim.About(ashe, from).Any(p => p.Kind == "InstantStop(destroy=1)") && Count(sim.About(ashe, from), "Missile") == 0,
+            $"A move order during a ranged windup still stops the attack and its missile.\n{sim.Dump(ashe, from)}");
     }
 
     private static void StopIsSentBeforeAttackAndCast()

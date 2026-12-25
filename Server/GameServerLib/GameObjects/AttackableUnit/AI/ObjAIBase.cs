@@ -503,6 +503,8 @@ public class ObjAIBase : AttackableUnit
             return;
         }
         // Captured first: SetSpellState completes the windup, which calls back into here.
+        // _castingSpell covers an attack still winding up in a spell that is no longer the current auto attack.
+        bool attacking = AutoAttackSpell.State == SpellState.CASTING || _castingSpell?.CurrentCastInfo?.IsBasicAttack == true;
         bool destroyMissile = ShouldDestroyAttackMissile();
         AutoAttackSpell.SetSpellState(SpellState.READY);
         if (reset)
@@ -515,7 +517,11 @@ public class ObjAIBase : AttackableUnit
             IsAttacking = false;
             HasMadeInitialAttack = false;
         }
-        Game.PacketNotifier.NotifyNPC_InstantStop_Attack(this, false, destroyMissile: destroyMissile);
+        // A stop with no attack to stop only cuts off the client's follow-through or cast animation.
+        if (attacking)
+        {
+            Game.PacketNotifier.NotifyNPC_InstantStop_Attack(this, false, destroyMissile: destroyMissile);
+        }
     }
 
     // A released projectile is its own object. MissileNetID 0 makes the client destroy the
