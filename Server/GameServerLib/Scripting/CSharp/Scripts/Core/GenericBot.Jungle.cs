@@ -540,7 +540,7 @@ public partial class GenericBot
             for (int i = 0; i < 2; i++)
             {
                 Spell? spell = bot.Owner.Spells[(int)SpellSlotType.SummonerSpellSlots + i];
-                if (spell is null || spell.SpellName != "SummonerSmite" || !TestCanCastSpell(bot.Owner, SpellbookType.SPELLBOOK_SUMMONER, i))
+                if (spell is null || !SummonerSpellValues.IsSmite(spell.SpellName) || !TestCanCastSpell(bot.Owner, SpellbookType.SPELLBOOK_SUMMONER, i))
                 {
                     continue;
                 }
@@ -698,7 +698,7 @@ public partial class GenericBot
         internal List<int>? JungleBuild()
         {
             var order = new List<int> { 1039 /* Hunter's Machete */, 2003 /* Health Potion */, 2003 /* Health Potion */ };
-            order.Add(SpiritStoneFor(bot.Owner.Model));
+            order.Add(JungleItemFor(bot.Owner.Model));
             order.Add(1001); // Boots of Speed
 
             foreach (int id in RecommendedCoreItems(bot.Owner.Model))
@@ -712,21 +712,21 @@ public partial class GenericBot
             return order;
         }
 
-        /// <summary>Picks the Spirit Stone line matching the champion's class (tank/fighter/mage), by role tags, never by name.</summary>
-        private int SpiritStoneFor(string championModel)
+        /// <summary>Picks the Stalker's Blade enchantment matching the champion's class (tank/fighter/mage), by role tags, never by name.</summary>
+        private int JungleItemFor(string championModel)
         {
             var (roles, tags) = ReadChampionRoles(championModel);
             bool isTank = roles.Contains("TANK") || tags.Contains("tank");
             bool isMage = roles.Contains("MAGE") || tags.Contains("mage") || tags.Contains("support");
             if (isTank)
             {
-                return 3207; // Spirit of the Ancient Golem
+                return 3709; // Juggernaut
             }
             if (isMage)
             {
-                return 3206; // Spirit of the Spectral Wraith
+                return 3708; // Magus
             }
-            return 3209; // Spirit of the Elder Lizard (fighters/assassins/marksmen default)
+            return 3707; // Warrior (fighters/assassins/marksmen default)
         }
 
         /// <summary>Reads the Roles=/SearchTags= lines from the champion's DATA ini (e.g. "Roles=TANK", "SearchTags=fighter").</summary>

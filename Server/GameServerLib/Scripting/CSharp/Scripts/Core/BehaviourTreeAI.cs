@@ -653,6 +653,13 @@ public partial class BehaviourTree
         return Owner.GoldOwner.Gold >= price;
     }
 
+    /// <summary>True if this map, champion and inventory can never get the item, however much gold there is.</summary>
+    protected bool IsItemRefused(int itemId)
+    {
+        var data = ContentManager.GetItemData(itemId);
+        return data is null || Game.Map.MapData.UnpurchasableItemList.Contains(itemId) || !Owner.ItemInventory.IsAllowed(data);
+    }
+
     protected bool UnitAIBuyItem(uint ItemID)
     {
         return TestUnitAICanBuyItem(ItemID) && Owner.ItemInventory.BuyItem(ItemID);

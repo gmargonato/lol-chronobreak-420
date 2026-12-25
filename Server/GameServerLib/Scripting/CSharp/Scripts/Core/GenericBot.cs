@@ -388,7 +388,7 @@ public partial class GenericBot : BehaviourTree
     {
         for (int i = 0; i < 2; i++)
         {
-            if (champion.Spells[(int)SpellSlotType.SummonerSpellSlots + i]?.SpellName == "SummonerSmite")
+            if (SummonerSpellValues.IsSmite(champion.Spells[(int)SpellSlotType.SummonerSpellSlots + i]?.SpellName))
             {
                 return true;
             }
@@ -578,7 +578,8 @@ public partial class GenericBot : BehaviourTree
         _buildOrder ??= LoadBuildOrder();
         foreach (int itemId in _buildOrder)
         {
-            if (OwnsOrBuiltInto(itemId))
+            // Something the shop will never sell us must not hold up the rest of the build.
+            if (OwnsOrBuiltInto(itemId) || IsItemRefused(itemId))
             {
                 continue;
             }
@@ -591,7 +592,7 @@ public partial class GenericBot : BehaviourTree
     }
 
     /// <summary>True if the item is owned, or already used up in a bigger item we own (e.g. a Machete that became
-    /// a Spirit Stone), so the build order doesn't buy it again.</summary>
+    /// a Stalker's Blade), so the build order doesn't buy it again.</summary>
     private bool OwnsOrBuiltInto(int itemId)
     {
         if (Owner.ItemInventory.HasItem(itemId))

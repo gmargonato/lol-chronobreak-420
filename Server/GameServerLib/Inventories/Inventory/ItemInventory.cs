@@ -704,6 +704,12 @@ namespace Chronobreak.GameServer.Inventory
         }
 
         /// <summary>Items reserved for a champion (Rengar, Viktor, Kalista) or a summoner spell (Smite for jungle items).</summary>
+        /// <summary>False when no amount of gold buys this item now: wrong champion or spell, or its group is full.</summary>
+        internal bool IsAllowed(ItemData item)
+        {
+            return MeetsRequirements(item) && FitsItemGroup(item, GetAvailableItems(item.Recipe.Items));
+        }
+
         private bool MeetsRequirements(ItemData item)
         {
             if (Owner is not Champion champion)
@@ -715,8 +721,14 @@ namespace Chronobreak.GameServer.Inventory
                 return false;
             }
             return item.RequiredSpellName == ""
-                || Owner.Spells[(int)SpellSlotType.SummonerSpellSlots]?.SpellName == item.RequiredSpellName
-                || Owner.Spells[(int)SpellSlotType.SummonerSpellSlots + 1]?.SpellName == item.RequiredSpellName;
+                || HasSummonerSpell(item.RequiredSpellName, (int)SpellSlotType.SummonerSpellSlots)
+                || HasSummonerSpell(item.RequiredSpellName, (int)SpellSlotType.SummonerSpellSlots + 1);
+        }
+
+        private bool HasSummonerSpell(string required, int slot)
+        {
+            string? name = Owner.Spells[slot]?.SpellName;
+            return name == required || (required == "SummonerSmite" && SummonerSpellValues.IsSmite(name));
         }
 
         /// <summary>MaxGroupOwnable: one jungle item, one gold income item, two Vision Wards...</summary>
