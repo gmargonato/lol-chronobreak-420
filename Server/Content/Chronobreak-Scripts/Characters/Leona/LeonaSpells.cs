@@ -527,6 +527,8 @@ namespace Buffs
         {
             BuffName = "LeonaSolarFlareDelay",
             BuffTextureName = "LeonaSolarFlare.dds",
+            // The flare still lands if Leona dies during the delay.
+            PersistsThroughDeath = true,
         };
 
         public override void OnActivate()
