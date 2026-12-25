@@ -36,21 +36,18 @@ namespace Spells
         public static bool IsBuilding(AttackableUnit target) =>
             target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding;
 
-        public static CastContext BeginSpellCast(ObjAIBase ahri)
-        {
-            bool empowered = GetBuffCountFromCaster(ahri, ahri, nameof(Buffs.AhriSoulCrusher)) > 0;
-            if (empowered)
-            {
-                SpellBuffRemove(ahri, nameof(Buffs.AhriSoulCrusher), ahri, 0);
-            }
-            return new CastContext { Empowered = empowered };
-        }
-
         public static void OnSpellHitTarget(ObjAIBase ahri, AttackableUnit target, CastContext ctx)
         {
-            if (IsBuilding(target))
+            if (IsBuilding(target) || IsWard(target))
             {
                 return;
+            }
+            // The empowered heal is spent by the next spell that hits an enemy, not by one that whiffs.
+            if (!ctx.Empowered && ctx.StacksAwarded == 0
+                && GetBuffCountFromCaster(ahri, ahri, nameof(Buffs.AhriSoulCrusher)) > 0)
+            {
+                ctx.Empowered = true;
+                SpellBuffRemove(ahri, nameof(Buffs.AhriSoulCrusher), ahri, 0);
             }
             if (ctx.Empowered)
             {
@@ -98,6 +95,33 @@ namespace Spells
                 dmg *= 1.2f;
             }
             ApplyDamage(ahri, target, dmg, damageType, damageSource, 1, 0, 0, false, false, ahri);
+        }
+
+        public static void HitAlongReturn(ObjAIBase ahri, SpellMissile missile)
+        {
+            var data = ahri.Spells.Q.Data;
+            int rank = Math.Clamp(ahri.Spells.Q.Level, 1, 5);
+            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(ahri) * data.Coefficient;
+
+            if (!OrbReturnContext.TryGetValue(ahri.NetId, out var ctx))
+            {
+                ctx = OrbReturnContext[ahri.NetId] = new CastContext();
+            }
+
+            foreach (AttackableUnit unit in GetUnitsInArea(ahri, missile.Position3D, 110f, Enemies, default, true))
+            {
+                if (unit.Stats.IsDead || IsBuilding(unit) || !ctx.HitTargets.Add(unit.NetId))
+                {
+                    continue;
+                }
+                ApplyAhriDamage(ahri, unit, damage, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_SPELLAOE);
+                if (!IsDead(ahri))
+                {
+                    OnSpellHitTarget(ahri, unit, ctx);
+                }
+                SpellEffectCreate(out _, out _, "Ahri_Orb_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                    TeamId.TEAM_UNKNOWN, default, unit, false, unit, default, default, unit, default, default, true, false, false, false, false);
+            }
         }
 
         public static Vector3 ClampPoint(Vector3 start, Vector3 target, float maxRange)
@@ -148,13 +172,8 @@ namespace Spells
             Vector3 targetPos = AhriKit.ClampPoint(start, GetCastSpellTargetPos(spell), 880f);
             FaceDirection(owner, targetPos);
 
-            var ctx = AhriKit.BeginSpellCast(owner);
-            AhriKit.OrbOutContext[owner.NetId] = ctx;
-            AhriKit.OrbReturnContext[owner.NetId] = new AhriKit.CastContext
-            {
-                Empowered = ctx.Empowered,
-                StacksAwarded = 0,
-            };
+            AhriKit.OrbOutContext[owner.NetId] = new AhriKit.CastContext();
+            AhriKit.OrbReturnContext[owner.NetId] = new AhriKit.CastContext();
 
             SpellEffectCreate(out _, out _, "Ahri_Orb_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
@@ -240,29 +259,14 @@ namespace Spells
         {
             if (IsDead(owner))
             {
+                // Ahri died mid-return: the orb flies on to her corpse.
+                int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
+                Vector3 corpsePos = GetUnitPosition(owner);
+                SpellCast(owner, default, corpsePos, corpsePos, 6, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, true, missile.Position3D);
                 DestroyMissile(missile);
                 return;
             }
-            var data = owner.Spells.Q.Data;
-            int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
-            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
-
-            if (!AhriKit.OrbReturnContext.TryGetValue(owner.NetId, out var ctx))
-            {
-                ctx = AhriKit.OrbReturnContext[owner.NetId] = new AhriKit.CastContext();
-            }
-
-            foreach (AttackableUnit unit in GetUnitsInArea(owner, missile.Position3D, 110f, AhriKit.Enemies, default, true))
-            {
-                if (unit.Stats.IsDead || AhriKit.IsBuilding(unit) || !ctx.HitTargets.Add(unit.NetId))
-                {
-                    continue;
-                }
-                AhriKit.ApplyAhriDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_SPELLAOE);
-                AhriKit.OnSpellHitTarget(owner, unit, ctx);
-                SpellEffectCreate(out _, out _, "Ahri_Orb_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                    TeamId.TEAM_UNKNOWN, default, unit, false, unit, default, default, unit, default, default, true, false, false, false, false);
-            }
+            AhriKit.HitAlongReturn(owner, missile);
 
             if (DistanceBetweenPoints(missile.Position3D, GetUnitPosition(owner)) <= 90f)
             {
@@ -304,6 +308,11 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
+        public override void OnMissileUpdate(SpellMissile missile)
+        {
+            AhriKit.HitAlongReturn(owner, missile);
+        }
+
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
             if (target.Stats.IsDead || AhriKit.IsBuilding(target))
@@ -342,7 +351,7 @@ namespace Spells
         public override void SelfExecute()
         {
             int rank = Math.Clamp(level, 1, 5);
-            AhriKit.FoxFireContext[owner.NetId] = AhriKit.BeginSpellCast(owner);
+            AhriKit.FoxFireContext[owner.NetId] = new AhriKit.CastContext();
 
             SpellEffectCreate(out _, out _, "Ahri_FoxFire_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
@@ -416,7 +425,7 @@ namespace Spells
             Vector3 targetPos = AhriKit.ClampPoint(start, GetCastSpellTargetPos(spell), 975f);
             FaceDirection(owner, targetPos);
 
-            AhriKit.SeduceContext[owner.NetId] = AhriKit.BeginSpellCast(owner);
+            AhriKit.SeduceContext[owner.NetId] = new AhriKit.CastContext();
 
             SpellEffectCreate(out _, out _, "Ahri_Charm_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
@@ -437,7 +446,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Stats.IsDead || AhriKit.IsBuilding(target))
+            if (target.Stats.IsDead || AhriKit.IsBuilding(target) || IsWard(target))
             {
                 return;
             }
@@ -494,7 +503,7 @@ namespace Spells
         {
             int rank = Math.Clamp(level, 1, 3);
             var data = spell.Data;
-            AhriKit.TumbleContext[owner.NetId] = AhriKit.BeginSpellCast(owner);
+            AhriKit.TumbleContext[owner.NetId] = new AhriKit.CastContext();
 
             int charges = GetBuffCountFromCaster(owner, owner, nameof(Buffs.AhriTumble));
             if (charges == 0)
@@ -542,8 +551,8 @@ namespace Spells
                 return;
             }
             Vector3 pos = GetUnitPosition(owner);
-            var candidates = GetUnitsInArea(owner, pos, 600f, AhriKit.Enemies, default, true)
-                .Where(u => !u.Stats.IsDead && !AhriKit.IsBuilding(u) && (!GetStealthed(u) || CanSeeTarget(owner, u)))
+            var candidates = GetUnitsInArea(owner, pos, 800f, AhriKit.Enemies, default, true)
+                .Where(u => IsValidEnemyTarget(owner, u) && (!GetStealthed(u) || CanSeeTarget(owner, u)))
                 .OrderByDescending(u => u is Champion)
                 .ThenBy(u => DistanceBetweenObjects(owner, u))
                 .Take(3)
@@ -676,8 +685,8 @@ namespace Buffs
             }
 
             Vector3 pos = GetUnitPosition(ai);
-            AttackableUnit? chosen = GetUnitsInArea(ai, pos, 550f, Spells.AhriKit.Enemies, default, true)
-                .Where(u => !u.Stats.IsDead && !Spells.AhriKit.IsBuilding(u) && (!GetStealthed(u) || CanSeeTarget(ai, u)))
+            AttackableUnit? chosen = GetUnitsInArea(ai, pos, 725f, Spells.AhriKit.Enemies, default, true)
+                .Where(u => IsValidEnemyTarget(ai, u) && (!GetStealthed(u) || CanSeeTarget(ai, u)))
                 .OrderByDescending(u => u is Champion)
                 .ThenBy(u => DistanceBetweenObjects(ai, u))
                 .FirstOrDefault();
@@ -719,7 +728,8 @@ namespace Buffs
             SetCanCast(owner, false);
             SpellEffectCreate(out fx, out _, "Ahri_Charm_buf.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
-            WalkTowardCaster();
+            // The slow is not in the movement speed yet, so the first step applies it itself.
+            WalkTowardCaster(0.5f);
         }
 
         public override void OnDeactivate(bool expired)
@@ -742,11 +752,11 @@ namespace Buffs
         {
             if (ExecutePeriodically(0.25f, ref lastMoveTime, false))
             {
-                WalkTowardCaster();
+                WalkTowardCaster(1f);
             }
         }
 
-        private void WalkTowardCaster()
+        private void WalkTowardCaster(float speedRatio)
         {
             ObjAIBase caster = GetBuffCasterUnit();
             if (caster == null || IsDead(caster) || IsDead(owner))
@@ -756,7 +766,7 @@ namespace Buffs
             Vector3 casterPos = GetUnitPosition(caster);
             if (DistanceBetweenObjects(owner, caster) > 80f)
             {
-                float speed = Math.Max(60f, GetMovementSpeed(owner) * 0.5f);
+                float speed = Math.Max(60f, GetMovementSpeed(owner) * speedRatio);
                 Move(owner, casterPos, speed, 0, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 0, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
             }
         }
