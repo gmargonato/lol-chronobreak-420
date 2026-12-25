@@ -27,8 +27,32 @@ namespace Spells
         public const float DiminishWindow = 7.0f;
         public const float PassiveEnergyRestore = 25f;
 
-        public static bool IsBuilding(AttackableUnit target) =>
-            target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding;
+        // Kennen's abilities pass over structures and wards.
+        public static bool Ignores(AttackableUnit target) =>
+            ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target);
+
+        // Mark of the Storm: the third mark stuns (shorter within 7s of the last stun) and restores energy.
+        public static void ApplyMark(ObjAIBase kennen, AttackableUnit target)
+        {
+            if (target.Stats.IsDead)
+            {
+                return;
+            }
+            if (GetBuffCountFromCaster(target, kennen, nameof(Buffs.KennenMarkOfStorm)) < 2)
+            {
+                AddBuff(kennen, target, new Buffs.KennenMarkOfStorm(), 3, 1, MarkDuration,
+                    BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_DEHANCER, 0, true, false, false);
+                return;
+            }
+            SpellBuffRemoveStacks(target, kennen, nameof(Buffs.KennenMarkOfStorm), 0);
+            bool diminished = GetBuffCountFromCaster(target, kennen, nameof(Buffs.KennenMarkOfStormDiminish)) > 0;
+            ApplyStun(kennen, target, diminished ? DiminishedStunDuration : StunDuration);
+            AddBuff(kennen, target, new Buffs.KennenMarkOfStormDiminish(), 1, 1, DiminishWindow,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            IncPAR(kennen, PassiveEnergyRestore, PrimaryAbilityResourceType.Energy);
+            SpellEffectCreate(out _, out _, "kennen_mos_tar.troy", default, GetTeamID_CS(kennen), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, kennen, false, target, default, default, target, default, default, true, false, false, false, false);
+        }
     }
 
     // Passive slot — Mark of the Storm logic lives in Buffs.KennenMarkOfStorm and CharScriptKennen.
@@ -56,7 +80,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Stats.IsDead || KennenKit.IsBuilding(target))
+            if (target.Stats.IsDead || KennenKit.Ignores(target))
             {
                 return;
             }
@@ -67,34 +91,12 @@ namespace Spells
 
             BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
-            ApplyMark(target);
+            KennenKit.ApplyMark(owner, target);
 
             SpellEffectCreate(out _, out _, "Kennen_ts_tar.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true, false, false, false, false);
 
             DestroyMissile(missileNetworkID);
-        }
-
-        private void ApplyMark(AttackableUnit target)
-        {
-            int stacks = GetBuffCountFromCaster(target, owner, nameof(Buffs.KennenMarkOfStorm));
-            if (stacks >= 2)
-            {
-                SpellBuffRemoveStacks(target, owner, nameof(Buffs.KennenMarkOfStorm), 0);
-                bool diminished = GetBuffCountFromCaster(target, owner, nameof(Buffs.KennenMarkOfStormDiminish)) > 0;
-                float stunDur = diminished ? KennenKit.DiminishedStunDuration : KennenKit.StunDuration;
-                ApplyStun(owner, target, stunDur);
-                AddBuff(owner, target, new Buffs.KennenMarkOfStormDiminish(), 1, 1, KennenKit.DiminishWindow,
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-                IncPAR(owner, KennenKit.PassiveEnergyRestore, PrimaryAbilityResourceType.Energy);
-                SpellEffectCreate(out _, out _, "kennen_mos_tar.troy", default, GetTeamID_CS(owner), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true, false, false, false, false);
-            }
-            else
-            {
-                AddBuff(owner, target, new Buffs.KennenMarkOfStorm(), 3, 1, KennenKit.MarkDuration,
-                    BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_DEHANCER, 0, true, false, false);
-            }
         }
     }
 
@@ -110,7 +112,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Stats.IsDead || KennenKit.IsBuilding(target))
+            if (target.Stats.IsDead || KennenKit.Ignores(target))
             {
                 return;
             }
@@ -122,23 +124,7 @@ namespace Spells
             BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
 
-            int stacks = GetBuffCountFromCaster(target, owner, nameof(Buffs.KennenMarkOfStorm));
-            if (stacks >= 2)
-            {
-                SpellBuffRemoveStacks(target, owner, nameof(Buffs.KennenMarkOfStorm), 0);
-                bool diminished = GetBuffCountFromCaster(target, owner, nameof(Buffs.KennenMarkOfStormDiminish)) > 0;
-                ApplyStun(owner, target, diminished ? KennenKit.DiminishedStunDuration : KennenKit.StunDuration);
-                AddBuff(owner, target, new Buffs.KennenMarkOfStormDiminish(), 1, 1, KennenKit.DiminishWindow,
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-                IncPAR(owner, KennenKit.PassiveEnergyRestore, PrimaryAbilityResourceType.Energy);
-                SpellEffectCreate(out _, out _, "kennen_mos_tar.troy", default, GetTeamID_CS(owner), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true, false, false, false, false);
-            }
-            else
-            {
-                AddBuff(owner, target, new Buffs.KennenMarkOfStorm(), 3, 1, KennenKit.MarkDuration,
-                    BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_DEHANCER, 0, true, false, false);
-            }
+            KennenKit.ApplyMark(owner, target);
 
             SpellEffectCreate(out _, out _, "Kennen_ts_tar.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true, false, false, false, false);
@@ -180,7 +166,7 @@ namespace Spells
 
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, 900f, KennenKit.Enemies, default, true))
             {
-                if (unit.Stats.IsDead || KennenKit.IsBuilding(unit))
+                if (unit.Stats.IsDead || KennenKit.Ignores(unit))
                 {
                     continue;
                 }
@@ -197,23 +183,7 @@ namespace Spells
                 SpellEffectCreate(out _, out _, "kennen_btl_tar.troy", default, GetTeamID_CS(owner), 10, 0,
                     TeamId.TEAM_UNKNOWN, default, owner, false, unit, default, default, unit, default, default, true, false, false, false, false);
 
-                int stacks = GetBuffCountFromCaster(unit, owner, nameof(Buffs.KennenMarkOfStorm));
-                if (stacks >= 2)
-                {
-                    SpellBuffRemoveStacks(unit, owner, nameof(Buffs.KennenMarkOfStorm), 0);
-                    bool diminished = GetBuffCountFromCaster(unit, owner, nameof(Buffs.KennenMarkOfStormDiminish)) > 0;
-                    ApplyStun(owner, unit, diminished ? KennenKit.DiminishedStunDuration : KennenKit.StunDuration);
-                    AddBuff(owner, unit, new Buffs.KennenMarkOfStormDiminish(), 1, 1, KennenKit.DiminishWindow,
-                        BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-                    IncPAR(owner, KennenKit.PassiveEnergyRestore, PrimaryAbilityResourceType.Energy);
-                    SpellEffectCreate(out _, out _, "kennen_mos_tar.troy", default, GetTeamID_CS(owner), 10, 0,
-                        TeamId.TEAM_UNKNOWN, default, owner, false, unit, default, default, unit, default, default, true, false, false, false, false);
-                }
-                else
-                {
-                    AddBuff(owner, unit, new Buffs.KennenMarkOfStorm(), 3, 1, KennenKit.MarkDuration,
-                        BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_DEHANCER, 0, true, false, false);
-                }
+                KennenKit.ApplyMark(owner, unit);
             }
         }
     }
@@ -484,7 +454,7 @@ namespace Buffs
 
             foreach (AttackableUnit unit in GetUnitsInArea(kennen, kennen.Position3D, 160f, Spells.KennenKit.Enemies, default, true))
             {
-                if (unit.Stats.IsDead || Spells.KennenKit.IsBuilding(unit) || !hitTargets.Add(unit.NetId))
+                if (unit.Stats.IsDead || Spells.KennenKit.Ignores(unit) || !hitTargets.Add(unit.NetId))
                 {
                     continue;
                 }
@@ -495,30 +465,15 @@ namespace Buffs
                     IncPAR(kennen, 40f, PrimaryAbilityResourceType.Energy);
                 }
 
-                float dealt = unit is Champion ? damage : damage * 0.5f;
+                // Half to lane minions only; monsters take it all.
+                float dealt = unit is Minion { IsLaneMinion: true } ? damage * 0.5f : damage;
                 BreakSpellShields(unit);
                 ApplyDamage(kennen, unit, dealt, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, kennen);
 
                 SpellEffectCreate(out _, out _, "Kennen_lr_tar.troy", default, GetTeamID_CS(kennen), 10, 0,
                     TeamId.TEAM_UNKNOWN, default, kennen, false, unit, default, default, unit, default, default, true, false, false, false, false);
 
-                int stacks = GetBuffCountFromCaster(unit, kennen, nameof(KennenMarkOfStorm));
-                if (stacks >= 2)
-                {
-                    SpellBuffRemoveStacks(unit, kennen, nameof(KennenMarkOfStorm), 0);
-                    bool diminished = GetBuffCountFromCaster(unit, kennen, nameof(KennenMarkOfStormDiminish)) > 0;
-                    ApplyStun(kennen, unit, diminished ? Spells.KennenKit.DiminishedStunDuration : Spells.KennenKit.StunDuration);
-                    AddBuff(kennen, unit, new KennenMarkOfStormDiminish(), 1, 1, Spells.KennenKit.DiminishWindow,
-                        BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-                    IncPAR(kennen, Spells.KennenKit.PassiveEnergyRestore, PrimaryAbilityResourceType.Energy);
-                    SpellEffectCreate(out _, out _, "kennen_mos_tar.troy", default, GetTeamID_CS(kennen), 10, 0,
-                        TeamId.TEAM_UNKNOWN, default, kennen, false, unit, default, default, unit, default, default, true, false, false, false, false);
-                }
-                else
-                {
-                    AddBuff(kennen, unit, new KennenMarkOfStorm(), 3, 1, Spells.KennenKit.MarkDuration,
-                        BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_DEHANCER, 0, true, false, false);
-                }
+                Spells.KennenKit.ApplyMark(kennen, unit);
             }
         }
     }
@@ -575,7 +530,8 @@ namespace Buffs
             var candidates = new List<AttackableUnit>();
             foreach (AttackableUnit unit in GetUnitsInArea(kennen, kennen.Position3D, 550f, Spells.KennenKit.EnemyChampions, default, true))
             {
-                if (unit.Stats.IsDead)
+                // Not the untargetable or the unseen.
+                if (!ApiFunctionManager.IsValidEnemyTarget(kennen, unit))
                 {
                     continue;
                 }
@@ -602,23 +558,7 @@ namespace Buffs
             SpellEffectCreate(out _, out _, "kennen_ss_tar.troy", default, GetTeamID_CS(kennen), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, kennen, false, chosen, default, default, chosen, default, default, true, false, false, false, false);
 
-            int stacks = GetBuffCountFromCaster(chosen, kennen, nameof(KennenMarkOfStorm));
-            if (stacks >= 2)
-            {
-                SpellBuffRemoveStacks(chosen, kennen, nameof(KennenMarkOfStorm), 0);
-                bool diminished = GetBuffCountFromCaster(chosen, kennen, nameof(KennenMarkOfStormDiminish)) > 0;
-                ApplyStun(kennen, chosen, diminished ? Spells.KennenKit.DiminishedStunDuration : Spells.KennenKit.StunDuration);
-                AddBuff(kennen, chosen, new KennenMarkOfStormDiminish(), 1, 1, Spells.KennenKit.DiminishWindow,
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-                IncPAR(kennen, Spells.KennenKit.PassiveEnergyRestore, PrimaryAbilityResourceType.Energy);
-                SpellEffectCreate(out _, out _, "kennen_mos_tar.troy", default, GetTeamID_CS(kennen), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, kennen, false, chosen, default, default, chosen, default, default, true, false, false, false, false);
-            }
-            else
-            {
-                AddBuff(kennen, chosen, new KennenMarkOfStorm(), 3, 1, Spells.KennenKit.MarkDuration,
-                    BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_DEHANCER, 0, true, false, false);
-            }
+            Spells.KennenKit.ApplyMark(kennen, chosen);
         }
     }
 }
@@ -644,34 +584,20 @@ namespace CharScripts
 
             if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.KennenDoubleStrikeProc)) > 0)
             {
-                SpellBuffRemove(owner, nameof(Buffs.KennenDoubleStrikeProc), owner, 0);
-                if (!Spells.KennenKit.IsBuilding(target))
+                // Structures and wards keep the charge for a real target.
+                if (!Spells.KennenKit.Ignores(target))
                 {
+                    SpellBuffRemove(owner, nameof(Buffs.KennenDoubleStrikeProc), owner, 0);
                     int rank = Math.Clamp(wRank, 1, 5);
                     float adPct = owner.Spells.W.Data.Effect2Amount[rank] / 100f;
                     float bonusDmg = GetTotalAttackDamage(owner) * adPct;
+                    BreakSpellShields(target);
                     ApplyDamage(owner, target, bonusDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_PROC, 1, 0, 0, false, false, owner);
 
                     SpellEffectCreate(out _, out _, "kennen_ds_proc.troy", default, GetTeamID_CS(owner), 10, 0,
                         TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true, false, false, false, false);
 
-                    int stacks = GetBuffCountFromCaster(target, owner, nameof(Buffs.KennenMarkOfStorm));
-                    if (stacks >= 2)
-                    {
-                        SpellBuffRemoveStacks(target, owner, nameof(Buffs.KennenMarkOfStorm), 0);
-                        bool diminished = GetBuffCountFromCaster(target, owner, nameof(Buffs.KennenMarkOfStormDiminish)) > 0;
-                        ApplyStun(owner, target, diminished ? Spells.KennenKit.DiminishedStunDuration : Spells.KennenKit.StunDuration);
-                        AddBuff(owner, target, new Buffs.KennenMarkOfStormDiminish(), 1, 1, Spells.KennenKit.DiminishWindow,
-                            BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-                        IncPAR(owner, Spells.KennenKit.PassiveEnergyRestore, PrimaryAbilityResourceType.Energy);
-                        SpellEffectCreate(out _, out _, "kennen_mos_tar.troy", default, GetTeamID_CS(owner), 10, 0,
-                            TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true, false, false, false, false);
-                    }
-                    else
-                    {
-                        AddBuff(owner, target, new Buffs.KennenMarkOfStorm(), 3, 1, Spells.KennenKit.MarkDuration,
-                            BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_DEHANCER, 0, true, false, false);
-                    }
+                    Spells.KennenKit.ApplyMark(owner, target);
                 }
                 return;
             }
