@@ -1886,7 +1886,13 @@ public static partial class Functions
     )
     {
         int slot = ConvertAPISlot(spellSlot, slotType);
-        spellSlotOwner.Spells[slot].LevelUp();
+        Spell spell = spellSlotOwner.Spells[slot];
+        spell.LevelUp();
+        // Spells start sealed until their first rank, as in Champion.LevelUpSpell.
+        if (spell.Level == 1)
+        {
+            spell.Sealed = false;
+        }
     }
 
     [BBFunc]
