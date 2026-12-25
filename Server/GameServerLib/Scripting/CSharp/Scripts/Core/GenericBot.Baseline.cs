@@ -212,7 +212,7 @@ public partial class GenericBot
             Vector2 heading = bot.Owner.CurrentWaypoint - pos;
             if (heading.LengthSquared() < 1f) return;
             heading = Vector2.Normalize(heading);
-            var near = Game.ObjectManager.GetUnitsInRange(pos, 350f, true).Where(u => u != bot.Owner).ToList();
+            var near = Game.ObjectManager.GetUnitsInRange(pos, 350f, true).Where(u => u != bot.Owner && !bot.Owner.PassesThrough(u)).ToList();
             var blocker = near.Where(u => Vector2.Dot(u.Position - pos, heading) > 0
                     && Vector2.Distance(u.Position, pos) < u.CollisionRadius + bot.Owner.CollisionRadius + 50f)
                 .MinBy(u => Vector2.DistanceSquared(u.Position, pos));

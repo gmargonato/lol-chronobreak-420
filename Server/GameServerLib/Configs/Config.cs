@@ -124,6 +124,7 @@ namespace Chronobreak.GameServer
             SetGameFeatures(FeatureFlags.EnableManaCosts, gameInfo?.Value<bool?>("MANACOSTS_ENABLED") ?? true);
             SetGameFeatures(FeatureFlags.EnableCooldowns, gameInfo?.Value<bool?>("COOLDOWNS_ENABLED") ?? true);
             SetGameFeatures(FeatureFlags.EnableLaneMinions, gameInfo?.Value<bool?>("MINION_SPAWNS_ENABLED") ?? true);
+            SetGameFeatures(FeatureFlags.EnableChampionMinionCollision, gameInfo?.Value<bool?>("CHAMPION_MINION_COLLISION") ?? false);
 
             ContentPath = gameInfo?.Value<string?>("CONTENT_PATH") ?? string.Empty;
             //Address used to make an end-game API call to deliver all game stats. (Used for end-game screen on laucnher-clients mostly)

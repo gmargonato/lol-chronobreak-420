@@ -1600,7 +1600,8 @@ public class ObjAIBase : AttackableUnit
             // must not trigger AI collision reactions, otherwise minions re-target the corpse every tick.
             if (!unit.Stats.IsDead
                 && !unit.Status.HasFlag(StatusFlags.Ghosted)
-                && !this.Status.HasFlag(StatusFlags.Ghosted))
+                && !this.Status.HasFlag(StatusFlags.Ghosted)
+                && !PassesThrough(unit))
                 AIScript.OnCollision(unit);
         }
         else

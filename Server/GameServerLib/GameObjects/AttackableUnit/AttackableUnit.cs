@@ -344,6 +344,16 @@ public class AttackableUnit : GameObject, IGoldOwner
     }
 
     /// <summary>
+    /// Champions and lane minions walk through each other unless CHAMPION_MINION_COLLISION is on in GameInfo.json.
+    /// Not done with the Ghosted status: that would also let champions through each other and through wall spells.
+    /// </summary>
+    internal bool PassesThrough(GameObject other)
+    {
+        return (this is Champion && other is LaneMinion || this is LaneMinion && other is Champion)
+            && !Game.Config.GameFeatures.HasFlag(FeatureFlags.EnableChampionMinionCollision);
+    }
+
+    /// <summary>
     /// Called when this unit collides with the terrain or with another GameObject. Refer to CollisionHandler for exact cases.
     /// </summary>
     /// <param name="collider">GameObject that collided with this AI. Null if terrain.</param>
@@ -372,6 +382,11 @@ public class AttackableUnit : GameObject, IGoldOwner
         else
         {
             ApiEventManager.OnCollision.Publish(this, collider);
+
+            if (PassesThrough(collider))
+            {
+                return;
+            }
 
             if (MovementParameters != null || Status.HasFlag(StatusFlags.Ghosted) || (collider is AttackableUnit unit &&
                     (unit.MovementParameters != null || unit.Status.HasFlag(StatusFlags.Ghosted) || unit.Stats.IsDead)))

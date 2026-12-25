@@ -26,6 +26,8 @@
 		"MANACOSTS_ENABLED": true,
 		"COOLDOWNS_ENABLED": true,
 		"MINION_SPAWNS_ENABLED": true,
+		//false: champions and lane minions walk through each other. true: they block each other, as in the original game.
+		"CHAMPION_MINION_COLLISION": false,
 		"LOG_IN_PACKETS": false,
 		"LOG_OUT_PACKETS": false,
 		"CONTENT_PATH": "__ROOT__/Server/Content/GameClient",
