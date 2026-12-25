@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using GameServerCore;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
@@ -26,23 +27,18 @@ namespace Spells
             public float QFirstCastTime;
             public bool UltActive;
             public float UltStartTime;
+            // Riven's own dash while a third Q is in the air.
+            public object Leap;
             public bool WindSlashUsed;
             public readonly HashSet<uint> WindSlashHits = new();
         }
 
-        private static readonly Dictionary<uint, State> States = new();
+        private static readonly ConditionalWeakTable<ObjAIBase, State> States = new();
 
-        public static State For(ObjAIBase unit)
-        {
-            if (!States.TryGetValue(unit.NetId, out var s))
-            {
-                s = new State();
-                States[unit.NetId] = s;
-            }
-            return s;
-        }
+        public static State For(ObjAIBase unit) => States.GetOrCreateValue(unit);
 
-        public static float BonusAD(ObjAIBase unit) => GetFlatPhysicalDamageMod(unit);
+        // Includes the ultimate's +20% total AD, which counts as bonus AD.
+        public static float BonusAD(ObjAIBase unit) => GetTotalAttackDamage(unit) - GetBaseAttackDamage(unit);
         public static float TotalAD(ObjAIBase unit) => GetTotalAttackDamage(unit);
 
         public static bool IsBuilding(AttackableUnit target) =>
@@ -176,16 +172,25 @@ namespace Spells
                 SpellBuffRemove(owner, nameof(Buffs.RivenTriCleave), owner, 0);
                 RivenKit.ApplyQCooldown(owner);
 
-                // Wall-hop enabled (ignoreTerrain: true)
-                owner.DashToLocation(dest.ToVector2(), 900f, 35f, true, false);
-
-                CreateTimer(0.28f, () =>
+                // The slam lands where and when the leap ends.
+                Action slam = () =>
                 {
-                    if (owner.Stats.IsDead) return;
                     Vector3 landPos = GetUnitPosition(owner);
                     SpellEffectCreate(out _, out _, "Riven_Groundwave.troy", default, owner.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, default, default, landPos, default, default, landPos, true, false, false, false, false);
                     DealCleaveDamage(landPos, radius, damage, knockup: true);
-                }, false, false);
+                };
+                AddBuff(owner, owner, new Buffs.RivenTriCleaveSlam(slam), 1, 1, 1.5f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+
+                // Wall-hop enabled (ignoreTerrain: true)
+                owner.DashToLocation(dest.ToVector2(), 900f, 35f, true, false);
+                st.Leap = owner.MovementParameters;
+
+                if (owner.MovementParameters == null)
+                {
+                    SpellBuffRemove(owner, nameof(Buffs.RivenTriCleaveSlam), owner, 0);
+                    slam();
+                }
             }
         }
 
@@ -289,6 +294,8 @@ namespace Spells
 
             SpellEffectCreate(out _, out _, "Riven_Base_E_Mis.troy", default, owner.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
             owner.DashToLocation(dest.ToVector2(), 1450f, 0f, false, false);
+            // Valor during Broken Wings' leap carries the slam with it.
+            RivenKit.For(owner).Leap = owner.MovementParameters;
         }
     }
 
@@ -447,6 +454,37 @@ namespace Buffs
         }
     }
 
+    public class RivenTriCleaveSlam : BuffScript
+    {
+        private readonly Action slam;
+
+        public RivenTriCleaveSlam(Action slam = null)
+        {
+            this.slam = slam;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            NonDispellable = true,
+        };
+
+        // Being knocked or grabbed out of the leap cancels the slam; a plain stun does not stop a dash.
+        public override void OnUpdateActions()
+        {
+            var movement = owner.MovementParameters;
+            if (owner.Stats.IsDead || (movement != null && movement != Spells.RivenKit.For((ObjAIBase)owner).Leap))
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
+        }
+
+        public override void OnMoveEnd()
+        {
+            slam?.Invoke();
+            SpellBuffRemoveCurrent(owner);
+        }
+    }
+
     public class RivenTriCleaveKnockup : BuffScript
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -532,7 +570,7 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            IncPercentPhysicalDamageMod(owner, 0.20f);
+            IncPercentTotalAttackDamage(owner, 0.20f);
             IncFlatAttackRangeMod(owner, 75f);
         }
 
