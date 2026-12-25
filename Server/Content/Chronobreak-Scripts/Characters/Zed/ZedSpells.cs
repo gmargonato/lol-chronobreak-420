@@ -7,7 +7,7 @@ using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 
 namespace Spells
 {
-    // Q — Razor Shuriken. Zed's missile is this spell. Shadows throw ExtraSpell2 (W) and ExtraSpell1 (R).
+    // Q — Razor Shuriken. This spell is only the wind-up: Zed and the W shadow throw ExtraSpell2, the R shadow ExtraSpell1.
     // ZedShurikenMisThree exists as data but is not an extra slot, so the R shadow reuses MisTwo.
     public class ZedShuriken : SpellScript
     {
@@ -24,13 +24,9 @@ namespace Spells
         public override void SelfExecute()
         {
             Buffs.ZedState.BeginVolley(owner);
-            Vector3 end = spell.CurrentCastInfo?.TargetPosition ?? owner.Position3D;
-            Buffs.ZedState.MimicShuriken(owner, end);
-        }
-
-        public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
-        {
-            Buffs.ZedState.ShurikenHit(owner, target);
+            // The pressed point: TargetPosition is stretched to this spell's 25000 range.
+            Vector3 end = spell.CurrentCastInfo?.TargetPositionEnd ?? owner.Position3D;
+            Buffs.ZedState.ThrowShurikens(owner, end);
         }
     }
 
@@ -45,7 +41,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
         {
-            Buffs.ZedState.ShurikenHit(owner, target);
+            Buffs.ZedState.ShurikenHit(owner, target, missile);
         }
     }
 
@@ -244,6 +240,7 @@ namespace Buffs
         sealed class Volley
         {
             public readonly Dictionary<uint, int> Hits = new();
+            public readonly HashSet<uint> UsedMissiles = new();
             public bool Refunded;
         }
 
@@ -364,24 +361,26 @@ namespace Buffs
             Volleys[zed.NetId] = new Volley();
         }
 
-        public static void MimicShuriken(ObjAIBase zed, Vector3 end)
+        public static void ThrowShurikens(ObjAIBase zed, Vector3 end)
         {
+            // Read the shadows before Zed throws.
             Minion w = Living(zed, false);
             Minion r = Living(zed, true);
             int rank = System.Math.Max(zed.Spells.Q.Level, 1);
+            SpellCast(zed, null, end, end, 1, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false, default);
             if (w != null)
             {
-                SpellCast(zed, null, end, end, 1, SpellSlotType.ExtraSlots, rank, true, false, false, true, false, true, w.Position3D);
+                SpellCast(zed, null, end, end, 1, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, true, w.Position3D);
             }
             if (r != null)
             {
-                SpellCast(zed, null, end, end, 0, SpellSlotType.ExtraSlots, rank, true, false, false, true, false, true, r.Position3D);
+                SpellCast(zed, null, end, end, 0, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, true, r.Position3D);
             }
         }
 
-        public static void ShurikenHit(ObjAIBase zed, AttackableUnit target)
+        public static void ShurikenHit(ObjAIBase zed, AttackableUnit target, SpellMissile missile)
         {
-            if (target == null || target.Team == zed.Team)
+            if (!ApiFunctionManager.IsValidEnemyTarget(zed, target))
             {
                 return;
             }
@@ -394,7 +393,11 @@ namespace Buffs
             int rank = System.Math.Clamp(zed.Spells.Q.Level, 1, 5);
             var data = zed.Spells.Q.Data;
             float bonusAd = GetTotalAttackDamage(zed) - GetBaseAttackDamage(zed);
-            float full = data.Effect1Amount[rank] + bonusAd * data.Coefficient;
+            // A shuriken does less (Effect2 + Coefficient2) to the enemies it hits after its first.
+            bool first = missile == null || volley.UsedMissiles.Add(missile.NetId);
+            float full = first
+                ? data.Effect1Amount[rank] + bonusAd * data.Coefficient
+                : data.Effect2Amount[rank] + bonusAd * data.Coefficient2;
             // Additional shurikens hitting the same target deal 50% damage in Patch 4.20.
             float ratio = hits == 1 ? 1f : 0.5f;
             ApplyDamage(zed, target, full * ratio, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, zed);
@@ -430,7 +433,7 @@ namespace Buffs
             }
             foreach (var unit in FCS.GetUnitsInArea(zed, center, radius, Enemies))
             {
-                if (unit is BaseTurret)
+                if (!ApiFunctionManager.IsValidEnemyTarget(zed, unit))
                 {
                     continue;
                 }
@@ -595,23 +598,29 @@ namespace Buffs
             IsDeathRecapSource = true,
         };
 
-        public override void OnTakeDamage(ObjAIBase source, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        public override void OnActivate()
         {
-            if (damageAmount <= 0 || damageType == DamageType.DAMAGE_TYPE_TRUE)
+            ApiEventManager.OnPreMitigationDamage.AddListener(this, owner, Record);
+        }
+
+        // Before armor and shields: the pop is mitigated once, when it lands.
+        private void Record(DamageData damage)
+        {
+            if (damage.Damage <= 0 || damage.DamageType == DamageType.DAMAGE_TYPE_TRUE)
             {
                 return;
             }
-            if (source != attacker && !ZedState.IsOurShadow(attacker, source))
+            if (damage.Attacker != attacker && !ZedState.IsOurShadow(attacker, damage.Attacker))
             {
                 return;
             }
-            // TakeDamage reports the pre-mitigation amount. The percent is applied once, at the pop.
-            pool += damageAmount;
+            pool += damage.Damage;
         }
 
         public override void OnDeactivate(bool expired)
         {
-            if (IsDead(owner))
+            // Removed early (Quicksilver): the mark does not pop.
+            if (!expired || IsDead(owner))
             {
                 return;
             }
@@ -681,7 +690,7 @@ namespace CharScripts
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target == null || target is BaseTurret)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target == null || ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
             }
