@@ -5,7 +5,7 @@
 //                 Red: 30/45/60/75/90 + 100% AD + 50% AP AoE & 30-50% 2.5s slow;
 //                 Gold: 15/22.5/30/37.5/45 + 100% AD + 50% AP & 1/1.25/1.5/1.75/2s stun)
 // E: Stacked Deck (+10/15/20/25/30% AS; every 4th AA deals 55/80/105/130/155 + 50% AP bonus magic damage)
-// R: Destiny (reveal all enemy champions 6/8/10s, 60s CD) + Gate (1.5s channel global teleport)
+// R: Destiny (reveal all enemy champions 6/8/10s, 180/150/120s CD) + Gate (1.5s channel, 5500 range teleport)
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -129,8 +129,8 @@ namespace Spells
                 float[] manaRestore = { 50f, 75f, 100f, 125f, 150f };
                 float dmg = baseDmg[rank - 1] + ad + 0.50f * ap;
 
-                ApplyDamage(tf, target, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
-                    1, 0, 0, false, true, tf);
+                BreakSpellShields(target);
+                DealCardHit(tf, target, dmg);
                 IncPAR(tf, manaRestore[rank - 1], PrimaryAbilityResourceType.MANA);
                 SpellEffectCreate(out _, out _, "PickaCard_blue_tar.troy", default, tf.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, tf, false, target, default, default, target, default, default, true, false, false, false, false);
             }
@@ -142,17 +142,17 @@ namespace Spells
                 Vector3 impactPos = GetUnitPosition(target);
 
                 SpellEffectCreate(out _, out _, "PickaCard_red_tar.troy", default, tf.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, tf, false, target, default, impactPos, target, default, impactPos, true, false, false, false, false);
+                // The card itself hits its target; the splash hits everyone else around it.
+                BreakSpellShields(target);
+                DealCardHit(tf, target, dmg);
+                SlowByRedCard(tf, target, slowPct[rank - 1]);
                 foreach (AttackableUnit unit in GetUnitsInArea(tf, impactPos, 300f, Enemies, default, true).ToList())
                 {
-                    if (unit.Stats.IsDead) continue;
+                    if (unit == target || unit.Stats.IsDead || ApiFunctionManager.IsWard(unit)) continue;
                     BreakSpellShields(unit);
                     ApplyDamage(tf, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                         1, 0, 0, false, true, tf);
-                    if (!unit.Stats.IsDead)
-                    {
-                        AddBuff(tf, unit, new Buffs.CardmasterSlow(-slowPct[rank - 1]), 1, 1, 2.5f,
-                            BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
-                    }
+                    SlowByRedCard(tf, unit, slowPct[rank - 1]);
                 }
             }
             else if (card == CardType.Gold)
@@ -162,8 +162,7 @@ namespace Spells
                 float dmg = baseDmg[rank - 1] + ad + 0.50f * ap;
 
                 BreakSpellShields(target);
-                ApplyDamage(tf, target, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
-                    1, 0, 0, false, true, tf);
+                DealCardHit(tf, target, dmg);
                 SpellEffectCreate(out _, out _, "PickaCard_yellow_tar.troy", default, tf.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, tf, false, target, default, default, target, default, default, true, false, false, false, false);
                 if (!target.Stats.IsDead && !IsBuilding(target))
                 {
@@ -171,6 +170,18 @@ namespace Spells
                         BuffAddType.REPLACE_EXISTING, BuffType.STUN, 0, true, false, false);
                 }
             }
+        }
+
+        // A card is an attack, so it applies on-hit effects (Stacked Deck included) but cannot crit.
+        private static void DealCardHit(ObjAIBase tf, AttackableUnit target, float damage) =>
+            ApplyDamage(tf, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_ATTACK,
+                1, 0, 0, false, true, tf);
+
+        private static void SlowByRedCard(ObjAIBase tf, AttackableUnit target, float slowPct)
+        {
+            if (target.Stats.IsDead || IsBuilding(target)) return;
+            AddBuff(tf, target, new Buffs.CardmasterSlow(-slowPct), 1, 1, 2.5f,
+                BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
         }
 
         public static void RestoreDestinySlot(ObjAIBase tf)
@@ -181,7 +192,8 @@ namespace Spells
             {
                 SetSpell(tf, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Destiny));
             }
-            float baseCd = 60f * (1f + GetPercentCooldownMod(tf));
+            // Destiny's cooldown runs from its cast, not from the slot going back to it.
+            float baseCd = tf.Spells.R.Cooldown;
             float elapsed = GetTime() - st.DestinyStartTime;
             float remaining = Math.Max(0f, baseCd - elapsed);
             SetSlotSpellCooldownTimeVer2(remaining, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, tf, false);
@@ -244,7 +256,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
         {
-            if (target == null || target.Stats.IsDead) return;
+            if (target == null || target.Stats.IsDead || ApiFunctionManager.IsWard(target)) return;
             var st = TwistedFateKit.For(owner);
             if (!st.WildCardHits.Add(target.NetId)) return;
 
@@ -320,7 +332,6 @@ namespace Spells
             if (target != null && !target.Stats.IsDead)
             {
                 TwistedFateKit.ApplyCardHit(owner, target, TwistedFateKit.CardType.Blue);
-                TwistedFateKit.ProcessStackedDeck(owner, target);
             }
         }
     }
@@ -333,7 +344,6 @@ namespace Spells
             if (target != null && !target.Stats.IsDead)
             {
                 TwistedFateKit.ApplyCardHit(owner, target, TwistedFateKit.CardType.Red);
-                TwistedFateKit.ProcessStackedDeck(owner, target);
             }
         }
     }
@@ -346,7 +356,6 @@ namespace Spells
             if (target != null && !target.Stats.IsDead)
             {
                 TwistedFateKit.ApplyCardHit(owner, target, TwistedFateKit.CardType.Gold);
-                TwistedFateKit.ProcessStackedDeck(owner, target);
             }
         }
     }
@@ -415,6 +424,7 @@ namespace Spells
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         private const float ChannelTime = 1.5f;
+        private const float MaxRange = 5500f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -433,12 +443,16 @@ namespace Spells
 
             Vector3 start = GetUnitPosition(owner);
             Vector3 targetPos = GetCastSpellTargetPos(spell);
+            Vector3 offset = targetPos - start;
+            offset.Y = 0f;
+            if (offset.Length() > MaxRange) targetPos = start + Vector3.Normalize(offset) * MaxRange;
             targetPos = GetNearestPassablePosition(owner, targetPos);
             targetPos.Y = start.Y;
             FaceDirection(owner, targetPos);
 
+            // The slot goes back to Destiny when the channel ends, not in the middle of this cast.
+            TwistedFateKit.For(owner).DestinyActive = false;
             SpellBuffRemove(owner, nameof(Buffs.Destiny), owner, 0);
-            TwistedFateKit.RestoreDestinySlot(owner);
 
             AddBuff(owner, owner, new Buffs.Gate(targetPos), 1, 1, ChannelTime,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
@@ -498,7 +512,8 @@ namespace Buffs
         {
             SpellEffectRemove(cardFx);
             cardFx = null;
-            if (expired && owner is ObjAIBase tf)
+            // Also when death ends the shuffle; a locked card leaves the slot to its pre-attack buff.
+            if (owner is ObjAIBase tf && Spells.TwistedFateKit.For(tf).LockedCard == Spells.TwistedFateKit.CardType.None)
             {
                 Spells.TwistedFateKit.For(tf).CyclingCard = Spells.TwistedFateKit.CardType.None;
                 SetSpell(tf, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.PickACard));
@@ -662,7 +677,8 @@ namespace Buffs
         public override void OnDeactivate(bool expired)
         {
             SpellEffectRemove(handsFx);
-            if (expired && owner is ObjAIBase tf)
+            // Expiry and death alike; Gate clears the flag and restores the slot itself.
+            if (owner is ObjAIBase tf && Spells.TwistedFateKit.For(tf).DestinyActive)
             {
                 Spells.TwistedFateKit.RestoreDestinySlot(tf);
             }
@@ -720,6 +736,7 @@ namespace Buffs
                 if (ai.IsAttacking) ai.CancelAutoAttack(true, true);
                 SealSpellSlot(0, SpellSlotType.SpellSlots, ai, true, SpellbookType.SPELLBOOK_SUMMONER);
                 SealSpellSlot(1, SpellSlotType.SpellSlots, ai, true, SpellbookType.SPELLBOOK_SUMMONER);
+                SealSpellSlot(3, SpellSlotType.SpellSlots, ai, true, SpellbookType.SPELLBOOK_CHAMPION);
             }
             // Use buff-scoped status flags only (automatically restored on deactivate, never mutates base status).
             Buff.SetStatusEffect(StatusFlags.CanMove | StatusFlags.CanAttack, false);
@@ -743,6 +760,8 @@ namespace Buffs
             {
                 SealSpellSlot(0, SpellSlotType.SpellSlots, ai, false, SpellbookType.SPELLBOOK_SUMMONER);
                 SealSpellSlot(1, SpellSlotType.SpellSlots, ai, false, SpellbookType.SPELLBOOK_SUMMONER);
+                SealSpellSlot(3, SpellSlotType.SpellSlots, ai, false, SpellbookType.SPELLBOOK_CHAMPION);
+                Spells.TwistedFateKit.RestoreDestinySlot(ai);
             }
             SpellEffectRemove(castFx);
             SpellEffectRemove(allyDestFx);
@@ -761,7 +780,6 @@ namespace CharScripts
 {
     public class CharScriptTwistedFate : CharScript
     {
-        private static readonly float[] StackBonusDamage = { 55f, 80f, 105f, 130f, 155f };
         private static readonly float[] StackAttackSpeed = { 0.10f, 0.15f, 0.20f, 0.25f, 0.30f };
 
         public override void OnActivate()
