@@ -20,7 +20,7 @@ namespace Spells
 
         public static void ApplyCrystalVenom(ObjAIBase skarner, AttackableUnit target)
         {
-            if (target == null || target.Stats.IsDead || target is BaseTurret || target is ObjBuilding)
+            if (target == null || target.Stats.IsDead || ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
             }
@@ -87,7 +87,7 @@ namespace Spells
             bool hitAny = false;
             foreach (AttackableUnit unit in GetUnitsInArea(owner, GetUnitPosition(owner), 350f, SkarnerKit.Enemies, default, true))
             {
-                if (unit.Stats.IsDead || unit is BaseTurret || unit is ObjBuilding)
+                if (unit.Stats.IsDead || ApiFunctionManager.IsStructure(unit) || ApiFunctionManager.IsWard(unit))
                 {
                     continue;
                 }
@@ -176,7 +176,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target == null || target.Stats.IsDead || target is BaseTurret || target is ObjBuilding)
+            if (target == null || target.Stats.IsDead || ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
             }
@@ -187,6 +187,7 @@ namespace Spells
             float slowAmt = -(eData.Effect8Amount[rank] > 0f ? eData.Effect8Amount[rank] : (40f + 5f * rank)) / 100f;
             float slowDur = eData.Effect7Amount[rank] > 0f ? eData.Effect7Amount[rank] : 2.5f;
 
+            BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
             SkarnerKit.Fx(owner, "Skarner_Base_E_tar.troy", target);
             AddBuff(owner, target, new Buffs.SkarnerFractureSlow(slowAmt), 1, 1, slowDur,
@@ -217,6 +218,7 @@ namespace Spells
             float baseDmg = data.Effect2Amount[rank] > 0f ? data.Effect2Amount[rank] : (50f + 50f * rank);
             float perStackDmg = data.Effect3Amount[rank] > 0f ? data.Effect3Amount[rank] : (25f + 25f * rank);
             float halfDmg = baseDmg + GetFlatMagicDamageMod(owner) * 0.5f;
+            BreakSpellShields(target);
 
             int venomStacks = GetBuffCountFromCaster(target, owner, nameof(Buffs.SkarnerPassiveBuff));
             float bonusStackDmg = 0f;
@@ -285,7 +287,9 @@ namespace Buffs
 
     public class SkarnerPassiveBuff : BuffScript
     {
-        int lastStacks;
+        // Each stack is a buff of its own: it shows the mark for its count until a newer stack replaces it.
+        int shownStacks;
+        EffectEmitter mark;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -293,22 +297,31 @@ namespace Buffs
             BuffTextureName = "Skarner_Passive.dds",
         };
 
-        public override void OnActivate() => UpdateStackParticle();
-
-        public override void OnUpdateActions() => UpdateStackParticle();
-
-        void UpdateStackParticle()
+        public override void OnActivate()
         {
-            int stacks = GetBuffCountFromCaster(owner, attacker, nameof(SkarnerPassiveBuff));
-            if (stacks == lastStacks || stacks <= 0)
-            {
-                return;
-            }
-            lastStacks = stacks;
-            string fx = stacks >= 3 ? "Skarner_Base_Passive_Stack_3.troy"
-                : stacks == 2 ? "Skarner_Base_Passive_Stack_2.troy"
+            shownStacks = GetBuffCountFromCaster(owner, attacker, nameof(SkarnerPassiveBuff));
+            string fx = shownStacks >= 3 ? "Skarner_Base_Passive_Stack_3.troy"
+                : shownStacks == 2 ? "Skarner_Base_Passive_Stack_2.troy"
                 : "Skarner_Base_Passive_Stack_1.troy";
-            Spells.SkarnerKit.Fx(attacker, fx, owner);
+            SpellEffectCreate(out mark, out _, fx, default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, attacker, false, owner, default, default,
+                owner, default, default, false, false, false, false, false);
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (mark != null && GetBuffCountFromCaster(owner, attacker, nameof(SkarnerPassiveBuff)) > shownStacks)
+            {
+                SpellEffectRemove(mark);
+                mark = null;
+            }
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (mark != null)
+            {
+                SpellEffectRemove(mark);
+            }
         }
     }
 
@@ -351,9 +364,9 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            int stacks = Math.Clamp(GetBuffCountFromCaster(owner, attacker, nameof(SkarnerVirulentSlash)), 1, 3);
-            IncPercentAttackSpeedMod(owner, asPerStack * stacks);
-            IncPercentMovementSpeedMod(owner, msPerStack * stacks);
+            // Runs once for every stack, so each adds one stack's bonus.
+            IncPercentAttackSpeedMod(owner, asPerStack);
+            IncPercentMovementSpeedMod(owner, msPerStack);
         }
     }
 
