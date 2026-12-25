@@ -20,15 +20,6 @@ namespace Spells
         public const SpellDataFlags Enemies =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
 
-        public static float GetBonusHealth(ObjAIBase vlad)
-        {
-            // Base HP at level 1 is 542.8 + 85 per level above 1 (4.20 stats)
-            float maxHp = GetMaxHealth(vlad, PrimaryAbilityResourceType.MANA);
-            int lvl = Math.Clamp(GetLevel(vlad), 1, 18);
-            float baseHp = 542.8f + 85f * (lvl - 1);
-            return Math.Max(0f, maxHp - baseHp);
-        }
-
         public static void PayHealth(ObjAIBase vlad, float cost)
         {
             float curHp = GetHealth(vlad, PrimaryAbilityResourceType.MANA);
@@ -102,7 +93,7 @@ namespace Spells
             float curHp = GetHealth(owner, PrimaryAbilityResourceType.MANA);
             VladimirKit.PayHealth(owner, curHp * 0.20f);
 
-            float totalDmg = TotalBaseDamage[rank - 1] + 0.15f * VladimirKit.GetBonusHealth(owner);
+            float totalDmg = TotalBaseDamage[rank - 1] + 0.15f * GetFlatHPPoolMod(owner);
             AddBuff(owner, owner, new Buffs.VladimirSanguinePool(totalDmg / 4f), 1, 1, PoolDuration,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
@@ -113,7 +104,6 @@ namespace Spells
     {
         private static readonly float[] BaseDamage = { 60f, 85f, 110f, 135f, 160f };
         private static readonly float[] BaseHpCost = { 30f, 40f, 50f, 60f, 70f };
-        private static readonly float[] HealAmpPerStack = { 0.04f, 0.05f, 0.06f, 0.07f, 0.08f };
         private const float Radius = 610f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -139,14 +129,14 @@ namespace Spells
 
             foreach (AttackableUnit unit in GetUnitsInArea(owner, pos, Radius, VladimirKit.Enemies, default, true).ToList())
             {
-                if (unit.Stats.IsDead) continue;
+                if (!IsValidEnemyTarget(owner, unit)) continue;
                 BreakSpellShields(unit);
                 ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, true, owner);
                 SpellEffectCreate(out _, out _, "Vladimir_Base_E_tar.troy", default, owner.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, unit, default, default, unit, default, default, true, false, false, false, false);
             }
 
-            AddBuff(owner, owner, new Buffs.VladimirTidesofBloodCost(HealAmpPerStack[rank - 1]), 4, 1, 10f,
+            AddBuff(owner, owner, new Buffs.VladimirTidesofBloodCost(), 4, 1, 10f,
                 BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
     }
@@ -185,7 +175,7 @@ namespace Spells
 
             foreach (AttackableUnit unit in GetUnitsInArea(owner, targetPos, Radius, VladimirKit.Enemies, default, true).ToList())
             {
-                if (unit.Stats.IsDead) continue;
+                if (!IsValidEnemyTarget(owner, unit)) continue;
                 BreakSpellShields(unit);
                 AddBuff(owner, unit, new Buffs.VladimirHemoplagueDebuff(popDmg), 1, 1, Duration,
                     BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
@@ -203,9 +193,6 @@ namespace Buffs
 {
     public class VladimirBloodGorged : BuffScript
     {
-        private float grantedAp;
-        private float grantedHp;
-
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "VladimirBloodGorged",
@@ -217,15 +204,22 @@ namespace Buffs
         {
             if (owner is not ObjAIBase vlad) return;
 
-            // Remove our own previous frame's contribution so AP <-> Bonus HP never recursively stacks
-            float rawBonusHp = Math.Max(0f, Spells.VladimirKit.GetBonusHealth(vlad) - grantedHp);
-            float rawAp = Math.Max(0f, GetFlatMagicDamageMod(vlad) - grantedAp);
+            // Both are read before adding either: this tick's stats don't hold last tick's grants, so no feedback.
+            float bonusHp = GetFlatHPPoolMod(vlad);
+            float ap = GetFlatMagicDamageMod(vlad);
+            IncFlatMagicDamageMod(owner, bonusHp / 40f);
+            IncFlatHPPoolMod(owner, ap * 1.4f);
+            IncPercentHPRegenMod(owner, TidesHealAmp(vlad));
+        }
 
-            grantedAp = rawBonusHp / 40f;
-            grantedHp = rawAp * 1.4f;
+        // Tides of Blood's healing bonus is applied here, once: each of its stacks is its own script instance.
+        public override float OnHeal(float health) => owner is ObjAIBase vlad ? health * (1f + TidesHealAmp(vlad)) : health;
 
-            IncFlatMagicDamageMod(owner, grantedAp);
-            IncFlatHPPoolMod(owner, grantedHp);
+        private static float TidesHealAmp(ObjAIBase vlad)
+        {
+            int stacks = GetBuffCountFromCaster(vlad, vlad, nameof(VladimirTidesofBloodCost));
+            int rank = Math.Clamp(vlad.Spells.E.Level, 1, 5);
+            return stacks * vlad.Spells.E.Data.Effect4Amount[rank] / 100f;
         }
     }
 
@@ -283,10 +277,11 @@ namespace Buffs
             float totalHeal = 0f;
             foreach (AttackableUnit unit in GetUnitsInArea(vlad, pos, 350f, Spells.VladimirKit.Enemies, default, true).ToList())
             {
-                if (unit.Stats.IsDead) continue;
+                if (!IsValidEnemyTarget(vlad, unit)) continue;
+                float healthBefore = unit.Stats.CurrentHealth;
                 ApplyDamage(vlad, unit, damagePerTick, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, vlad);
-                totalHeal += damagePerTick * 0.15f;
+                totalHeal += Math.Max(0f, healthBefore - unit.Stats.CurrentHealth) * 0.15f;
                 if (!unit.Stats.IsDead)
                 {
                     AddBuff(vlad, unit, new VladimirSanguinePoolSlow(), 1, 1, 1.0f,
@@ -315,30 +310,11 @@ namespace Buffs
 
     public class VladimirTidesofBloodCost : BuffScript
     {
-        private readonly float healAmpPerStack;
-
-        public VladimirTidesofBloodCost(float healAmpPerStack = 0.04f)
-        {
-            this.healAmpPerStack = healAmpPerStack;
-        }
-
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "VladimirTidesofBloodCost",
             BuffTextureName = "Vladimir_TidesofBlood.dds",
         };
-
-        public override void OnUpdateStats()
-        {
-            int stacks = GetBuffCountFromCaster(owner, owner, nameof(VladimirTidesofBloodCost));
-            IncPercentHPRegenMod(owner, healAmpPerStack * stacks);
-        }
-
-        public override float OnHeal(float health)
-        {
-            int stacks = GetBuffCountFromCaster(owner, owner, nameof(VladimirTidesofBloodCost));
-            return health * (1f + healAmpPerStack * stacks);
-        }
     }
 
     public class VladimirHemoplagueDebuff : BuffScript
@@ -357,7 +333,7 @@ namespace Buffs
             BuffTextureName = "Vladimir_Hemoplague.dds",
         };
 
-        public override void OnTakeDamage(ObjAIBase source, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        public override void OnPreMitigationDamage(AttackableUnit unit, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
             // Patch 4.20: +12% increased damage from all sources
             damageAmount *= 1.12f;
