@@ -39,7 +39,7 @@ namespace Spells
     {
     }
 
-    // W — Tormented Soil. Damage each second lerps from Effect5 to Effect6 by missing health.
+    // W — Tormented Soil. Damage per second, dealt in two halves, lerps from Effect5 to Effect6 by missing health.
     public class TormentedSoil : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -55,8 +55,8 @@ namespace Spells
             int rank = System.Math.Clamp(level, 1, 5);
             var data = spell.Data;
             Vector3 center = GetSpellTargetPos(spell);
-            AddBuff(attacker, owner, new Buffs.TormentedSoil(center, rank, data.Effect5Amount[rank], data.Effect6Amount[rank], data.Coefficient, data.Coefficient2),
-                1, 1, 5, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            AddBuff(attacker, owner, new Buffs.TormentedSoil(center, data.Effect2Amount[rank], data.Effect5Amount[rank], data.Effect6Amount[rank], data.Coefficient, data.Coefficient2),
+                5, 1, 5, BuffAddType.STACKS_AND_OVERLAPS, BuffType.INTERNAL, 0, true, false, false);
         }
     }
 
@@ -158,7 +158,7 @@ namespace Buffs
     public class TormentedSoil : BuffScript
     {
         private readonly Vector3 center;
-        private readonly int rank;
+        private readonly float tickInterval;
         private readonly float minDamage;
         private readonly float maxDamage;
         private readonly float minRatio;
@@ -168,15 +168,23 @@ namespace Buffs
         private EffectEmitter? green;
         private EffectEmitter? red;
 
-        public TormentedSoil(Vector3 center = default, int rank = 1, float minDamage = 0, float maxDamage = 0, float minRatio = 0, float maxRatio = 0)
+        public TormentedSoil(Vector3 center = default, float tickInterval = 0.5f, float minDamage = 0, float maxDamage = 0, float minRatio = 0, float maxRatio = 0)
         {
             this.center = center;
-            this.rank = rank;
+            this.tickInterval = tickInterval;
             this.minDamage = minDamage;
             this.maxDamage = maxDamage;
             this.minRatio = minRatio;
             this.maxRatio = maxRatio;
         }
+
+        // The pool stays on the ground when Morgana dies.
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "TormentedSoil",
+            BuffTextureName = "FallenAngel_TormentedSoil.dds",
+            PersistsThroughDeath = true,
+        };
 
         public override void OnActivate()
         {
@@ -194,7 +202,7 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
-            if (ticks >= 5 || GetGameTime() < nextTick)
+            if (ticks >= 5f / tickInterval || GetGameTime() < nextTick)
             {
                 return;
             }
@@ -204,7 +212,7 @@ namespace Buffs
         private void Pulse()
         {
             ticks++;
-            nextTick = GetGameTime() + 1f;
+            nextTick += tickInterval;
             float ap = GetFlatMagicDamageMod(attacker);
             foreach (var unit in GetUnitsInArea(attacker, center, 280,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
@@ -216,7 +224,7 @@ namespace Buffs
                 {
                     missing = System.Math.Clamp((maxHealth - unit.Stats.CurrentHealth) / maxHealth, 0f, 1f);
                 }
-                float damage = minDamage + (maxDamage - minDamage) * missing + ap * (minRatio + (maxRatio - minRatio) * missing);
+                float damage = (minDamage + (maxDamage - minDamage) * missing + ap * (minRatio + (maxRatio - minRatio) * missing)) * tickInterval;
                 ApplyDamage(attacker, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
             }
         }
@@ -248,7 +256,7 @@ namespace Buffs
             }
             if (type is BuffType.FEAR or BuffType.CHARM or BuffType.SILENCE or BuffType.SLEEP or BuffType.SLOW
                 or BuffType.SNARE or BuffType.STUN or BuffType.TAUNT or BuffType.BLIND or BuffType.SUPPRESSION
-                or BuffType.KNOCKUP or BuffType.KNOCKBACK)
+                or BuffType.KNOCKUP or BuffType.KNOCKBACK or BuffType.FLEE or BuffType.POLYMORPH)
             {
                 return false;
             }
@@ -304,7 +312,6 @@ namespace Buffs
         private readonly float breakDamage;
         private readonly float breakStun;
         private bool broken;
-        private float started;
         private float nextCheck;
         private EffectEmitter? beam;
 
@@ -324,14 +331,13 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            started = GetGameTime();
             SpellEffectCreate(out beam, out _, "Morgana_Base_R_Beam.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, attacker, "spine", default, owner, "spine", default, false, default, default, false, false);
         }
 
         public override void OnDeactivate(bool expired)
         {
             beam?.SetToRemove();
-            if (!broken && GetGameTime() - started >= 2.9f && !IsDead(owner) && !IsDead(attacker))
+            if (!broken && expired && !IsDead(owner) && !IsDead(attacker))
             {
                 ApplyDamage(attacker, owner, breakDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
                 ApplyStun(attacker, owner, breakStun);
