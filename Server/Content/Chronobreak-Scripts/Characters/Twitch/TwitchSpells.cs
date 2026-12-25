@@ -125,12 +125,15 @@ namespace Spells
             SpellEffectCreate(out _, out _, "Twitch_Base_W_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
 
-            // Launch visual missile (ExtraSpell2, slot 1) and resolve AoE explosion on arrival.
-            SpellCast(owner, default, targetPos, targetPos, 1, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false, default);
+            // Launch visual missile (ExtraSpell2, slot 1: CastType=1, TargettingType=1) toward a hidden target marker.
+            Minion caskTarget = SpawnMinion("HiddenMinion", "TestCube", "", targetPos, owner.Team,
+                true, true, true, true, true, true, 0f);
+            SpellCast(owner, caskTarget, targetPos, targetPos, 1, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false, default);
 
             float travelTime = Math.Max(0.15f, DistanceBetweenPoints(start, targetPos) / 1400f);
             CreateTimer(travelTime, () =>
             {
+                caskTarget.SetToRemove();
                 SpellEffectCreate(out _, out _, "Twitch_Base_W_Tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                     TeamId.TEAM_UNKNOWN, default, default, false, default, default, targetPos, default, default, targetPos, true, false, false, false, false);
 
@@ -156,6 +159,14 @@ namespace Spells
             TriggersSpellCasts = false,
             NotSingleTargetSpell = true,
         };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            if (target is Minion)
+            {
+                target.SetToRemove();
+            }
+        }
     }
 
     // E — Contaminate (TwitchExpunge).

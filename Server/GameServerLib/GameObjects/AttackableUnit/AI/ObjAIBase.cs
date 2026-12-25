@@ -650,16 +650,17 @@ public class ObjAIBase : AttackableUnit
             }
         }
 
-        autoAttackSpells.Remove(_lastAutoAttack);
+        if (autoAttackSpells.Count > 1)
+        {
+            autoAttackSpells.Remove(_lastAutoAttack);
+        }
 
         if (autoAttackSpells.Count == 0)
         {
-            BasicAttackTypes type = BasicAttackTypes.BASIC_ATTACK_TYPES_FIRST_SLOT;
-            if (IsNextAutoCrit)
-            {
-                type = BasicAttackTypes.BASICATTACK_CRITICAL_SLOT1;
-            }
-            toCast = Spells[(short)type];
+            BasicAttackTypes type = IsNextAutoCrit
+                ? BasicAttackTypes.BASICATTACK_CRITICAL_SLOT1
+                : BasicAttackTypes.BASIC_ATTACK_TYPES_FIRST_SLOT;
+            toCast = Spells[(short)type] ?? Spells[(short)BasicAttackTypes.BASIC_ATTACK_TYPES_FIRST_SLOT];
         }
         else
         {

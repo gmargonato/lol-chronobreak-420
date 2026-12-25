@@ -134,9 +134,10 @@ namespace Chronobreak.GameServer.Content
             BaseStaticHpRegen = file.GetValue("Data", "BaseStaticHPRegen", BaseStaticHpRegen);
             BaseStaticMpRegen = file.GetValue("Data", "BaseStaticMPRegen", BaseStaticMpRegen);
 
-            CritAttackDelayCastOffsetPercent = file.GetValue("Data", "CritAttack_AttackDelayCastOffsetPercent", CritAttackDelayCastOffsetPercent);
+            float critCastOffset = file.GetValue("Data", "CritAttack_AttackCastDelayOffsetPercent", AttackDelayCastOffsetPercent);
+            CritAttackDelayCastOffsetPercent = file.GetValue("Data", "CritAttack_AttackDelayCastOffsetPercent", critCastOffset);
             CritAttackDelayCastOffsetPercentAttackSpeedRatio = file.GetValue("Data", "CritAttack_AttackDelayCastOffsetPercentAttackSpeedRatio", CritAttackDelayCastOffsetPercentAttackSpeedRatio);
-            CritAttackDelayOffsetPercent = file.GetValue("Data", "CritAttack_AttackDelayOffsetPercent", CritAttackDelayOffsetPercent);
+            CritAttackDelayOffsetPercent = file.GetValue("Data", "CritAttack_AttackDelayOffsetPercent", AttackDelayOffsetPercent);
             CritDamageMultiplier = file.GetValue("Data", "CritDamageBonus", CritDamageMultiplier);
 
             DamagePerLevel = file.GetValue("Data", "DamagePerLevel", DamagePerLevel);
@@ -230,7 +231,7 @@ namespace Chronobreak.GameServer.Content
                     nameIndex++;
                     continue;
                 }
-                float offsetPercent = AttackDelayCastOffsetPercent = file.GetValue("Data", $"ExtraAttack{i}_AttackDelayCastOffsetPercent", AttackDelayCastOffsetPercent);
+                float offsetPercent = file.GetValue("Data", $"ExtraAttack{i}_AttackDelayCastOffsetPercent", AttackDelayCastOffsetPercent);
 
                 BasicAttacks[i] = new BasicAttackInfo(
                     AttackDelayOffsetPercent,
@@ -239,7 +240,7 @@ namespace Chronobreak.GameServer.Content
                     name: attackName,
                     attackCastTime: file.GetValue("Data", $"ExtraAttack{i}_AttackCastTime", AttackCastTime),
                     attackTotalTime: file.GetValue("Data", $"ExtraAttack{i}_AttackTotalTime", AttackTotalTime),
-                    probability: file.GetValue("Data", $"ExtraAttack{i}_Probability", BaseAttackProbability)
+                    probability: file.GetValue("Data", $"ExtraAttack{i}_Probability", 0.0f)
                 );
                 nameIndex++;
             }

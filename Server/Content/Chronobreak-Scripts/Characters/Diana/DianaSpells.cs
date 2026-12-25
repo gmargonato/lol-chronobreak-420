@@ -139,7 +139,7 @@ namespace Spells
             for (int i = 0; i < 3; i++)
             {
                 Vector3 pos = GetPointByUnitFacingOffset(owner, 150f, i * 120f);
-                SpellCast(owner, default, pos, pos, 3, SpellSlotType.ExtraSlots, level, true, true, false, false, false, true, pos);
+                SpellCast(owner, owner, pos, pos, 3, SpellSlotType.ExtraSlots, level, true, true, false, false, false, true, pos);
             }
         }
     }

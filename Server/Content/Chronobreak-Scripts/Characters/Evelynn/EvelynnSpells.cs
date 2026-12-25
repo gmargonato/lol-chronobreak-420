@@ -228,8 +228,40 @@ namespace Spells
         {
             Vector3 pos = GetCastSpellTargetPos(spell);
             FaceDirection(owner, pos);
-            SpellCast(owner, default, pos, pos, 4, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
-            SpellCast(owner, default, pos, pos, 1, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+
+            var data = spell.Data;
+            int rank = Math.Clamp(level, 1, 3);
+            float percent = data.Effect1Amount[rank] / 100f + GetFlatMagicDamageMod(owner) * data.Coefficient / 100f;
+            float slow = -data.Effect2Amount[rank] / 100f;
+            float radius = data.CastRadius[0];
+
+            int champions = 0;
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, pos, radius, EvelynnKit.Enemies, default, true).ToList())
+            {
+                if (unit.Stats.IsDead)
+                {
+                    continue;
+                }
+                if (unit is Champion)
+                {
+                    champions++;
+                }
+                float damage = unit.Stats.CurrentHealth * percent;
+                if (unit.Team == TeamId.TEAM_NEUTRAL)
+                {
+                    damage = Math.Min(damage, 1000f);
+                }
+                ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
+                EvelynnKit.GrantDarkFrenzyStack(owner, unit);
+                AddBuff(owner, unit, new Buffs.EvelynnRSlow(slow), 1, 1, data.Effect3Amount[rank],
+                    BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+            }
+
+            if (champions > 0)
+            {
+                AddBuff(owner, owner, new Buffs.EvelynnRShield(data.Effect4Amount[rank] * champions), 1, 1, 6f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            }
         }
     }
 
