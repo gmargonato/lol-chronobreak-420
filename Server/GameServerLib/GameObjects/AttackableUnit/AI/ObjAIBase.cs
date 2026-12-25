@@ -600,17 +600,21 @@ public class ObjAIBase : AttackableUnit
             }
             else
             {
-                if (!Game.Map.PathingHandler.IsWalkable(targetPos, PathfindingRadius))
+                var lastWaypoint = Waypoints.LastOrDefault();
+                if (IsPathEnded() || lastWaypoint == Vector2.Zero || Vector2.DistanceSquared(lastWaypoint, targetPos) > 625f)
                 {
-                    targetPos = Game.Map.NavigationGrid.GetClosestTerrainExit(targetPos, Position, PathfindingRadius);
-                }
+                    if (!Game.Map.PathingHandler.IsWalkable(targetPos, PathfindingRadius))
+                    {
+                        targetPos = Game.Map.NavigationGrid.GetClosestTerrainExit(targetPos, Position, PathfindingRadius);
+                    }
 
-                var newWaypoints = Game.Map.PathingHandler.GetPath(Position, targetPos, PathfindingRadius);
-                if (newWaypoints != null && newWaypoints.Count > 1)
-                {
-                    SetWaypoints(newWaypoints);
+                    var newWaypoints = Game.Map.PathingHandler.GetPath(Position, targetPos, PathfindingRadius);
+                    if (newWaypoints != null && newWaypoints.Count > 1)
+                    {
+                        SetWaypoints(newWaypoints);
+                    }
                 }
-                if (TargetUnit != null)
+                if (TargetUnit != null && IsAttacking)
                     Game.PacketNotifier.NotifyNPC_InstantStop_Attack(this, false, destroyMissile: ShouldDestroyAttackMissile());
             }
         }
@@ -1361,7 +1365,7 @@ public class ObjAIBase : AttackableUnit
             Nexus => NexusRadius,
             Inhibitor => InhibitorRadius,
             BaseTurret turret => turret.CollisionRadius,
-            _ => 0
+            _ => this is LaneMinion ? 0f : (target?.CollisionRadius ?? 0f)
         };
     }
 
@@ -1488,6 +1492,14 @@ public class ObjAIBase : AttackableUnit
         _hasDelayedCastOrder = false;
         _hasDelayedMovementOrder = false;
 
+        if (orderType is OrderType.MoveTo or OrderType.Stop
+            && IsAttacking
+            && AutoAttackSpell is { State: SpellState.CASTING }
+            && !AutoAttackSpell.SpellData.CantCancelWhileWindingUp)
+        {
+            CancelAutoAttack(!HasAutoAttacked, true);
+        }
+
         UpdateMoveOrder(orderType, true);
 
         if (orderType == OrderType.Stop)
@@ -1525,16 +1537,16 @@ public class ObjAIBase : AttackableUnit
                 SetTargetUnit(null, true);
             }
         }
+        else if (orderType == OrderType.AttackTo && targetUnit != null
+            && Vector2.DistanceSquared(Position, targetUnit.Position) <= GetTotalAttackRange(targetUnit) * GetTotalAttackRange(targetUnit))
+        {
+            SetTargetUnit(targetUnit, true);
+            RefreshWaypoints(GetTotalAttackRange(targetUnit));
+        }
         else
         {
             SetWaypoints(waypoints);
             SetTargetUnit(targetUnit, true);
-        }
-
-        if (orderType == OrderType.AttackTo && targetUnit != null &&
-            Vector2.DistanceSquared(Position, targetUnit.Position) < GetTotalAttackRange(targetUnit) * GetTotalAttackRange(targetUnit))
-        {
-            RefreshWaypoints(GetTotalAttackRange(targetUnit));
         }
     }
 

@@ -786,6 +786,11 @@ public partial class Spell : IEventSource
 
                 if (execute)
                 {
+                    if (isAutoAttackOrOverride)
+                    {
+                        Caster.HasAutoAttacked = true;
+                        Caster.HasMadeInitialAttack = true;
+                    }
                     // Preserve the attack roll already sent to the client at windup start.
                     targets = targetsFound || Script is IBasicAttackProjectile ? targets : FindTargets();
                     targetsFound = true;
