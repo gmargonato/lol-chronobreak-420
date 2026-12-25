@@ -6,21 +6,34 @@ namespace Chronobreak.GameServer;
 
 public static class BuildInfo
 {
-    public static string ServerFlavor { get; } = "Aatrox";
-    public static string ServerBuild { get; } = "0.1";
-    public static string ServerVersion { get; } = $"{ServerFlavor} {ServerBuild}";
-    public static string ServerBuildTime { get; } = $"Chronobreak Build {BuildDateString}";
+    public static string ServerName { get; } = "LoL 4.20 Server";
 
     public static string ExecutingDirectory => Path.GetDirectoryName(
         Assembly.GetExecutingAssembly().Location
     );
 
-    private static string BuildDateString => (
-        (BuildDateTimeAttribute)Attribute.GetCustomAttribute(
-            Assembly.GetExecutingAssembly(),
-            typeof(BuildDateTimeAttribute)
-        )
-    )?.Date;
+    public static string DisplayTitle => BuildLabel is { Length: > 0 } label
+        ? $"{ServerName} ({label})"
+        : ServerName;
+
+    public static string BuildLabel => ReadBuildInfo();
+
+    private static string ReadBuildInfo()
+    {
+        try
+        {
+            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "build-info.txt");
+            if (File.Exists(path))
+            {
+                return File.ReadAllText(path).Trim();
+            }
+        }
+        catch
+        {
+            // Ignore unreadable build metadata and fall back to ServerName.
+        }
+        return string.Empty;
+    }
 }
 
 [AttributeUsage(AttributeTargets.Assembly)]

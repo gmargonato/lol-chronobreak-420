@@ -61,32 +61,10 @@ namespace Chronobreak.GameServerConsole
 
         private static void Banner()
         {
-            ConsoleColor currentColor = Console.ForegroundColor;
-            ConsoleColor[] colors = new[]
-            {
-                ConsoleColor.Red,
-                ConsoleColor.Green,
-                ConsoleColor.Blue,
-            };
-            string build = $"Chronobreak Build: {BuildInfo.ServerVersion} {BuildInfo.ServerBuildTime}";
-            string[] result = """
-                         ,- _~. ,,                            ,,                      ,,
-                        (' /|   ||                            ||                  _   ||
-                       ((  ||   ||/\\ ,._-_  /'\\ \\/\\  /'\\ ||/|, ,._-_  _-_   < \, ||/\
-                       ((  ||   || ||  ||   || || || || || || || ||  ||   || \\  /-|| ||_<
-                        ( / |   || ||  ||   || || || || || || || |'  ||   ||/   (( || || |
-                         -____- \\ |/  \\,  \\,/  \\ \\ \\,/  \\/    \\,  \\,/   \/\\ \\,\
-                                  _/
-                       """.Split("\n");
-
-            Console.Title = build;
-            for (var i = 0; i < result.Length; i++)
-            {
-                Console.ForegroundColor = colors[i % colors.Length];
-                Console.WriteLine(result[i]);
-            }
-            Console.ForegroundColor = currentColor;
-            _logger.Debug(build);
+            string title = BuildInfo.DisplayTitle;
+            Console.Title = title;
+            Console.WriteLine(title);
+            _logger.Debug(title);
         }
 
         private static void Launch()
@@ -107,7 +85,7 @@ namespace Chronobreak.GameServerConsole
                     }
                     game["map"] = _parsedArgs.MapOverride;
                     _parsedArgs.GameInfoJson = gameInfo.ToString();
-                    _logger.Info($"Map overridden via --map: {_parsedArgs.MapOverride}");
+                    _logger.Info($"Map: {_parsedArgs.MapOverride} (override)");
                 }
                 _config = new Config(_parsedArgs.GameInfoJson);
             }
@@ -119,7 +97,7 @@ namespace Chronobreak.GameServerConsole
             }
             //TODO: Unhardcode these assembly names and move them to the Game's config, so users can easily load their own custom dlls
             _game = new Game(_config, _parsedArgs.ServerPort);
-            _logger.Info($"Game started on port: {_parsedArgs.ServerPort}");
+            _logger.Info($"Port: {_parsedArgs.ServerPort}");
 
             var unknownChampions = _game.GetUnknownChampions();
             if (unknownChampions.Count > 0)
@@ -188,7 +166,7 @@ namespace Chronobreak.GameServerConsole
             }
             else
             {
-                _logger.Info("Server is ready, clients can now connect.");
+                _logger.Info("Server ready. Waiting for clients...");
             }
 #endif
             // This is where the actual GameServer starts.
@@ -274,7 +252,7 @@ namespace Chronobreak.GameServerConsole
 
             //processes.Add(leagueProcess); ??
 
-            _logger.Info("Launching League of Legends. You can disable this in GameServerSettings.json.");
+            _logger.Info("Launching League of Legends...");
 
             leagueProcess.Start();
 

@@ -131,7 +131,6 @@ internal static class BotConfigGenerator
 
         int usedSeed = seed ?? RandomNumberGenerator.GetInt32(int.MaxValue);
         var rng = new Random(usedSeed);
-        _logger.Info($"Generating {bots.Count} bot(s) with BOT_SEED {usedSeed} (set gameInfo.BOT_SEED to repeat this lineup).");
 
         var usedNames = new HashSet<string>(players.Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
         foreach (var bot in bots)
@@ -172,10 +171,45 @@ internal static class BotConfigGenerator
                 bot.BlowfishKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
             }
 
-            _logger.Info($"Bot {bot.Name}: {bot.Champion} {bot.Team} {bot.Role} (lane {bot.Lane}), skin {bot.Skin}, " +
-                         $"{bot.Summoner1}+{bot.Summoner2}, {build} runes/masteries");
+            _logger.Debug($"Bot {bot.Name}: {bot.Champion} {bot.Team} {bot.Role} (lane {bot.Lane}), skin {bot.Skin}, " +
+                          $"{bot.Summoner1}+{bot.Summoner2}, {build} runes/masteries");
         }
+
+        _logger.Info($"Bots (seed {usedSeed}):");
+        LogTeamLine("Blue", bots.Where(b => b.Team == TeamId.TEAM_ORDER));
+        LogTeamLine("Red ", bots.Where(b => b.Team == TeamId.TEAM_CHAOS));
     }
+
+    private static void LogTeamLine(string label, IEnumerable<PlayerConfig> teamBots)
+    {
+        var ordered = teamBots.OrderBy(b => RoleOrder(b.Role)).ToList();
+        if (ordered.Count == 0)
+        {
+            return;
+        }
+        string summary = string.Join(", ", ordered.Select(b => $"{b.Champion} ({ShortRole(b.Role)}, skin {b.Skin})"));
+        _logger.Info($"  {label}: {summary}");
+    }
+
+    private static int RoleOrder(BotRole role) => role switch
+    {
+        BotRole.Top => 0,
+        BotRole.Jungle => 1,
+        BotRole.Mid => 2,
+        BotRole.Adc => 3,
+        BotRole.Support => 4,
+        _ => 5
+    };
+
+    private static string ShortRole(BotRole role) => role switch
+    {
+        BotRole.Top => "Top",
+        BotRole.Jungle => "Jg",
+        BotRole.Mid => "Mid",
+        BotRole.Adc => "Adc",
+        BotRole.Support => "Supp",
+        _ => role.ToString()
+    };
 
     private static Dictionary<int, int> MakeRunes(Build build, Random rng)
     {

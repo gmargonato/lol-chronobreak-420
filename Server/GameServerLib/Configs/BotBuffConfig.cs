@@ -84,7 +84,8 @@ public sealed class BotBuffConfig
             JungleDamageDealtPercent = F("jungleDamageDealtPercent"),
             JungleDamageTakenPercent = Math.Max(-90f, F("jungleDamageTakenPercent")),
         };
-        _logger.Info(config.Enabled ? $"AI buffs ON: {config}" : "AI buffs OFF (aiBuffs.enabled is false).");
+        _logger.Info(config.Enabled ? $"AI buffs: {config.FormatActiveSummary()}" : "AI buffs: off");
+        _logger.Debug(config.Enabled ? $"AI buffs detail: {config}" : "AI buffs OFF (aiBuffs.enabled is false).");
         return config;
     }
 
@@ -212,6 +213,31 @@ public sealed class BotBuffConfig
         Minion { Owner: Champion owner } => GenericBot.HasSmite(owner),
         _ => false
     };
+
+    /// <summary>Compact summary showing only non-zero modifiers, for the startup console line.</summary>
+    public string FormatActiveSummary()
+    {
+        var parts = new System.Collections.Generic.List<string>();
+        void Add(float v, string text) { if (v != 0) parts.Add(text); }
+        Add(HealthPercent, $"HP {HealthPercent:+0;-0}%");
+        Add(AttackDamagePercent, $"AD {AttackDamagePercent:+0;-0}%");
+        Add(AbilityPowerPercent, $"AP {AbilityPowerPercent:+0;-0}%");
+        Add(ArmorFlat, $"armor {ArmorFlat:+0;-0}");
+        Add(MagicResistFlat, $"MR {MagicResistFlat:+0;-0}");
+        Add(AttackSpeedPercent, $"AS {AttackSpeedPercent:+0;-0}%");
+        Add(MoveSpeedFlat, $"MS {MoveSpeedFlat:+0;-0}");
+        Add(CooldownReductionPercent, $"CDR {CooldownReductionPercent:+0;-0}%");
+        Add(HealthRegenPercent, $"HP regen {HealthRegenPercent:+0;-0}%");
+        Add(ManaRegenPercent, $"mana regen {ManaRegenPercent:+0;-0}%");
+        Add(GoldPer10Seconds, $"gold {GoldPer10Seconds:+0;-0}/10s");
+        Add(DamageDealtPercent, $"damage dealt {DamageDealtPercent:+0;-0}%");
+        Add(DamageTakenPercent, $"damage taken {DamageTakenPercent:+0;-0}%");
+        Add(ExperiencePercent, $"XP {ExperiencePercent:+0;-0}%");
+        Add(RespawnTimePercent, $"respawn {RespawnTimePercent:+0;-0}%");
+        Add(JungleDamageDealtPercent, $"jungle dealt {JungleDamageDealtPercent:+0;-0}%");
+        Add(JungleDamageTakenPercent, $"jungle taken {JungleDamageTakenPercent:+0;-0}%");
+        return parts.Count == 0 ? "defaults (all 0)" : string.Join(", ", parts);
+    }
 
     public override string ToString() =>
         $"health +{HealthPercent}%, AD +{AttackDamagePercent}%, AP +{AbilityPowerPercent}%, armor +{ArmorFlat}, MR +{MagicResistFlat}, " +
