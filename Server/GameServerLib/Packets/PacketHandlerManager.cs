@@ -55,6 +55,9 @@ namespace PacketDefinitions420
         }
         #endregion
 
+        /// <summary>Sees every packet object handed over for sending, whether or not a peer is there. For regression tests.</summary>
+        internal Action<int, BasePacket, Channel>? PacketSink;
+
         #region InstanceConstructor
         // should be one-to-one, no two users for the same Peer
         private readonly Peer[] _peers;
@@ -118,6 +121,7 @@ namespace PacketDefinitions420
 
         public bool SendPacket(int userId, BasePacket packet, Channel channelNo, PacketFlags flag = PacketFlags.RELIABLE)
         {
+            PacketSink?.Invoke(userId, packet, channelNo);
             OutPacketStream?.WriteLine(JsonConvert.SerializeObject(new LogObject(packet), Formatting.Indented, SerializerSettings));
             return SendPacket(userId, packet.GetBytes(), channelNo, flag);
         }
@@ -144,6 +148,7 @@ namespace PacketDefinitions420
         public bool BroadcastPacket(BasePacket packet, Channel channelNo, PacketFlags flag = PacketFlags.RELIABLE)
         {
             Log("BROADCAST", packet);
+            PacketSink?.Invoke(-1, packet, channelNo);
             return BroadcastPacket(packet.GetBytes(), channelNo, flag);
         }
         public bool BroadcastPacket(byte[] data, Channel channelNo, PacketFlags flag = PacketFlags.RELIABLE)

@@ -8,6 +8,8 @@
   <ItemGroup>
     <ProjectReference Include="../GameServerLib/GameServerLib.csproj" />
     <ProjectReference Include="../Content/CBProject-Converted/CBProject-Converted.csproj" />
+    <!-- WireTests plays real champions. -->
+    <ProjectReference Include="../Content/Chronobreak-Scripts/Chronobreak-Scripts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The client data writers, without the console server and its scripts. -->

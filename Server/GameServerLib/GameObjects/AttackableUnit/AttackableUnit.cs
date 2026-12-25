@@ -1410,7 +1410,13 @@ public class AttackableUnit : GameObject, IGoldOwner
     /// </summary>
     public virtual void StopMovement()
     {
-        // Stop movements are always networked.
+        // Clients already have a unit that stands where it stands. The attack code asks for a stop every tick between
+        // attacks, and each repeated stop packet cuts the unit's attack or cast animation off.
+        if (MovementParameters == null && Waypoints.Count == 1 && Waypoints[0] == Position)
+        {
+            return;
+        }
+
         _movementUpdated = true;
 
         if (MovementParameters != null)
