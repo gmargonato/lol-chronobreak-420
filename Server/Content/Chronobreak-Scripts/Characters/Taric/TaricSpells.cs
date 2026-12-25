@@ -446,7 +446,8 @@ namespace CharScripts
                 return;
             }
             // Checked every update so the armor comes back the moment W is off cooldown.
-            if (GetSlotSpellCooldownTime(owner, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) <= 0)
+            if (GetSlotSpellCooldownTime(owner, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) <= 0
+                && GetBuffCountFromCaster(owner, owner, nameof(Buffs.ShatterSelfBonus)) == 0)
             {
                 AddBuff(owner, owner, new Buffs.ShatterSelfBonus(), 1, 1, 25000, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
