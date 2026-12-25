@@ -139,6 +139,7 @@ namespace Spells
             float ap = GetFlatMagicDamageMod(owner);
             float baseDmg = data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (10f + 40f * rank); // 50/90/130/170/210
             float damage = baseDmg + bonusAd + ap * (data.Coefficient > 0 ? data.Coefficient : 1.0f);
+            if (IsBehind(target, owner)) damage *= 1.20f;
             float slowPct = (data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : (5f + 5f * rank)) / 100f; // 10..30%
             float slowDur = data.Effect5Amount[rank] > 0 ? data.Effect5Amount[rank] : 3f;
 
@@ -176,24 +177,52 @@ namespace Spells
             var data = spell.Data;
             float explosionDmg = (data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (150f + 150f * rank))
                 + GetFlatMagicDamageMod(owner) * (data.Coefficient > 0 ? data.Coefficient : 1.0f);
-            float shacoDr = (data.Effect3Amount[rank] > 0 ? data.Effect3Amount[rank] : 15f) / 100f;
 
             SpellEffectCreate(out _, out _, "HallucinatePoof.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 true, false, false, false, false);
 
-            AddBuff(owner, owner, new Buffs.HallucinateVanish(explosionDmg, shacoDr, spell), 1, 1, 0.5f,
+            AddBuff(owner, owner, new Buffs.HallucinateVanish(explosionDmg), 1, 1, 0.5f,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
     }
 
-    // ExtraSpell1 — Hallucinate (pet command / recast)
+    // ExtraSpell1 — Hallucinate (the clone's marker spell)
     public class Hallucinate : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
         };
+    }
+
+    // R recast while the clone lives: order it to move or attack.
+    public class HallucinateGuide : SpellScript
+    {
+        // Bots: the clone already fights on its own.
+        public override bool? BotWantsCast(AttackableUnit target) => false;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            DoesntBreakShields = true,
+            TriggersSpellCasts = false,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            Pet clone = owner.GetPet();
+            if (clone == null || clone.Stats.IsDead) return;
+
+            if (target != null && target != owner && target != clone && target.Team != owner.Team && !target.Stats.IsDead)
+            {
+                IssueOrder(clone, OrderType.PetHardAttack, target.Position3D, target);
+            }
+            else
+            {
+                IssueOrder(clone, OrderType.PetHardMove, GetSpellTargetPos(spell), null);
+            }
+        }
     }
 }
 
@@ -212,8 +241,8 @@ namespace Buffs
 
         public override void OnPreDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            if (target == null || IsDead(target)) return;
-            if (target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding) return;
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target == null || IsDead(target)) return;
+            if (ApiFunctionManager.IsStructure(target)) return;
 
             // IsBehind(target, owner) is true when owner is behind target
             if (IsBehind(target, owner))
@@ -374,7 +403,7 @@ namespace Buffs
                 var enemies = GetUnitsInArea(attacker, GetUnitPosition(owner), TriggerRadius,
                     SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                     default, true);
-                if (enemies.Any(u => !IsDead(u)))
+                if (enemies.Any(u => !IsDead(u) && !ApiFunctionManager.IsWard(u)))
                 {
                     triggered = true;
                     triggerTime = now;
@@ -387,7 +416,7 @@ namespace Buffs
 
                     foreach (var enemy in enemies)
                     {
-                        if (IsDead(enemy)) continue;
+                        if (IsDead(enemy) || ApiFunctionManager.IsWard(enemy)) continue;
                         BreakSpellShields(enemy);
                         ApplyFear(attacker, enemy, fearDuration);
                     }
@@ -406,7 +435,7 @@ namespace Buffs
                 var target = GetUnitsInArea(attacker, GetUnitPosition(owner), AttackRadius,
                     SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                     default, true)
-                    .Where(u => !IsDead(u))
+                    .Where(u => !IsDead(u) && !ApiFunctionManager.IsWard(u))
                     .OrderByDescending(u => u is Champion ? 1 : 0)
                     .ThenBy(u => DistanceBetweenObjects(owner, u))
                     .FirstOrDefault();
@@ -436,7 +465,7 @@ namespace Buffs
             BuffTextureName = "Jester_IncrediblyPrecise.dds",
         };
 
-        public override void OnUpdateStats() => IncPercentMovementSpeedMod(owner, -slowPct);
+        public override void OnUpdateStats() => IncPercentMultiplicativeMovementSpeedMod(owner, -slowPct);
     }
 
     public class TwoShivPoisonMiss : BuffScript
@@ -457,15 +486,8 @@ namespace Buffs
     public class HallucinateVanish : BuffScript
     {
         private readonly float explosionDmg;
-        private readonly float shacoDr;
-        private readonly Spell? originSpell;
 
-        public HallucinateVanish(float explosionDmg = 300f, float shacoDr = 0.15f, Spell? originSpell = null)
-        {
-            this.explosionDmg = explosionDmg;
-            this.shacoDr = shacoDr;
-            this.originSpell = originSpell;
-        }
+        public HallucinateVanish(float explosionDmg = 300f) => this.explosionDmg = explosionDmg;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -506,42 +528,14 @@ namespace Buffs
             {
                 // Full health would give the copy away.
                 IncHealth(clone, GetHealth(shaco) / GetMaxHealth(shaco) * GetMaxHealth(clone) - GetHealth(clone), clone);
-                AddBuff(shaco, clone, new HallucinateClone(explosionDmg), 1, 1, 18f,
+                // R commands the clone while it lives; HallucinateClone hands the ultimate back.
+                float cooldown = GetSlotSpellCooldownTime(shaco, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
+                SetSpell(shaco, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.HallucinateGuide));
+                SetSlotSpellCooldownTimeVer2(0f, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, shaco, false);
+
+                AddBuff(shaco, clone, new HallucinateClone(explosionDmg, GetGameTime() + cooldown), 1, 1, 18f,
                     BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-                AddBuff(shaco, shaco, new HallucinateOwnerDR(shacoDr, clone), 1, 1, 18f,
-                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
-        }
-    }
-
-    public class HallucinateOwnerDR : BuffScript
-    {
-        private readonly float dr;
-        private readonly AttackableUnit? clone;
-
-        public HallucinateOwnerDR(float dr = 0.15f, AttackableUnit? clone = null)
-        {
-            this.dr = dr;
-            this.clone = clone;
-        }
-
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            BuffName = "HallucinateOwnerDR",
-            BuffTextureName = "Jester_HallucinogenBomb.dds",
-        };
-
-        public override void OnUpdateActions()
-        {
-            if (clone == null || IsDead(clone))
-            {
-                SpellBuffRemoveCurrent(owner);
-            }
-        }
-
-        public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
-        {
-            damageAmount *= (1f - dr);
         }
     }
 
@@ -560,9 +554,14 @@ namespace Buffs
     {
         private readonly float explosionDmg;
         private EffectEmitter? fx;
+        private readonly float ultimateReadyAt;
         private bool detonated;
 
-        public HallucinateClone(float explosionDmg = 300f) => this.explosionDmg = explosionDmg;
+        public HallucinateClone(float explosionDmg = 300f, float ultimateReadyAt = 0f)
+        {
+            this.explosionDmg = explosionDmg;
+            this.ultimateReadyAt = ultimateReadyAt;
+        }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -579,7 +578,7 @@ namespace Buffs
 
         public override void OnPreDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            damageAmount *= 0.75f;
+            damageAmount *= ApiFunctionManager.IsStructure(target) ? 0.375f : 0.75f;
         }
 
         public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
@@ -591,6 +590,9 @@ namespace Buffs
         {
             fx?.SetToRemove();
             Detonate();
+            SetSpell(attacker, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.HallucinateFull));
+            SetSlotSpellCooldownTimeVer2(Math.Max(0f, ultimateReadyAt - GetGameTime()), 3, SpellSlotType.SpellSlots,
+                SpellbookType.SPELLBOOK_CHAMPION, attacker, false);
             if (!IsDead(owner))
             {
                 // Nothing else removes the clone when its time runs out.
