@@ -39,6 +39,32 @@ public static class Functions_CS
         return false;
     }
 
+    /// <summary>
+    /// ExecutePeriodically in seconds: lastTick is a game time as returned by GetGameTime(), so it may start at 0 or
+    /// at the current time. True once per interval, without drifting; executeImmediately only applies to a 0 start.
+    /// </summary>
+    public static bool ExecutePeriodicallySeconds(float interval, ref float lastTick, bool executeImmediately = false)
+    {
+        float now = Game.Time.GameTime / 1000f;
+        if (lastTick == 0)
+        {
+            lastTick = now;
+            return executeImmediately;
+        }
+        // Game time is summed frame by frame, so an interval can come out a hair short.
+        if (now - lastTick < interval - 0.001f)
+        {
+            return false;
+        }
+        lastTick += interval;
+        // More than a whole interval behind (the script did not run for a while): no burst of catch-up ticks.
+        if (now - lastTick >= interval)
+        {
+            lastTick = now;
+        }
+        return true;
+    }
+
     public static bool IsRanged(ObjAIBase ai)
     {
         return !ai.CharData.IsMelee;
