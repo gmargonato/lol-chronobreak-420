@@ -831,6 +831,11 @@ public class AttackableUnit : GameObject, IGoldOwner
 
         ConsumeShields(damageData);
 
+        if (!Stats.IsDead && damageData.Damage >= Stats.CurrentHealth)
+        {
+            ApiEventManager.OnLethalDamage.Publish(damageData.Target, damageData);
+        }
+
         Stats.CurrentHealth -= damageData.Damage;
 
         ApiEventManager.OnTakeDamage.Publish(damageData.Target, damageData);

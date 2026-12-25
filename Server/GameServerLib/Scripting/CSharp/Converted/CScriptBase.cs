@@ -68,6 +68,12 @@ public class CScriptBase : CInstance
     public virtual void OnPreDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource) { }
     public virtual void OnPreMitigationDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource) { }
     public virtual void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource) { }
+    /// <summary>
+    /// The owner is about to die from this hit, shields included: set damageAmount below its current health to save it.
+    /// </summary>
+    public virtual void OnLethalDamage(ObjAIBase attacker, ref float damageAmount, DamageType damageType,
+        DamageSource damageSource)
+    { }
     public virtual void OnTakeDamage(ObjAIBase attacker, ref float damageAmount, DamageType damageType,
         DamageSource damageSource)
     { }

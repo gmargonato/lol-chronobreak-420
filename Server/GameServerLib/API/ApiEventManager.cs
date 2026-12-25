@@ -133,6 +133,12 @@ namespace Chronobreak.GameServer.API
         public static DataOnlyDispatcher<AttackableUnit, DamageData> OnPreDealDamage = new();
         public static DataOnlyDispatcher<AttackableUnit, DamageData> OnPreMitigationDamage = new();
         public static DataOnlyDispatcher<AttackableUnit, DamageData> OnPreTakeDamage = new();
+        /// <summary>
+        /// Raised on the victim when the damage left after mitigation and shields would kill it. A listener prevents
+        /// the death by lowering <see cref="DamageData.Damage"/> below the victim's current health (or by raising that
+        /// health); with several listeners, check the hit is still lethal first.
+        /// </summary>
+        public static DataOnlyDispatcher<AttackableUnit, DamageData> OnLethalDamage = new();
         public static DataOnlyDispatcher<AttackableUnit, DamageData> OnTakeDamage = new();
         public static DataOnlyDispatcher<AttackableUnit, DamageData> OnDealDamage = new();
         #endregion

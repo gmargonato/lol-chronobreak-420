@@ -75,6 +75,15 @@ public class CScript : CScriptBase
                 data.Damage = damageAmount;
             });
         }
+        if (this.OnLethalDamage != base.OnLethalDamage)
+        {
+            ApiEventManager.OnLethalDamage.AddListener(this, owner, (data) =>
+            {
+                var damageAmount = data.Damage;
+                OnLethalDamage(data.Attacker as ObjAIBase, ref damageAmount, data.DamageType, data.DamageSource);
+                data.Damage = damageAmount;
+            });
+        }
         if (this.OnTakeDamage != base.OnTakeDamage)
         {
             ApiEventManager.OnTakeDamage.AddListener(this, owner, (data) =>
