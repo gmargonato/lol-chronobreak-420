@@ -151,6 +151,10 @@ internal static class WireTests
         That(back.Bounced, "A returning missile is marked as bounced.");
         Agrees(back, "Returning line missile");
         That(missile.TimeSinceCreation >= age + 0.29f, "The server still counts a returning missile's age from its launch.");
+        missile.Speed = 900;
+        var slowed = Resend(missile);
+        That(slowed.Speed == 900 && Math.Abs(new Vector2(slowed.Velocity.X, slowed.Velocity.Z).Length() - 900) < 1,
+            $"A missile whose speed a script set is described at that speed, not {slowed.Speed}.");
     }
 
     /// <summary>Instant spells whose missile is a second spell with its own wind-up, as in Riot's scripts.</summary>

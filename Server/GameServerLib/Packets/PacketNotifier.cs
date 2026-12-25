@@ -285,7 +285,7 @@ namespace PacketDefinitions420
                 EndPoint = m.EndPoint,
                 UnitPosition = m.CastInfo.Caster.GetPosition3D(), //TODO: Verify
                 TimeFromCreation = m.TimeSinceLegStart,
-                Speed = m.UseFixedTravelTime ? m.Speed : m.SpellOrigin.Data.MissileSpeed, // Preserve computed speed for fixed-duration returns.
+                Speed = m.Speed, // Its own, not the data's: fixed travel times and scripts change it. Acceleration is added by the client.
 
                 LifePercentage = (m.Lifetime > 0) ? m.TimeSinceCreation / m.Lifetime : 0,
                 TimedSpeedDelta = 0f,             //TODO: What should be here?
