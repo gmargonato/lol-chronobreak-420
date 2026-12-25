@@ -43,6 +43,8 @@ internal static class WireTests
         Approach(ashe);
         var arrow = Fire(ashe, () => WireSim.Attack(ashe, dummy))[0];
         That(arrow.TimeFromCreation < 0.02f, $"An attack missile is new when launched, not {arrow.TimeFromCreation:0.00} s old.");
+        // The target stands due east of the attacker.
+        That(arrow.Velocity.X > 0.99f * arrow.Speed, $"A targeted missile is launched toward its target, not {arrow.Velocity}.");
 
         var volley = WireSim.Learn(ashe, 1);
         Approach(ashe);

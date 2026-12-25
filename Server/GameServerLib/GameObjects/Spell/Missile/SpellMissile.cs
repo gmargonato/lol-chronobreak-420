@@ -78,6 +78,12 @@ public abstract class SpellMissile : GameObject
         StartPoint = castInfo.SpellCastLaunchPosition;
         EndPoint = castInfo.TargetPosition;
         TargetPosition = EndPoint.ToVector2();
+        // The launch is networked before the first Update, which would leave the default direction (map north).
+        Vector2 aim = (TargetUnit?.Position ?? TargetPosition) - Position;
+        if (aim != Vector2.Zero)
+        {
+            Direction = Vector2.Normalize(aim).ToVector3(0);
+        }
         Speed = UseFixedTravelTime ? Vector3.Distance(StartPoint, EndPoint) / spell.Data.MissileFixedTravelTime : spell.Data.MissileSpeed;
     }
 
