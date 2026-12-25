@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using GameServerCore;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
@@ -16,9 +17,6 @@ namespace Spells
     {
         public const SpellDataFlags Enemies =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
-
-        public static readonly Dictionary<uint, int> UltBoltHitIndex = new();
-        public static readonly Dictionary<uint, HashSet<uint>> UltBoltHitTargets = new();
 
         public static bool IsBuilding(AttackableUnit target) =>
             target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding;
@@ -36,7 +34,7 @@ namespace Spells
 
         public static void ApplyDeadlyVenom(ObjAIBase twitch, AttackableUnit target, int stacks = 1)
         {
-            if (target.Stats.IsDead || IsBuilding(target))
+            if (target.Stats.IsDead || IsBuilding(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
             }
@@ -143,6 +141,7 @@ namespace Spells
                     {
                         continue;
                     }
+                    BreakSpellShields(unit);
                     TwitchKit.ApplyDeadlyVenom(owner, unit, stacks);
                     AddBuff(owner, unit, new Buffs.TwitchVenomCaskDebuff(slowPercent), 1, 1, slowDuration,
                         BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
@@ -231,6 +230,7 @@ namespace Spells
                     continue;
                 }
                 float damage = Damage(rank, stacks);
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
 
                 Vector3 uPos = GetUnitPosition(unit);
@@ -284,38 +284,25 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
-        public override void SelfExecute()
-        {
-            TwitchKit.UltBoltHitIndex[owner.NetId] = 0;
-            TwitchKit.UltBoltHitTargets[owner.NetId] = new HashSet<uint>();
-        }
+        // Enemies already pierced, counted per bolt: several can be in the air at once.
+        private readonly ConditionalWeakTable<SpellMissile, StrongBox<int>> pierced = new();
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Stats.IsDead)
+            // Attack overrides collide with everything, Twitch and his allies included.
+            // Structures and wards are only hit when they are what he attacked.
+            bool attacked = missileNetworkID.CastInfo.Targets.Count > 0 && missileNetworkID.CastInfo.Targets[0].Unit == target;
+            if (!ApiFunctionManager.IsValidEnemyTarget(owner, target, attacked, attacked))
             {
                 return;
             }
-            if (!TwitchKit.UltBoltHitTargets.TryGetValue(owner.NetId, out var hitSet))
-            {
-                hitSet = TwitchKit.UltBoltHitTargets[owner.NetId] = new HashSet<uint>();
-            }
-            if (!hitSet.Add(target.NetId))
-            {
-                return;
-            }
-
-            int hitIdx = TwitchKit.UltBoltHitIndex.TryGetValue(owner.NetId, out int idx) ? idx : 0;
-            TwitchKit.UltBoltHitIndex[owner.NetId] = hitIdx + 1;
 
             // -20% damage per subsequent target hit, down to a minimum of 40%.
-            float multiplier = Math.Max(0.4f, 1f - 0.2f * hitIdx);
-            float baseDamage = GetBaseAttackDamage(owner);
+            float multiplier = Math.Max(0.4f, 1f - 0.2f * pierced.GetOrCreateValue(missileNetworkID).Value++);
 
-            ApplyDamage(attacker, target, baseDamage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK,
-                multiplier, 1, 1, false, false, attacker);
-
-            TwitchKit.ApplyDeadlyVenom(owner, target, 1);
+            // Deadly Venom comes from CharScriptTwitch.OnHitUnit, like any other attack.
+            ApplyDamage(attacker, target, GetBaseAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK,
+                multiplier, 0, 1, false, false, attacker);
 
             SpellEffectCreate(out _, out _, "Twitch_Base_R_Tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, target, false, target, default, default, target, default, default, true, false, false, false, false);
@@ -373,12 +360,8 @@ namespace Buffs
             {
                 return;
             }
-            int stacks = GetBuffCountFromCaster(owner, caster, nameof(DeadlyVenom));
-            if (stacks <= 0)
-            {
-                return;
-            }
-            float dmg = stacks * Spells.TwitchKit.DeadlyVenomDamagePerStack(caster);
+            // Every stack is a buff of its own with its own ticks, so each deals one stack's damage.
+            float dmg = Spells.TwitchKit.DeadlyVenomDamagePerStack(caster);
             ApplyDamage(caster, owner, dmg, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_PERIODIC, 1, 0, 0, false, false, caster);
         }
     }
