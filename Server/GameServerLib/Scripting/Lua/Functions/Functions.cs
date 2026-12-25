@@ -2054,7 +2054,9 @@ public static partial class Functions
         bool physicalShield = false
     )
     {
-        unit.SetShield(physicalShield, magicShield, 0, true);
+        // Only the caller's own share leaves the pool: other shields of the same kind stay on the unit.
+        float current = unit.GetShield(physicalShield, magicShield);
+        unit.IncShield(physicalShield, magicShield, -Math.Max(0, Math.Min(amount, current)), true);
     }
     #endregion
 
