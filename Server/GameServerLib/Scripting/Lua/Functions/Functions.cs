@@ -966,13 +966,15 @@ public static partial class Functions
     {
     }
 
+    /// <summary>Whether the viewer's team currently sees the target (fog of war, brush, stealth and reveals).</summary>
     [BBFunc(Dest = "Result")]
     public static bool CanSeeTarget(
         AttackableUnit viewer,
         AttackableUnit target
     )
     {
-        return true;
+        return viewer != null && target != null
+            && (viewer.Team == target.Team || target.IsVisibleByTeam(viewer.Team));
     }
 
     [BBFunc(Dest = "SkinID")]

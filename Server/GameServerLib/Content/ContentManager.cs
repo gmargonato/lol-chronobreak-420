@@ -465,6 +465,7 @@ internal class ContentManager
     }
     #endregion
     #region SpellData
+    // Read-only: the instance is cached and shared by every spell of this name, in this and later matches.
     internal static SpellData? GetSpellData(string spellName)
     {
         if (string.IsNullOrEmpty(spellName))
