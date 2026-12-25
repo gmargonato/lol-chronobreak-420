@@ -20,7 +20,7 @@ internal static class WireTests
     public static void Run()
     {
         sim = new WireSim([("Ashe", "BLUE"), ("Garen", "BLUE"), ("Garen", "RED"),
-            ("Ashe", "RED"), ("Sivir", "BLUE"), ("Draven", "BLUE"),
+            ("Ashe", "RED"), ("Sivir", "BLUE"), ("Caitlyn", "BLUE"), ("Draven", "BLUE"),
             .. ChildWindups.Select(s => s.Champion).Distinct().Select(c => (c, "BLUE"))]);
         ashe = WireSim.Champion("Ashe");
         garen = WireSim.Champion("Garen");
@@ -34,6 +34,39 @@ internal static class WireTests
         MissilesStartAtTheirLaunch();
         ChildMissilesHaveTheirWindup();
         BouncesDescribeTheirOwnStretch();
+        ABrokenWindupLeavesNoOrb();
+        AttackStopsBeforeTheCastThatBreaksIt();
+    }
+
+    private static void ABrokenWindupLeavesNoOrb()
+    {
+        var anivia = WireSim.Champion("Anivia");
+        var orb = WireSim.Learn(anivia, 0);
+        Approach(anivia);
+        orb.TryCast(dummy, dummy.Position3D, dummy.Position3D);
+        sim.Run(0.1f);
+        That(anivia.HasBuff("FlashFrost"), "The orb's state is kept through the wind-up.");
+        anivia.SetStatus(StatusFlags.CanCast, false);
+        sim.Run(0.4f);
+        That(!anivia.HasBuff("FlashFrost"), "A wind-up broken by crowd control gives the Q back.");
+        anivia.SetStatus(StatusFlags.CanCast, true);
+    }
+
+    private static void AttackStopsBeforeTheCastThatBreaksIt()
+    {
+        var unit = WireSim.Champion("Caitlyn");
+        var shot = WireSim.Learn(unit, 0);
+        Approach(unit);
+        int start = sim.Log.Count;
+        WireSim.Attack(unit, dummy);
+        sim.RunUntil(() => Count(sim.About(unit, start), "Basic_Attack") > 0);
+        sim.Run(0.05f);
+        shot.TryCast(dummy, dummy.Position3D, dummy.Position3D);
+        var sent = sim.About(unit, start);
+        int stop = sent.FindIndex(p => p.Kind.StartsWith("InstantStop"));
+        That(stop >= 0 && stop < sent.FindIndex(p => p.Kind.StartsWith("CastSpellAns")),
+            $"The broken attack is stopped before the cast is announced.\n{sim.Dump(unit, start)}");
+        WireSim.Stop(unit);
     }
 
     /// <summary>A client draws a missile from its start point for as long as the packet says it has flown.</summary>

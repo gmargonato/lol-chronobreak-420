@@ -507,6 +507,15 @@ namespace Buffs
             }
         }
 
+        // A wind-up broken by crowd control launches no orb: give the Q back.
+        public override void OnUpdateStats()
+        {
+            if (flashMissileId == null && owner is ObjAIBase ai && ai.CastSpell?.SpellName != nameof(Spells.FlashFrostSpell))
+            {
+                SpellBuffRemove(owner, nameof(FlashFrost), ai, 0);
+            }
+        }
+
         public override void OnMissileEnd(string spellName, Vector3 missileEndPosition)
         {
             if (spellName == nameof(Spells.FlashFrostSpell) && missileAlive)
