@@ -4,6 +4,7 @@
 // AlphaStrike.ini, Meditate.ini, WujuStyle.ini, Highlander.ini.
 // EffectNAmount is 1-based (index 0 is EffectNLevel0Amount).
 using System;
+using Chronobreak.GameServer.API;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 
 namespace Spells
@@ -44,7 +45,7 @@ namespace Spells
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
-                if (unit == target || IsDead(unit))
+                if (unit == target || IsDead(unit) || ApiFunctionManager.IsWard(unit))
                 {
                     continue;
                 }
@@ -94,7 +95,7 @@ namespace Spells
         }
     }
 
-    // ExtraSpell1. The passive applies the second hit directly so this does not replace the basic attack.
+    // ExtraSpell1. The fourth attack's animation: one normal attack here, the passive adds the second hit.
     public class MasterYiDoubleStrike : SpellScript
     {
         public static bool ScriptedAttack;
@@ -107,11 +108,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            ScriptedAttack = true;
-            float attack = GetTotalAttackDamage(owner);
-            ApplyDamage(attacker, target, attack, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, false, attacker);
-            ApplyDamage(attacker, target, attack * 0.5f, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_PROC, 1, 0, 0, false, true, attacker);
-            ScriptedAttack = false;
+            ApplyDamage(attacker, target, GetBaseAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 1, false, false, attacker);
         }
     }
 
@@ -164,7 +161,7 @@ namespace Spells
             }
             float heal = (baseHeal + GetFlatMagicDamageMod(owner) * apRatio) * (1f + missing);
             IncHealth(owner, heal, owner);
-            SpellEffectCreate(out _, out _, "Meditate_eff.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+            SpellEffectCreate(out _, out _, "Meditate_eff.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
         }
 
         public override void ChannelingCancelStop()
@@ -273,7 +270,7 @@ namespace Buffs
                     continue;
                 }
                 float damage = hitDamage;
-                if (unit is not Champion && unit is not BaseTurret)
+                if (unit is Minion && !ApiFunctionManager.IsWard(unit))
                 {
                     damage += minionBonus;
                 }
@@ -281,6 +278,7 @@ namespace Buffs
                 {
                     damage += GetTotalAttackDamage(yi) * critRatio;
                 }
+                Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.BreakSpellShields(unit);
                 ApplyDamage(yi, unit, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, true, yi);
             }
 
@@ -334,18 +332,10 @@ namespace Buffs
         {
             if (damage > 0 && !IsDead(owner))
             {
-                ApplyDamage(attacker, owner, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_PROC, 1, 0, 0, false, true, attacker);
-                if (SpellBuffCount(attacker, nameof(WujuStyleSuperChargedVisual), attacker) > 0)
-                {
-                    int eRank = GetSlotSpellLevel(attacker, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-                    if (eRank > 0)
-                    {
-                        eRank = System.Math.Clamp(eRank, 1, 5);
-                        var eData = attacker.Spells.E.Data;
-                        float trueDamage = eData.Effect3Amount[eRank] + GetTotalAttackDamage(attacker) * (eData.Effect2Amount[eRank] / 100f);
-                        ApplyDamage(attacker, owner, trueDamage, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_PROC, 1, 0, 0, false, true, attacker);
-                    }
-                }
+                // A second attack, so that on-hit effects (Wuju Style, items) apply to it too.
+                Spells.MasterYiDoubleStrike.ScriptedAttack = true;
+                ApplyDamage(attacker, owner, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, true, attacker);
+                Spells.MasterYiDoubleStrike.ScriptedAttack = false;
                 int qRank = GetSlotSpellLevel(attacker, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
                 if (qRank > 0)
                 {
@@ -368,6 +358,10 @@ namespace Buffs
             BuffName = "DoubleStrikeReady",
             BuffTextureName = "MasterYi_DoubleStrike.dds",
         };
+
+        public override void OnUpdateStats() => OverrideAutoAttack(0, SpellSlotType.ExtraSlots, owner, 1, false);
+
+        public override void OnDeactivate(bool expired) => RemoveOverrideAutoAttack(owner, false);
     }
 
     public class DoubleStrikeStacks : BuffScript
@@ -402,6 +396,11 @@ namespace Buffs
 
         public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
+            if (damageType == DamageType.DAMAGE_TYPE_TRUE)
+            {
+                turretHit = false;
+                return;
+            }
             float amount = turretHit && damageSource == DamageSource.DAMAGE_SOURCE_ATTACK ? reduction * 0.5f : reduction;
             turretHit = false;
             damageAmount *= 1f - amount;
@@ -425,7 +424,7 @@ namespace Buffs
                 return;
             }
             rank = System.Math.Clamp(rank, 1, 5);
-            IncPercentPhysicalDamageMod(owner, yi.Spells.E.Data.Effect1Amount[rank] / 100f);
+            IncPercentTotalAttackDamage(owner, yi.Spells.E.Data.Effect1Amount[rank] / 100f);
         }
     }
 
@@ -439,7 +438,8 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult == HitResult.HIT_Dodge || hitResult == HitResult.HIT_Miss)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult == HitResult.HIT_Dodge || hitResult == HitResult.HIT_Miss
+                || ApiFunctionManager.IsStructure(target))
             {
                 return;
             }
@@ -480,7 +480,7 @@ namespace Buffs
 
         public override bool OnAllowAdd(ObjAIBase attacker, BuffType type, string scriptName, int maxStack, ref float duration)
         {
-            if (owner.Team != attacker.Team && type == BuffType.SLOW)
+            if (attacker != null && owner.Team != attacker.Team && type == BuffType.SLOW)
             {
                 return false;
             }
@@ -574,7 +574,8 @@ namespace Buffs
             int stacks = SpellBuffCount(owner, nameof(DoubleStrikeStacks), yi);
             if (stacks >= 3)
             {
-                SpellBuffRemove(owner, nameof(DoubleStrikeStacks), yi);
+                // All three: SpellBuffRemove takes only one stack.
+                Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.SpellBuffRemoveStacks(owner, yi, nameof(DoubleStrikeStacks), 0);
                 SpellBuffRemove(owner, nameof(DoubleStrikeReady), yi);
                 float strike = damageAmount;
                 if (hitResult == HitResult.HIT_Critical)
@@ -613,7 +614,8 @@ namespace CharScripts
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || Spells.MasterYiDoubleStrike.ScriptedAttack)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || Spells.MasterYiDoubleStrike.ScriptedAttack
+                || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
             {
                 return;
             }
