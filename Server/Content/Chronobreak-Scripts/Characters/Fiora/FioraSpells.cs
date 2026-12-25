@@ -16,8 +16,6 @@ namespace Spells
 
         public const SpellDataFlags EnemyChamps = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes;
 
-        public static readonly HashSet<uint> StruckDanceTargets = new();
-
         public static Vector2 StopShort(AttackableUnit from, AttackableUnit to)
         {
             Vector2 delta = to.Position - from.Position;
@@ -61,6 +59,7 @@ namespace Spells
             Vector2 dest = StopShort(caster, victim);
             if (Vector2.Distance(caster.Position, dest) < 15f)
             {
+                BreakSpellShields(victim);
                 ApplyDamage(caster, victim, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, caster);
                 return;
             }
@@ -137,6 +136,7 @@ namespace Spells
             int rank = System.Math.Clamp(owner.Spells.W.Level, 1, 5);
             // Reflect uses the parent W spell (Effect3 + Coefficient AP), not the missile's own numbers.
             float damage = data.Effect3Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
         }
     }
@@ -213,45 +213,19 @@ namespace Spells
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
             int rank = System.Math.Clamp(level, 1, 3);
-            FioraKit.StruckDanceTargets.Clear();
             AddBuff(attacker, owner, new Buffs.FioraDance(target, rank), 1, 1, 3f,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
     }
 
+    // ExtraSpell2. FioraDanceStrike.ini is self-targeted, so casting it at a victim would hit Fiora:
+    // Buffs.FioraDance deals the strikes itself.
     public class FioraDanceStrike : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
-            IsDamagingSpell = true,
         };
-
-        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
-        {
-            if (IsDead(target))
-            {
-                return;
-            }
-            var data = owner.Spells.R.Data;
-            int rank = System.Math.Clamp(owner.Spells.R.Level, 1, 3);
-            float bonusAd = GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner);
-            float damage = data.Effect2Amount[rank] + bonusAd * data.Coefficient;
-            float repeatRatio = data.Effect3Amount[rank] > 0f ? data.Effect3Amount[rank] / 100f : 0.4f;
-            if (!FioraKit.StruckDanceTargets.Add(target.NetId))
-            {
-                damage *= repeatRatio;
-            }
-
-            Vector2 delta = target.Position - owner.Position;
-            float dist = delta.Length();
-            Vector2 land = dist < 1f
-                ? target.Position
-                : target.Position + delta / dist * (target.CollisionRadius + 175f);
-            TeleportToPosition(owner, land.ToVector3(owner.Position3D.Y));
-            FaceDirection(owner, target.Position3D);
-            ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
-        }
     }
 }
 
@@ -314,6 +288,7 @@ namespace Buffs
                 if (Vector2.Distance(owner.Position, _victim.Position) <= gap)
                 {
                     var caster = (ObjAIBase)owner;
+                    BreakSpellShields(_victim);
                     ApplyDamage(caster, _victim, _damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, caster);
                 }
             }
@@ -339,7 +314,11 @@ namespace Buffs
             float cd = fiora.Spells.Q.Data.Cooldown[rank] * (1f + GetPercentCooldownMod(fiora));
             CreateTimer(0.05f, () =>
             {
-                SetSlotSpellCooldownTime(fiora, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, cd);
+                // A first Lunge cast in those 50 ms owns the slot again: leave its recast open.
+                if (GetBuffCountFromCaster(fiora, fiora, nameof(FioraQCD)) == 0)
+                {
+                    SetSlotSpellCooldownTime(fiora, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, cd);
+                }
             }, false);
         }
     }
@@ -358,18 +337,24 @@ namespace Buffs
 
         public override void OnBeingHit(ObjAIBase hitter, ref float damageAmount, DamageType damageType, DamageSource damageSource, HitResult hitResult)
         {
-            if (_used || damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || owner is not ObjAIBase fiora)
+            if (_used || damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || owner is not ObjAIBase fiora
+                || !CanBeParried(hitter))
             {
                 return;
             }
             _used = true;
             damageAmount = 0;
             CancelAutoAttack(hitter, true);
-            int slot = hitter is BaseTurret ? 4 : 3;
             int rank = System.Math.Clamp(fiora.Spells.W.Level, 1, 5);
-            SpellCast(fiora, hitter, hitter.Position3D, hitter.Position3D, slot, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+            SpellCast(fiora, hitter, hitter.Position3D, hitter.Position3D, 3, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
             SpellBuffRemoveCurrent(owner);
         }
+
+        // Riposte works against champions, large monsters and large minions.
+        static bool CanBeParried(ObjAIBase hitter) =>
+            hitter is Champion
+            || (hitter.CharData.UnitTags & (UnitTag.Monster_Large | UnitTag.Monster_Epic
+                | UnitTag.Minion_Lane_Siege | UnitTag.Minion_Lane_Super)) != 0;
     }
 
     public class FioraRiposteBuff : BuffScript
@@ -469,6 +454,7 @@ namespace Buffs
     {
         readonly AttackableUnit _primary;
         readonly int _rank;
+        readonly HashSet<uint> _struck = new();
         int _done;
         float _next = 0.35f;
 
@@ -515,32 +501,58 @@ namespace Buffs
 
         void Strike()
         {
-            if (owner is not ObjAIBase fiora || _done >= 5 || _primary == null || IsDead(_primary))
+            if (owner is not ObjAIBase fiora)
+            {
+                return;
+            }
+            var data = fiora.Spells.R.Data;
+            int strikes = data.Effect1Amount[_rank] > 0 ? (int)data.Effect1Amount[_rank] : 5;
+            var pool = GetUnitsInArea(fiora, fiora.Position3D, 400f, Spells.FioraKit.EnemyChamps)
+                .Where(unit => unit is Champion && ApiFunctionManager.IsValidEnemyTarget(fiora, unit))
+                .ToList();
+            bool primaryUp = _primary != null && ApiFunctionManager.IsValidEnemyTarget(fiora, _primary);
+            if (_done >= strikes || (!primaryUp && pool.Count == 0))
             {
                 SpellBuffRemoveCurrent(owner);
                 return;
             }
             _done++;
+            // The first and last strikes go to the primary target; a dead one hands the rest to the others.
             AttackableUnit victim = _primary;
-            int strikes = fiora.Spells.R.Data.Effect1Amount[_rank] > 0
-                ? (int)fiora.Spells.R.Data.Effect1Amount[_rank]
-                : 5;
-            if (_done > 1 && _done < strikes)
+            bool bookend = _done == 1 || _done == strikes;
+            if (pool.Count > 0 && (!primaryUp || !bookend))
             {
-                var pool = GetUnitsInArea(fiora, fiora.Position3D, 400f, Spells.FioraKit.EnemyChamps)
-                    .Where(unit => unit is Champion && unit != fiora && !IsDead(unit))
-                    .ToList();
-                if (pool.Count > 0)
-                {
-                    victim = pool[System.Random.Shared.Next(pool.Count)];
-                }
+                victim = pool[System.Random.Shared.Next(pool.Count)];
             }
-            int rank = System.Math.Clamp(fiora.Spells.R.Level, 1, 3);
-            SpellCast(fiora, victim, victim.Position3D, victim.Position3D, 1, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false);
+            Hit(fiora, victim);
             if (_done >= strikes)
             {
                 SpellBuffRemoveCurrent(owner);
             }
+        }
+
+        void Hit(ObjAIBase fiora, AttackableUnit target)
+        {
+            var data = fiora.Spells.R.Data;
+            float bonusAd = GetTotalAttackDamage(fiora) - GetBaseAttackDamage(fiora);
+            float damage = data.Effect2Amount[_rank] + bonusAd * data.Coefficient;
+            if (!_struck.Add(target.NetId))
+            {
+                damage *= data.Effect3Amount[_rank] > 0f ? data.Effect3Amount[_rank] / 100f : 0.4f;
+            }
+
+            Vector2 delta = target.Position - fiora.Position;
+            float dist = delta.Length();
+            Vector2 land = dist < 1f
+                ? target.Position
+                : target.Position + delta / dist * (target.CollisionRadius + 175f);
+            TeleportToPosition(fiora, land.ToVector3(fiora.Position3D.Y));
+            FaceDirection(fiora, target.Position3D);
+            SpellEffectCreate(out _, out _, "Fiora_Dance_tar.troy", default, GetTeamID_CS(fiora), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, fiora, false, target, default, default, target, default, default, true, false, false, false, false);
+            BreakSpellShields(target);
+            // Attack damage source: every strike applies on-hit effects.
+            ApplyDamage(fiora, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, true, fiora);
         }
 
         void Lock(bool state)
@@ -576,7 +588,7 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
-            if (ExecutePeriodically(1f, ref _tick, false) && !IsDead(owner))
+            if (ExecutePeriodically(1f, ref _tick, true) && !IsDead(owner))
             {
                 IncHealth(owner, (7f + GetLevel(owner)) / 6f, owner);
             }
@@ -597,7 +609,7 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
-            if (ExecutePeriodically(1f, ref _tick, false) && !IsDead(owner))
+            if (ExecutePeriodically(1f, ref _tick, true) && !IsDead(owner))
             {
                 IncHealth(owner, (7f + GetLevel(owner)) / 6f, owner);
             }
@@ -626,7 +638,8 @@ namespace CharScripts
 
         public override void OnDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            if (damageAmount <= 0f || target == null || target.Team == owner.Team)
+            if (damageAmount <= 0f || target == null || target.Team == owner.Team
+                || ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
             }
