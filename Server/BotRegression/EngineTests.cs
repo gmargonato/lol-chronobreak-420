@@ -44,6 +44,7 @@ internal static class EngineTests
             TotalAttackDamage();
             LethalDamage();
             WardDamage();
+            EmptySlots();
             SlotTargeting();
             PassablePosition();
             Geometry();
@@ -269,6 +270,16 @@ internal static class EngineTests
         Hit(DamageSource.DAMAGE_SOURCE_ATTACK);
         Hit(DamageSource.DAMAGE_SOURCE_ATTACK, DamageResultType.RESULT_CRITICAL);
         That(ward.Stats.CurrentHealth == 1, "Every basic attack takes exactly 1 health from a placed ward");
+    }
+
+    // Scripts ask about the slots of whoever killed or cast; a minion or monster has none of them.
+    private static void EmptySlots()
+    {
+        var unit = Unit<LaneMinion>(Order);
+        Set(unit, "Spells", new SpellInventory(unit));
+        That(GetSlotSpellName(unit, 0) == "" && GetSlotSpellCooldownTime(unit, 0) == 0
+            && GetSlotSpellLevel(unit, 0) == 0 && GetCastRange(unit, 0, SpellSlotType.SpellSlots) == 0,
+            "An empty spell slot reads as no name, cooldown, level or range");
     }
 
     private static void LethalDamage()

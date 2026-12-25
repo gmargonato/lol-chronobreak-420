@@ -763,7 +763,7 @@ public static partial class Functions
     )
     {
         int slot = ConvertAPISlot(spellSlot, slotType, spellbookType);
-        return owner.Spells[slot].SpellName;
+        return owner.Spells[slot]?.SpellName ?? ""; // Not every unit fills every slot.
     }
     public static float GetSlotSpellCooldownTime(
         ObjAIBase owner,
@@ -774,7 +774,7 @@ public static partial class Functions
     )
     {
         int slot = ConvertAPISlot(spellSlot, slotType, spellbookType);
-        return owner.Spells[slot].CurrentCooldown;
+        return owner.Spells[slot]?.CurrentCooldown ?? 0;
     }
     public static int GetSlotSpellLevel(
         ObjAIBase owner,
@@ -785,7 +785,7 @@ public static partial class Functions
     )
     {
         int slot = ConvertAPISlot(spellSlot, slotType, spellbookType);
-        return owner.Spells[slot].Level;
+        return owner.Spells[slot]?.Level ?? 0;
     }
 
     [BBFunc]
@@ -2027,7 +2027,7 @@ public static partial class Functions
     )
     {
         int slot = ConvertAPISlot(slotNumber, slotType);
-        return spellSlotOwner.Spells[slot].CastRange;
+        return spellSlotOwner.Spells[slot]?.CastRange ?? 0;
     }
 
     #region Shields
