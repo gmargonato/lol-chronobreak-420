@@ -21,8 +21,9 @@ namespace Spells
         public const SpellDataFlags EnemyChampions =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes;
 
-        public static bool IsBuilding(AttackableUnit target) =>
-            target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding;
+        // Structures and wards take neither the fling nor the on-hit procs.
+        public static bool IsStructureOrWard(AttackableUnit target) =>
+            ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target);
     }
 
     // Passive slot — Chosen of the Storm logic lives in CharScriptVolibear and Buffs.VolibearPassiveHeal.
@@ -96,7 +97,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Stats.IsDead || VolibearKit.IsBuilding(target))
+            if (target.Stats.IsDead || ApiFunctionManager.IsStructure(target))
             {
                 return;
             }
@@ -106,9 +107,7 @@ namespace Spells
             float baseDamage = data.Effect3Amount[rank];
             float bonusHpPct = (data.Effect4Amount[rank] > 0f ? data.Effect4Amount[rank] : 15f) / 100f;
 
-            int champLevel = GetLevel(owner);
-            float baseHealth = owner.CharData.BaseHp + owner.Stats.HealthPerLevel * (champLevel - 1);
-            float bonusHealth = Math.Max(0f, owner.Stats.HealthPoints.Total - baseHealth);
+            float bonusHealth = GetFlatHPPoolMod(owner);
 
             float missingHpPct = 1f - Math.Clamp(GetHealthPercent(target), 0f, 1f);
             float totalDamage = (baseDamage + bonusHealth * bonusHpPct) * (1f + missingHpPct);
@@ -146,7 +145,7 @@ namespace Spells
 
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, 425f, VolibearKit.Enemies, default, true))
             {
-                if (unit.Stats.IsDead || VolibearKit.IsBuilding(unit))
+                if (!ApiFunctionManager.IsValidEnemyTarget(owner, unit))
                 {
                     continue;
                 }
@@ -314,7 +313,7 @@ namespace Buffs
 
             foreach (AttackableUnit unit in GetUnitsInArea(voli, voli.Position3D, 2000f, Spells.VolibearKit.EnemyChampions, default, true))
             {
-                if (unit.Stats.IsDead)
+                if (unit.Stats.IsDead || !CanSeeTarget(voli, unit))
                 {
                     continue;
                 }
@@ -338,7 +337,7 @@ namespace Buffs
             {
                 return;
             }
-            if (Spells.VolibearKit.IsBuilding(target))
+            if (Spells.VolibearKit.IsStructureOrWard(target))
             {
                 return;
             }
@@ -516,7 +515,7 @@ namespace Buffs
             {
                 return;
             }
-            if (Spells.VolibearKit.IsBuilding(target))
+            if (Spells.VolibearKit.IsStructureOrWard(target))
             {
                 return;
             }
@@ -534,7 +533,7 @@ namespace Buffs
                 float bestDist = float.MaxValue;
                 foreach (AttackableUnit unit in GetUnitsInArea(voli, current.Position3D, 300f, Spells.VolibearKit.Enemies, default, true))
                 {
-                    if (unit.Stats.IsDead || Spells.VolibearKit.IsBuilding(unit) || hit.Contains(unit.NetId))
+                    if (!ApiFunctionManager.IsValidEnemyTarget(voli, unit) || hit.Contains(unit.NetId))
                     {
                         continue;
                     }
@@ -584,7 +583,8 @@ namespace CharScripts
 
         private void TryTriggerPassive()
         {
-            if (owner.Stats.IsDead)
+            // On a lethal hit OnTakeDamage runs before IsDead is set: don't spend the cooldown dying.
+            if (owner.Stats.IsDead || owner.Stats.CurrentHealth <= 0f)
             {
                 return;
             }
