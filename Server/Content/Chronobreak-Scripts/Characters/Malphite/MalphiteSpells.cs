@@ -23,11 +23,15 @@ namespace Spells
             int rank = System.Math.Clamp(level, 1, 5);
             var data = spell.Data;
             float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            BreakSpellShields(target);
             ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, attacker);
             // Effect2 is the percent of the target's move speed that is stolen. Effect3 is the duration.
-            float steal = data.Effect2Amount[rank] / 100f;
-            AddBuff(attacker, target, new Buffs.SeismicShardBuff(steal), 1, 1, data.Effect3Amount[rank],
+            float stolen = GetMovementSpeed(target) * (data.Effect2Amount[rank] / 100f);
+            AddBuff(attacker, target, new Buffs.SeismicShardBuff(stolen), 1, 1, data.Effect3Amount[rank],
                 BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+            // His share sits on him, so it lasts its full time even if the target dies.
+            AddBuff(owner, owner, new Buffs.SeismicShardHaste(stolen), 1, 1, data.Effect3Amount[rank],
+                BuffAddType.REPLACE_EXISTING, BuffType.HASTE, 0, true, false, false);
         }
     }
 
@@ -158,12 +162,11 @@ namespace Buffs
 {
     public class SeismicShardBuff : BuffScript
     {
-        private readonly float stealFraction;
-        private float stolen;
+        private readonly float stolen;
 
-        public SeismicShardBuff(float stealFraction = 0)
+        public SeismicShardBuff(float stolen = 0)
         {
-            this.stealFraction = stealFraction;
+            this.stolen = stolen;
         }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -176,15 +179,33 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            // Snapshot the target's move speed. Malphite gains that much; the target loses it.
-            stolen = GetMovementSpeed(owner) * stealFraction;
             ApplyAssistMarker(attacker, owner, 10);
         }
 
         public override void OnUpdateStats()
         {
             IncFlatMovementSpeedMod(owner, -stolen);
-            IncFlatMovementSpeedMod(attacker, stolen);
+        }
+    }
+
+    public class SeismicShardHaste : BuffScript
+    {
+        private readonly float stolen;
+
+        public SeismicShardHaste(float stolen = 0)
+        {
+            this.stolen = stolen;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "SeismicShardBuff",
+            BuffTextureName = "Malphite_SeismicShard.dds",
+        };
+
+        public override void OnUpdateStats()
+        {
+            IncFlatMovementSpeedMod(owner, stolen);
         }
     }
 
@@ -263,7 +284,8 @@ namespace Buffs
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, ref HitResult hitResult)
         {
-            if (target is BaseTurret || damageSource != DamageSource.DAMAGE_SOURCE_ATTACK)
+            if (ApiFunctionManager.IsStructure(target) || damageSource != DamageSource.DAMAGE_SOURCE_ATTACK
+                || hitResult == HitResult.HIT_Dodge || hitResult == HitResult.HIT_Miss)
             {
                 return;
             }
@@ -350,7 +372,8 @@ namespace Buffs
         public override bool OnAllowAdd(ObjAIBase attacker, BuffType type, string scriptName, int maxStack, ref float duration)
         {
             return type is not (BuffType.SNARE or BuffType.CHARM or BuffType.SLOW or BuffType.FEAR
-                or BuffType.SLEEP or BuffType.STUN or BuffType.TAUNT or BuffType.SUPPRESSION or BuffType.SILENCE);
+                or BuffType.SLEEP or BuffType.STUN or BuffType.TAUNT or BuffType.SUPPRESSION or BuffType.SILENCE
+                or BuffType.KNOCKUP or BuffType.KNOCKBACK);
         }
     }
 
@@ -420,6 +443,17 @@ namespace Buffs
             shieldHealth = GetMaxHealth(owner) * 0.1f;
             SpellBuffRemove(owner, nameof(MalphiteShieldRemoval), (ObjAIBase)owner, 0);
             IncreaseShield(owner, shieldHealth, true, true);
+        }
+
+        // 10s without damage tops the shield back up, also when only part of it was spent.
+        public override void OnUpdateActions()
+        {
+            float full = GetMaxHealth(owner) * 0.1f;
+            if (shieldHealth < full && SpellBuffCount(owner, nameof(MalphiteShieldBeenHit), (ObjAIBase)owner) == 0)
+            {
+                IncreaseShield(owner, full - shieldHealth, true, true);
+                shieldHealth = full;
+            }
         }
 
         public override void OnDeactivate(bool expired)
