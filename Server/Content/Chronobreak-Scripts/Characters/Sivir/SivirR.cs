@@ -63,6 +63,7 @@ namespace Buffs
         private readonly float finalMoveSpeed;
         private readonly float decayTime;
         private float lastTimeExecuted;
+        private float burstEndTime;
 
         public OnTheHunt(float initialMoveSpeed = 0, float finalMoveSpeed = 0, float decayTime = 1)
         {
@@ -78,6 +79,7 @@ namespace Buffs
 
         public override void OnActivate()
         {
+            burstEndTime = GetGameTime() + decayTime;
             RefreshAllies();
         }
 
@@ -100,7 +102,7 @@ namespace Buffs
             foreach (AttackableUnit unit in GetUnitsInArea((ObjAIBase)owner, owner.Position3D, 1000,
                 SpellDataFlags.AffectFriends | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.NotAffectSelf, default, true))
             {
-                AddBuff(attacker, unit, new OnTheHuntAuraBuff(initialMoveSpeed, finalMoveSpeed, decayTime), 1, 1,
+                AddBuff(attacker, unit, new OnTheHuntAuraBuff(initialMoveSpeed, finalMoveSpeed, burstEndTime), 1, 1,
                     duration, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
         }
@@ -121,13 +123,13 @@ namespace Buffs
 
         private readonly float initialMoveSpeed;
         private readonly float finalMoveSpeed;
-        private readonly float decayTime;
+        private readonly float burstEndTime;
 
-        public OnTheHuntAuraBuff(float initialMoveSpeed = 0, float finalMoveSpeed = 0, float decayTime = 1)
+        public OnTheHuntAuraBuff(float initialMoveSpeed = 0, float finalMoveSpeed = 0, float burstEndTime = 0)
         {
             this.initialMoveSpeed = initialMoveSpeed;
             this.finalMoveSpeed = finalMoveSpeed;
-            this.decayTime = decayTime <= 0 ? 1 : decayTime;
+            this.burstEndTime = burstEndTime;
         }
 
         public override void OnActivate()
@@ -137,7 +139,7 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            float moveSpeed = lifeTime < decayTime ? initialMoveSpeed : finalMoveSpeed;
+            float moveSpeed = GetGameTime() < burstEndTime ? initialMoveSpeed : finalMoveSpeed;
             IncPercentMovementSpeedMod(owner, moveSpeed);
         }
     }

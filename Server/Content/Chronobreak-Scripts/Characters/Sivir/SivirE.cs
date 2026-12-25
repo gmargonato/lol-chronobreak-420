@@ -61,7 +61,8 @@ namespace Buffs
             return true;
         }
 
-        public override void OnUpdateStats()
+        // Every tick (not with the slower stat update), so the shield is gone right after the blocked spell.
+        public override void OnUpdateActions()
         {
             if (willRemove)
             {
@@ -76,7 +77,7 @@ namespace Buffs
 
         public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            if (willRemove)
+            if (willRemove && damageSource != DamageSource.DAMAGE_SOURCE_ATTACK)
             {
                 damageAmount = 0;
             }
