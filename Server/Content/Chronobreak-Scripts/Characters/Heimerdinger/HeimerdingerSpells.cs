@@ -1,5 +1,9 @@
 // Patch 4.20 Gold Standard implementation for Heimerdinger (3.13 rework).
 // Verified against 4.20 INI data (HeimerdingerQ/W/E/R + ExtraSpells) and fontconfig_en_US.txt.
+using Chronobreak.GameServer.GameObjects.SpellNS;
+using Chronobreak.GameServer.GameObjects.SpellNS.Missile;
+using System.Runtime.CompilerServices;
+using Chronobreak.GameServer.API;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 
@@ -7,6 +11,10 @@ namespace Spells
 {
     public static class HeimerdingerKit
     {
+        // Free extra slots that the turret beams are cast from.
+        public const int BeamSlot = 10;
+        public const int ApexBeamSlot = 11;
+
         public const SpellDataFlags Enemies =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectMinions | SpellDataFlags.AffectNeutral;
 
@@ -45,7 +53,15 @@ namespace Spells
             return true;
         }
 
-        public static void FireMicroRocketWave(ObjAIBase heimer, Vector3 targetPos, int rank, bool upgraded, int rRank, Dictionary<uint, int> hitCounts)
+        // Rocket hits of the latest W cast, per target.
+        private static readonly ConditionalWeakTable<ObjAIBase, Dictionary<uint, int>> RocketHits = new();
+
+        // Rockets that already exploded but are not removed yet.
+        private static readonly ConditionalWeakTable<SpellMissile, object> SpentRockets = new();
+
+        public static void ResetRocketHits(ObjAIBase heimer) => RocketHits.GetOrCreateValue(heimer).Clear();
+
+        public static void FireMicroRocketWave(ObjAIBase heimer, Vector3 targetPos, int rank, bool upgraded)
         {
             Vector2 origin = heimer.Position;
             Vector2 target2D = new Vector2(targetPos.X, targetPos.Z);
@@ -68,8 +84,35 @@ namespace Spells
 
             // 5 rockets with lateral offsets along Heimer's perpendicular axis.
             float[] offsets = { -90f, -45f, 0f, 45f, 90f };
-            float ap = GetFlatMagicDamageMod(heimer);
+            int slot = upgraded ? 6 : 3; // HeimerdingerWAttack2Ult / HeimerdingerWAttack2
 
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                Vector2 spawn2D = origin + right * offsets[i];
+                Vector2 dir2D = convergePoint - spawn2D;
+                dir2D = dir2D.LengthSquared() > 0.01f ? Vector2.Normalize(dir2D) : forward;
+                Vector2 end2D = spawn2D + dir2D * 1325f;
+                Vector3 spawnPos = new Vector3(spawn2D.X, heimer.Position3D.Y, spawn2D.Y);
+                Vector3 endPos = new Vector3(end2D.X, heimer.Position3D.Y, end2D.Y);
+
+                SpellCast(heimer, default, endPos, endPos, slot, SpellSlotType.ExtraSlots,
+                    rank, true, true, false, false, false, true, spawnPos);
+            }
+        }
+
+        public static void RocketHit(ObjAIBase heimer, AttackableUnit unit, SpellMissile missile, bool upgraded)
+        {
+            // Rockets stop on the first enemy unit and fly through everything else.
+            if (missile == null || SpentRockets.TryGetValue(missile, out _) || !ApiFunctionManager.IsValidEnemyTarget(heimer, unit))
+            {
+                return;
+            }
+            SpentRockets.Add(missile, null);
+            missile.SetToRemove();
+
+            int rank = System.Math.Clamp(GetSlotSpellLevel(heimer, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
+            int rRank = System.Math.Clamp(GetSlotSpellLevel(heimer, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 3);
+            float ap = GetFlatMagicDamageMod(heimer);
             var wData = heimer.Spells.W.Data;
             var rData = heimer.Spells.R.Data;
             float firstDmg = upgraded
@@ -81,41 +124,72 @@ namespace Spells
             float maxChampDmg = upgraded
                 ? rData.Effect5Amount[rRank] + ap * 1.83f
                 : wData.Effect6Amount[rank] + ap * 0.93f;
-            float repeatMinionDmg = firstDmg * 0.60f;
 
-            // Spawn 5 rocket projectiles using invisible flying dummies so each rocket stops on first enemy hit.
-            for (int i = 0; i < offsets.Length; i++)
+            var hitCounts = RocketHits.GetOrCreateValue(heimer);
+            hitCounts.TryGetValue(unit.NetId, out int hits);
+            hitCounts[unit.NetId] = hits + 1;
+
+            float dmg = firstDmg;
+            if (hits > 0)
             {
-                Vector2 spawn2D = origin + right * offsets[i];
-                Vector2 dir2D = convergePoint - spawn2D;
-                dir2D = dir2D.LengthSquared() > 0.01f ? Vector2.Normalize(dir2D) : forward;
-                Vector3 spawnPos = new Vector3(spawn2D.X, heimer.Position3D.Y, spawn2D.Y);
-                Vector3 dir3D = new Vector3(dir2D.X, 0f, dir2D.Y);
-
-                Minion rocket = SpawnMinion(
-                    "HiddenMinion",
-                    "TestCube",
-                    "idle.lua",
-                    spawnPos,
-                    heimer.Team,
-                    false,
-                    true,
-                    false,
-                    true,
-                    true,
-                    true,
-                    0f,
-                    false,
-                    true,
-                    heimer as Champion);
-                SetTargetable(rocket, false);
-                SetInvulnerable(rocket, true);
-                SetNoRender(rocket, true);
-
-                AddBuff(heimer, rocket,
-                    new Buffs.HeimerdingerRocketProjectile(dir3D, 1400f, 1325f, firstDmg, repeatChampDmg, repeatMinionDmg, maxChampDmg, upgraded, hitCounts),
-                    1, 1, 1.1f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+                // Champions and large monsters share the capped repeat damage; minions take 60%.
+                if (unit is Champion || unit.Team == TeamId.TEAM_NEUTRAL)
+                {
+                    float prevTotal = firstDmg + (hits - 1) * repeatChampDmg;
+                    dmg = System.Math.Max(0f, System.Math.Min(repeatChampDmg, maxChampDmg - prevTotal));
+                }
+                else
+                {
+                    dmg = firstDmg * 0.60f;
+                }
             }
+
+            if (dmg > 0f)
+            {
+                if (hits == 0) BreakSpellShields(unit);
+                ApplyDamage(heimer, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, heimer);
+            }
+            SpellEffectCreate(out _, out _, "HeimerHitconfirm.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, heimer, false, unit, default, default, unit, default, default, true, false, false, false, false);
+        }
+
+        private sealed record Grenade(int Rank, bool Upgraded, int RRank, Vector3 Dir, int Bounces, HashSet<uint> AlreadyDamaged);
+
+        // Grenades in the air, keyed by the invisible unit marking where each one lands.
+        private static readonly ConditionalWeakTable<AttackableUnit, Grenade> Grenades = new();
+
+        public static void LobGrenade(ObjAIBase heimer, Vector3 from, Vector3 to, int rank, bool upgraded, int rRank,
+            Vector3 dir, int bounces, HashSet<uint> alreadyDamaged)
+        {
+            Minion marker = SpawnMinion("HiddenMinion", "TestCube", "idle.lua", to, heimer.Team,
+                false, true, false, true, true, true, 0f, false, true, heimer as Champion);
+            SetTargetable(marker, false);
+            SetInvulnerable(marker, true);
+            SetNoRender(marker, true);
+            Grenades.AddOrUpdate(marker, new Grenade(rank, upgraded, rRank, dir, bounces, alreadyDamaged));
+            // Removes the marker if the grenade never arrives.
+            AddBuff(heimer, marker, new Buffs.HeimerdingerEGrenadeFlight(), 1, 1, 3f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+
+            SpellCast(heimer, marker, marker.Position3D, marker.Position3D, 0, SpellSlotType.ExtraSlots,
+                rank, true, true, false, false, false, true, from);
+        }
+
+        public static void GrenadeLanded(ObjAIBase heimer, AttackableUnit marker)
+        {
+            if (!Grenades.TryGetValue(marker, out var g))
+            {
+                return;
+            }
+            Grenades.Remove(marker);
+            Vector3 impactPos = marker.Position3D;
+            DetonateGrenade(heimer, impactPos, g.Rank, g.Upgraded, g.RRank, g.AlreadyDamaged);
+            if (g.Upgraded && g.Bounces > 1)
+            {
+                LobGrenade(heimer, impactPos, impactPos + g.Dir * 300f, g.Rank, true, g.RRank, g.Dir, g.Bounces - 1, g.AlreadyDamaged);
+            }
+            KillUnit(marker, heimer);
         }
 
         public static void DetonateGrenade(ObjAIBase heimer, Vector3 pos, int rank, bool upgraded, int rRank, HashSet<uint>? alreadyDamaged = null)
@@ -194,18 +268,19 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
+        // Without a turret kit the key does nothing, unless UPGRADE!!! supplies the Apex Turret.
+        public override bool CanCast() =>
+            GetBuffCountFromCaster(owner, owner, nameof(Buffs.HeimerdingerR)) > 0
+            || Buffs.HeimerdingerQAmmo.HasKit(owner.NetId);
+
         public override void SelfExecute()
         {
             int rank = System.Math.Clamp(level, 1, 5);
             bool upgraded = HeimerdingerKit.ConsumeUpgrade(owner, out int rRank);
 
-            if (!upgraded)
+            if (!upgraded && !Buffs.HeimerdingerQAmmo.TryConsumeKit(owner.NetId))
             {
-                if (!Buffs.HeimerdingerQAmmo.TryConsumeKit(owner.NetId))
-                {
-                    IncPAR(owner, spell.Data.ManaCost[rank], PrimaryAbilityResourceType.MANA);
-                    return;
-                }
+                return;
             }
 
             Vector3 targetPos = GetCastSpellTargetPos(spell);
@@ -217,7 +292,7 @@ namespace Spells
                 targetPos = owner.Position3D + dir * range;
             }
 
-            string model = upgraded ? "HeimerTYellow" : "HeimerTBlue";
+            string model = upgraded ? "HeimerTBlue" : "HeimerTYellow";
             string name = upgraded ? "H-28Q Apex Turret" : "H-28G Evolution Turret";
             Minion turret = SpawnMinion(
                 name,
@@ -240,15 +315,12 @@ namespace Spells
 
             float ap = GetFlatMagicDamageMod(owner);
             int champLvl = System.Math.Max(1, GetLevel(owner));
-            float bonusHp = upgraded
+            float maxHp = upgraded
                 ? 450f + champLvl * 50f + ap * 0.50f
                 : 150f + champLvl * 25f + ap * 0.50f;
-            float currentMax = GetMaxHealth(turret, PrimaryAbilityResourceType.MANA);
-            if (bonusHp > currentMax)
-            {
-                IncPermanentFlatHPPoolMod(turret, bonusHp - currentMax);
-                IncHealth(turret, bonusHp, turret);
-            }
+            // The turret models come with 10000 health: set the real amount.
+            IncPermanentFlatHPPoolMod(turret, maxHp - GetMaxHealth(turret, PrimaryAbilityResourceType.MANA));
+            IncHealth(turret, maxHp, turret);
 
             if (!upgraded)
             {
@@ -278,15 +350,15 @@ namespace Spells
             FaceDirection(owner, targetPos);
             bool upgraded = HeimerdingerKit.ConsumeUpgrade(owner, out int rRank);
 
-            var hitCounts = new Dictionary<uint, int>();
+            HeimerdingerKit.ResetRocketHits(owner);
             if (!upgraded)
             {
-                HeimerdingerKit.FireMicroRocketWave(owner, targetPos, rank, false, rRank, hitCounts);
+                HeimerdingerKit.FireMicroRocketWave(owner, targetPos, rank, false);
             }
             else
             {
                 // Fire 4 waves of 5 rockets over 0.6s (at 0s, 0.2s, 0.4s, 0.6s).
-                AddBuff(owner, owner, new Buffs.HeimerdingerWUltBarrage(targetPos, rank, rRank, hitCounts),
+                AddBuff(owner, owner, new Buffs.HeimerdingerWUltBarrage(targetPos, rank),
                     1, 1, 0.75f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             }
         }
@@ -320,30 +392,8 @@ namespace Spells
             }
 
             bool upgraded = HeimerdingerKit.ConsumeUpgrade(owner, out int rRank);
-            float travelTime = System.Math.Clamp(dist / 1200f, 0.2f, 0.8f);
-
-            Minion dummy = SpawnMinion(
-                "HiddenMinion",
-                "TestCube",
-                "idle.lua",
-                targetPos,
-                owner.Team,
-                false,
-                true,
-                false,
-                true,
-                true,
-                true,
-                0f,
-                false,
-                true,
-                owner as Champion);
-            SetTargetable(dummy, false);
-            SetInvulnerable(dummy, true);
-            SetNoRender(dummy, true);
-
-            AddBuff(owner, dummy, new Buffs.HeimerdingerEGrenadeFlight(rank, upgraded, rRank, dir, upgraded ? 3 : 1, new HashSet<uint>()),
-                1, 1, travelTime, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            HeimerdingerKit.LobGrenade(owner, owner.Position3D, targetPos, rank, upgraded, rRank, dir,
+                upgraded ? 3 : 1, new HashSet<uint>());
         }
     }
 
@@ -375,16 +425,117 @@ namespace Spells
 
     // ExtraSpells & Dummy Spells referenced in Heimerdinger.ini (override CBProject fallbacks).
     public class HeimerdingerPassive : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
-    public class HeimerdingerESpell : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
+    // ExtraSpell1: the lobbed grenade.
+    public class HeimerdingerESpell : SpellScript
+    {
+        // The landing marker cannot be targeted, so say the grenade may still hit it.
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            OverrideFlags = SpellDataFlags.InstantCast | SpellDataFlags.AffectFriends | SpellDataFlags.AffectMinions
+                | SpellDataFlags.AffectUntargetable,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
+            => HeimerdingerKit.GrenadeLanded(owner, target);
+    }
+
     public class HeimerdingerESpellSlow : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
     public class HeimerdingerESpellFast : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
     public class HeimerdingerESpell_ult : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
     public class HeimerdingerESpell_ult2 : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
     public class HeimerdingerESpell_ult3 : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
     public class HeimerdingerWAttack : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
-    public class HeimerdingerWAttack2 : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
+    // ExtraSpell4 / ExtraSpell7: one micro-rocket.
+    public class HeimerdingerWAttack2 : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false, IsDamagingSpell = true };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
+            => HeimerdingerKit.RocketHit(owner, target, missile, upgraded: false);
+    }
     public class HeimerdingerWAttack_Ult : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
-    public class HeimerdingerWAttack2Ult : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
+    public class HeimerdingerWAttack2Ult : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false, IsDamagingSpell = true };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
+            => HeimerdingerKit.RocketHit(owner, target, missile, upgraded: true);
+    }
+    // Turret cannon shots. The turret casts them; Heimerdinger is credited with the damage.
+    public class HeimerTYellowBasicAttack : SpellScript
+    {
+        public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
+        {
+            if (owner is not Minion { Owner: ObjAIBase heimer } turret)
+            {
+                return;
+            }
+            SpellEffectCreate(out _, out _, "Heimerdinger_Base_Q_Turret_Tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, turret, false, target, default, default, target, default, default, true, false, false, false, false);
+            int rank = System.Math.Clamp(GetSlotSpellLevel(heimer, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
+            var data = heimer.Spells.Q.Data;
+            ApplyDamage(heimer, target, data.Effect1Amount[rank] + GetFlatMagicDamageMod(heimer) * data.Coefficient,
+                DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, heimer);
+        }
+    }
+
+    // The Apex Turret's shots splash and slow.
+    public class HeimerTBlueBasicAttack : SpellScript
+    {
+        public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
+        {
+            if (owner is not Minion { Owner: ObjAIBase heimer } turret)
+            {
+                return;
+            }
+            SpellEffectCreate(out _, out _, "Heimerdinger_Base_Q_Turret_Tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, turret, false, target, default, default, target, default, default, true, false, false, false, false);
+            int rRank = System.Math.Clamp(GetSlotSpellLevel(heimer, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 3);
+            var data = heimer.Spells.R.Data;
+            float dmg = data.Effect7Amount[rRank] + GetFlatMagicDamageMod(heimer) * data.Coefficient2;
+            foreach (var unit in GetUnitsInArea(heimer, target.Position3D, 175f, HeimerdingerKit.Enemies, default, true))
+            {
+                if (!ApiFunctionManager.IsValidEnemyTarget(heimer, unit)) continue;
+                ApplyDamage(heimer, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, heimer);
+                AddBuff(heimer, unit, new Buffs.HeimerdingerESlow(-0.25f), 1, 1, 2f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+            }
+        }
+    }
+
+    // The turrets' charged beam, a line that passes through everything.
+    public class HeimerdingerTurretEnergyBlast : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false, IsDamagingSpell = true };
+
+        protected virtual bool Apex => false;
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
+        {
+            if (!ApiFunctionManager.IsValidEnemyTarget(owner, target))
+            {
+                return;
+            }
+            int rank = System.Math.Clamp(GetSlotSpellLevel(owner, Apex ? 3 : 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, Apex ? 3 : 5);
+            float ap = GetFlatMagicDamageMod(owner);
+            float dmg = Apex
+                ? owner.Spells.R.Data.Effect1Amount[rank] + ap * owner.Spells.R.Data.Coefficient
+                : owner.Spells.Q.Data.Effect2Amount[rank] + ap * owner.Spells.Q.Data.Coefficient2;
+            ApplyDamage(owner, target, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                1, 0, 0, false, false, owner);
+            string hitFx = Apex ? "Heimerdinger_Base_R_MegaTurret_Charged_Tar.troy" : "Heimerdinger_Base_Q_Turret_Charged_Tar.troy";
+            SpellEffectCreate(out _, out _, hitFx, default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true, false, false, false, false);
+        }
+    }
+
+    public class HeimerdingerTurretBigEnergyBlast : HeimerdingerTurretEnergyBlast
+    {
+        protected override bool Apex => true;
+    }
+
     public class HeimerdingerUltQDummySpell : HeimerdingerQ { }
     public class HeimerdingerUltWDummySpell : HeimerdingerW { }
     public class HeimerdingerUltEDummySpell : HeimerdingerE { }
@@ -477,6 +628,11 @@ namespace Buffs
         private static readonly Dictionary<uint, HeimerdingerQAmmo> Instances = new();
         private int kits = 1;
         private float lastRecharge;
+
+        public static bool HasKit(uint netId)
+        {
+            return Instances.TryGetValue(netId, out var inst) && inst.kits > 0;
+        }
 
         public static bool TryConsumeKit(uint netId)
         {
@@ -640,34 +796,12 @@ namespace Buffs
             lastAttack = now;
             FaceDirection(owner, cannonTarget.Position3D);
 
-            float ap = GetFlatMagicDamageMod(attacker);
-            if (!upgraded)
+            if (owner is ObjAIBase turret)
             {
-                var qData = attacker.Spells.Q.Data;
-                float dmg = qData.Effect1Amount[qRank] + ap * qData.Coefficient;
-                ApplyDamage(attacker, cannonTarget, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
-                    1, 0, 0, false, false, attacker);
-                SpellEffectCreate(out _, out _, "Heimerdinger_Base_Q_Turret_Tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                    TeamId.TEAM_UNKNOWN, default, owner, false, cannonTarget, default, default, cannonTarget, default, default, true, false, false, false, false);
-                float chargeGain = qRank;
-                beamCharge = System.Math.Min(100f, beamCharge + chargeGain);
+                turret.Spells[(int)SpellSlotType.BasicAttackNormalSlots].TryCast(cannonTarget, cannonTarget.Position3D,
+                    cannonTarget.Position3D, 1, true, true);
             }
-            else
-            {
-                var rData = attacker.Spells.R.Data;
-                float dmg = rData.Effect7Amount[rRank] + ap * rData.Coefficient2;
-                SpellEffectCreate(out _, out _, "Heimerdinger_Base_Q_Turret_Tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                    TeamId.TEAM_UNKNOWN, default, owner, false, cannonTarget, default, default, cannonTarget, default, default, true, false, false, false, false);
-                foreach (var unit in GetUnitsInArea(attacker, cannonTarget.Position3D, 175f, Spells.HeimerdingerKit.Enemies, default, true))
-                {
-                    if (IsDead(unit)) continue;
-                    ApplyDamage(attacker, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                        1, 0, 0, false, false, attacker);
-                    AddBuff(attacker, unit, new HeimerdingerESlow(-0.25f), 1, 1, 2f,
-                        BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
-                }
-                beamCharge = System.Math.Min(100f, beamCharge + 20f);
-            }
+            beamCharge = System.Math.Min(100f, beamCharge + (upgraded ? 20f : qRank));
         }
 
         public override void OnDeactivate(bool expired)
@@ -682,19 +816,22 @@ namespace Buffs
 
         private AttackableUnit? FindTarget(float range)
         {
+            // Whatever Heimerdinger is attacking comes first, then champions, then the nearest unit.
+            AttackableUnit? preferred = attacker.TargetUnit;
+            if (preferred != null && ApiFunctionManager.IsValidEnemyTarget(attacker, preferred)
+                && DistanceBetweenObjects(owner, preferred) <= range)
+            {
+                return preferred;
+            }
+
             AttackableUnit? best = null;
             float bestDist = float.MaxValue;
             foreach (var unit in GetUnitsInArea(attacker, owner.Position3D, range, Spells.HeimerdingerKit.Enemies, default, true))
             {
-                if (IsDead(unit)) continue;
+                if (!ApiFunctionManager.IsValidEnemyTarget(attacker, unit)) continue;
                 float d = DistanceBetweenObjects(owner, unit);
                 // Prioritize champions over minions.
-                if (unit is Champion && (best is not Champion || d < bestDist))
-                {
-                    best = unit;
-                    bestDist = d;
-                }
-                else if (best is not Champion && d < bestDist)
+                if ((unit is Champion && best is not Champion) || (unit is Champion == best is Champion && d < bestDist))
                 {
                     best = unit;
                     bestDist = d;
@@ -709,127 +846,11 @@ namespace Buffs
             Vector2 start = owner.Position;
             Vector2 dir = new Vector2(targetPos.X - start.X, targetPos.Z - start.Y);
             if (dir.LengthSquared() < 0.01f) return;
-            dir = Vector2.Normalize(dir);
-
-            float ap = GetFlatMagicDamageMod(attacker);
-            float dmg = upgraded
-                ? attacker.Spells.R.Data.Effect1Amount[rRank] + ap * attacker.Spells.R.Data.Coefficient
-                : attacker.Spells.Q.Data.Effect2Amount[qRank] + ap * attacker.Spells.Q.Data.Coefficient2;
-
-            string hitFx = upgraded ? "Heimerdinger_Base_R_MegaTurret_Charged_Tar.troy" : "Heimerdinger_Base_Q_Turret_Charged_Tar.troy";
-            foreach (var unit in GetUnitsInArea(attacker, owner.Position3D, 1000f, Spells.HeimerdingerKit.Enemies, default, true))
-            {
-                if (IsDead(unit)) continue;
-                Vector2 rel = unit.Position - start;
-                float proj = Vector2.Dot(rel, dir);
-                if (proj < 0f || proj > 1000f) continue;
-                float perp = System.MathF.Abs(rel.X * dir.Y - rel.Y * dir.X);
-                if (perp <= 75f + unit.CollisionRadius)
-                {
-                    ApplyDamage(attacker, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                        1, 0, 0, false, false, attacker);
-                    SpellEffectCreate(out _, out _, hitFx, default, TeamId.TEAM_UNKNOWN, 0, 0,
-                        TeamId.TEAM_UNKNOWN, default, owner, false, unit, default, default, unit, default, default, true, false, false, false, false);
-                }
-            }
-        }
-    }
-
-    public class HeimerdingerRocketProjectile : BuffScript
-    {
-        private readonly Vector3 dir;
-        private readonly float speed;
-        private readonly float maxRange;
-        private readonly float firstDmg;
-        private readonly float repeatChampDmg;
-        private readonly float repeatMinionDmg;
-        private readonly float maxChampDmg;
-        private readonly bool upgraded;
-        private readonly Dictionary<uint, int> hitCounts;
-        private float traveled;
-        private float lastTime;
-        private bool detonated;
-
-        public HeimerdingerRocketProjectile(
-            Vector3 dir, float speed, float maxRange,
-            float firstDmg, float repeatChampDmg, float repeatMinionDmg, float maxChampDmg,
-            bool upgraded, Dictionary<uint, int> hitCounts)
-        {
-            this.dir = dir;
-            this.speed = speed;
-            this.maxRange = maxRange;
-            this.firstDmg = firstDmg;
-            this.repeatChampDmg = repeatChampDmg;
-            this.repeatMinionDmg = repeatMinionDmg;
-            this.maxChampDmg = maxChampDmg;
-            this.upgraded = upgraded;
-            this.hitCounts = hitCounts;
-        }
-
-        public override void OnActivate()
-        {
-            lastTime = GetGameTime();
-        }
-
-        public override void OnUpdateActions()
-        {
-            if (detonated || IsDead(owner))
-            {
-                return;
-            }
-            float now = GetGameTime();
-            float dt = System.Math.Max(0f, now - lastTime);
-            lastTime = now;
-
-            float step = speed * dt;
-            traveled += step;
-            Vector3 nextPos = owner.Position3D + dir * step;
-            TeleportToPosition(owner, nextPos);
-
-            foreach (var unit in GetUnitsInArea(attacker, nextPos, 65f, Spells.HeimerdingerKit.Enemies, default, true))
-            {
-                if (unit == attacker || IsDead(unit)) continue;
-                detonated = true;
-                hitCounts.TryGetValue(unit.NetId, out int hits);
-                hitCounts[unit.NetId] = hits + 1;
-
-                float dmg;
-                if (hits == 0)
-                {
-                    dmg = firstDmg;
-                }
-                else if (unit is Champion)
-                {
-                    float prevTotal = firstDmg + (hits - 1) * repeatChampDmg;
-                    dmg = System.Math.Max(0f, System.Math.Min(repeatChampDmg, maxChampDmg - prevTotal));
-                }
-                else
-                {
-                    dmg = repeatMinionDmg;
-                }
-
-                if (dmg > 0f)
-                {
-                    if (hits == 0) BreakSpellShields(unit);
-                    ApplyDamage(attacker, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                        1, 0, 0, false, false, attacker);
-                }
-                SpellEffectCreate(out _, out _, "HeimerHitconfirm.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                    TeamId.TEAM_UNKNOWN, default, attacker, false, unit, default, default, unit, default, default, true, false, false, false, false);
-                SpellBuffRemoveCurrent(owner);
-                return;
-            }
-
-            if (traveled >= maxRange)
-            {
-                detonated = true;
-                SpellBuffRemoveCurrent(owner);
-            }
-        }
-
-        public override void OnDeactivate(bool expired)
-        {
-            Spells.HeimerdingerKit.KillUnit(owner, attacker);
+            Vector2 end2D = start + Vector2.Normalize(dir) * 1000f;
+            Vector3 end = new Vector3(end2D.X, owner.Position3D.Y, end2D.Y);
+            // Cast through Heimerdinger: the turret's own spell slots are never ticked, so they stay disabled.
+            int slot = upgraded ? Spells.HeimerdingerKit.ApexBeamSlot : Spells.HeimerdingerKit.BeamSlot;
+            SpellCast(attacker, default, end, end, slot, SpellSlotType.ExtraSlots, 1, true, true, false, false, false, true, owner.Position3D);
         }
     }
 
@@ -837,17 +858,13 @@ namespace Buffs
     {
         private readonly Vector3 targetPos;
         private readonly int rank;
-        private readonly int rRank;
-        private readonly Dictionary<uint, int> hitCounts;
         private int wavesFired;
         private float lastWave;
 
-        public HeimerdingerWUltBarrage(Vector3 targetPos, int rank, int rRank, Dictionary<uint, int> hitCounts)
+        public HeimerdingerWUltBarrage(Vector3 targetPos, int rank)
         {
             this.targetPos = targetPos;
             this.rank = rank;
-            this.rRank = rRank;
-            this.hitCounts = hitCounts;
         }
 
         public override void OnActivate()
@@ -871,62 +888,13 @@ namespace Buffs
             if (owner is not ObjAIBase heimer || IsDead(heimer)) return;
             lastWave = GetGameTime();
             wavesFired++;
-            Spells.HeimerdingerKit.FireMicroRocketWave(heimer, targetPos, rank, true, rRank, hitCounts);
+            Spells.HeimerdingerKit.FireMicroRocketWave(heimer, targetPos, rank, true);
         }
     }
 
     public class HeimerdingerEGrenadeFlight : BuffScript
     {
-        private readonly int rank;
-        private readonly bool upgraded;
-        private readonly int rRank;
-        private readonly Vector3 dir;
-        private readonly int bouncesRemaining;
-        private readonly HashSet<uint> alreadyDamaged;
-
-        public HeimerdingerEGrenadeFlight(int rank, bool upgraded, int rRank, Vector3 dir, int bouncesRemaining, HashSet<uint> alreadyDamaged)
-        {
-            this.rank = rank;
-            this.upgraded = upgraded;
-            this.rRank = rRank;
-            this.dir = dir;
-            this.bouncesRemaining = bouncesRemaining;
-            this.alreadyDamaged = alreadyDamaged;
-        }
-
-        public override void OnDeactivate(bool expired)
-        {
-            Vector3 impactPos = owner.Position3D;
-            Spells.HeimerdingerKit.DetonateGrenade(attacker, impactPos, rank, upgraded, rRank, alreadyDamaged);
-
-            if (upgraded && bouncesRemaining > 1)
-            {
-                Vector3 nextPos = impactPos + dir * 300f;
-                Minion next = SpawnMinion(
-                    "HiddenMinion",
-                    "TestCube",
-                    "idle.lua",
-                    nextPos,
-                    attacker.Team,
-                    false,
-                    true,
-                    false,
-                    true,
-                    true,
-                    true,
-                    0f,
-                    false,
-                    true,
-                    attacker as Champion);
-                SetTargetable(next, false);
-                SetInvulnerable(next, true);
-                SetNoRender(next, true);
-                AddBuff(attacker, next, new HeimerdingerEGrenadeFlight(rank, true, rRank, dir, bouncesRemaining - 1, alreadyDamaged),
-                    1, 1, 0.30f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-            }
-
-            Spells.HeimerdingerKit.KillUnit(owner, attacker);
-        }
+        public override void OnDeactivate(bool expired) => Spells.HeimerdingerKit.KillUnit(owner, attacker);
     }
 
     public class HeimerdingerESlow : BuffScript
@@ -1016,6 +984,8 @@ namespace CharScripts
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+            SetSpell(owner, Spells.HeimerdingerKit.BeamSlot, SpellSlotType.ExtraSlots, SpellbookType.SPELLBOOK_CHAMPION, "HeimerdingerTurretEnergyBlast");
+            SetSpell(owner, Spells.HeimerdingerKit.ApexBeamSlot, SpellSlotType.ExtraSlots, SpellbookType.SPELLBOOK_CHAMPION, "HeimerdingerTurretBigEnergyBlast");
             AddBuff(owner, owner, new Buffs.HeimerdingerPassive(), 1, 1, 25000,
                 BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
         }
