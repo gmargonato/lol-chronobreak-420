@@ -72,8 +72,6 @@ public abstract class SpellMissile : GameObject
         IsServerOnly = spell.Data.MissileEffect != "";
         SpellOrigin = spell;
         CastInfo = castInfo;
-        // Not in OnSpawn: that runs once per viewer, possibly much later, or never when no player sees the missile.
-        CreationTime = Game.Time.GameTime / 1000f;
         Flags = flags;
 
         TargetUnit = castInfo.Target?.Unit;
@@ -81,6 +79,15 @@ public abstract class SpellMissile : GameObject
         EndPoint = castInfo.TargetPosition;
         TargetPosition = EndPoint.ToVector2();
         Speed = UseFixedTravelTime ? Vector3.Distance(StartPoint, EndPoint) / spell.Data.MissileFixedTravelTime : spell.Data.MissileSpeed;
+    }
+
+    // A cast creates its missile when the windup starts and adds it when the windup ends. Its age counts from the launch:
+    // counted from the cast, clients skipped it ahead by the windup and its lifetime and acceleration ran early.
+    // Not in OnSpawn: that runs once per viewer, possibly much later, or never when no player sees the missile.
+    internal override void OnAdded()
+    {
+        base.OnAdded();
+        CreationTime = Game.Time.GameTime / 1000f;
     }
 
     protected override void OnSpawn(int userId, TeamId team, bool doVision)

@@ -1,6 +1,7 @@
 using System.Numerics;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using GameServerCore.Enums;
+using LeaguePackets.Game;
 using static Check;
 
 /// <summary>What a client is told, and in which order, while real champions walk, attack and cast.</summary>
@@ -26,6 +27,27 @@ internal static class WireTests
         StandingAttackerSendsNoMovement(garen);
         StopIsSentBeforeAttackAndCast();
         NoAttackStopWithoutAnAttack();
+        MissilesStartAtTheirLaunch();
+    }
+
+    private static List<MissileReplication> Fire(ObjAIBase unit, Action order)
+    {
+        int from = sim.Log.Count;
+        order();
+        sim.RunUntil(() => sim.About(unit, from).Any(p => p.Kind.StartsWith("Missile")));
+        return sim.About(unit, from).Select(p => p.Packet).OfType<MissileReplication>().ToList();
+    }
+
+    private static void MissilesStartAtTheirLaunch()
+    {
+        Approach(ashe);
+        var arrow = Fire(ashe, () => WireSim.Attack(ashe, dummy))[0];
+        That(arrow.TimeFromCreation < 0.02f, $"An attack missile is new when launched, not {arrow.TimeFromCreation:0.00} s old.");
+
+        var volley = WireSim.Learn(ashe, 1);
+        Approach(ashe);
+        var spell = Fire(ashe, () => volley.TryCast(dummy, dummy.Position3D, dummy.Position3D))[0];
+        That(spell.TimeFromCreation < 0.02f, $"A spell missile is new when launched, not {spell.TimeFromCreation:0.00} s old.");
     }
 
     private static void NoAttackStopWithoutAnAttack()
