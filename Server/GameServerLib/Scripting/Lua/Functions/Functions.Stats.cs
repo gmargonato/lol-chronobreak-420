@@ -42,6 +42,15 @@ public static partial class Functions
         target.Stats.AttackDamage.IncPercentBonusPerm(delta);
     }
 
+    /// <summary>
+    /// Raises total (base + bonus) attack damage by a fraction, e.g. 0.2f; reapply every OnUpdateStats.
+    /// IncPercentPhysicalDamageMod only raises bonus AD.
+    /// </summary>
+    public static void IncPercentTotalAttackDamage(AttackableUnit target, float delta)
+    {
+        target.Stats.AttackDamage.IncPercentTotal(delta);
+    }
+
     public static float GetDodge(AttackableUnit target)
     {
         return target.Stats.DodgeChance.Total;

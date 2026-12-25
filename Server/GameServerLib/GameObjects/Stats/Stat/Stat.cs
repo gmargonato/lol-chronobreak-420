@@ -43,7 +43,7 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
             _percentBonusPerm -= statModifier._percentBonus;
         }
 
-        internal void ResetToPermanent()
+        internal virtual void ResetToPermanent()
         {
             _baseFlatTemp = 0;
             _basePercentTemp = 0;

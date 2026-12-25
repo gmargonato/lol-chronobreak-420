@@ -44,9 +44,24 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
         [JO(MS.OptIn)]
         public class ADStat : SimpleStat
         {
-            public float Total => _totalBase + _totalBonus;
+            // Raises base and bonus AD alike; what it adds counts as bonus AD.
+            [JsonProperty] private float _percentTotalTemp;
+
+            public float Total => _totalBase + TotalBonus;
             public float TotalBase => _totalBase;
-            public float TotalBonus => _totalBonus;
+            public float TotalBonus => _totalBonus * (1 + _percentTotalTemp) + _totalBase * _percentTotalTemp;
+
+            public void IncPercentTotal(float by) => _percentTotalTemp += by;
+
+            // The client only knows base + flat * (1 + percent), so the share of the total goes into the flat part.
+            internal float ClientFlatBonus =>
+                _flatBonus * (1 + _percentTotalTemp) + _totalBase * _percentTotalTemp / (1 + _percentBonus);
+
+            internal override void ResetToPermanent()
+            {
+                base.ResetToPermanent();
+                _percentTotalTemp = 0;
+            }
             public new float FlatBonus
             {
                 set => base.FlatBonus = value;

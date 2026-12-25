@@ -26,7 +26,7 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
             UpdateFloat(0, Stats.Armor.Total, 1, 13); //mArmor
             UpdateFloat(0, Stats.MagicResist.Total, 1, 14); //mSpellBlock
             UpdateFloat(2, Stats.AttackSpeedMultiplier.Total, 1, 15); //mAttackSpeedMod
-            UpdateFloat(0, Stats.AttackDamage.FlatBonus, 1, 16); //mFlatPhysicalDamageMod
+            UpdateFloat(0, Stats.AttackDamage.ClientFlatBonus, 1, 16); //mFlatPhysicalDamageMod
             UpdateFloat(2, Stats.AttackDamage.PercentBonus, 1, 17); //mPercentPhysicalDamageMod
             UpdateFloat(0, Stats.AbilityPower.Total, 1, 18); //mFlatMagicDamageMod
             UpdateFloat(1, Stats.HealthRegeneration.Total, 1, 19); //mHPRegenRate
