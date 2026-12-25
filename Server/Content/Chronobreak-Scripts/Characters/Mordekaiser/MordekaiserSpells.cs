@@ -14,8 +14,6 @@ namespace Spells
         public const SpellDataFlags Enemies =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectMinions | SpellDataFlags.AffectNeutral;
 
-        public static float QSplash;
-
         public static void PayHealth(ObjAIBase unit, float cost)
         {
             float pay = System.MathF.Min(cost, System.MathF.Max(0f, GetHealth(unit) - 1f));
@@ -27,10 +25,13 @@ namespace Spells
 
         public static void Leech(ObjAIBase morde, AttackableUnit victim, float amount)
         {
+            float before = GetHealth(victim);
             ApplyDamage(morde, victim, amount, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLPERSIST, 1, 0, 0, false, false, morde);
-            if (!IsDead(morde))
+            // Heals for the health actually taken (after resists and shields).
+            float dealt = before - System.MathF.Max(0f, GetHealth(victim));
+            if (dealt > 0f && !IsDead(morde))
             {
-                IncHealth(morde, amount, morde);
+                IncHealth(morde, dealt, morde);
             }
         }
     }
@@ -69,13 +70,17 @@ namespace Spells
             IsDamagingSpell = true,
         };
 
+        // Set by the Mace of Spades swing that launches the splash.
+        internal float Damage;
+
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Team == owner.Team || IsDead(target) || target is BaseTurret)
+            if (!ApiFunctionManager.IsValidEnemyTarget(owner, target))
             {
                 return;
             }
-            ApplyDamage(owner, target, MordeKit.QSplash, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
+            BreakSpellShields(target);
+            ApplyDamage(owner, target, Damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
         }
     }
 
@@ -89,6 +94,10 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
+            if (target != null && target.Team != owner.Team)
+            {
+                return;
+            }
             int rank = System.Math.Clamp(level, 1, 5);
             MordeKit.PayHealth(owner, spell.Data.Effect3Amount[rank]);
             if (target == null || target == owner)
@@ -145,7 +154,7 @@ namespace Spells
             bool hit = false;
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, range, MordeKit.Enemies).ToList())
             {
-                if (unit.Team == owner.Team || IsDead(unit))
+                if (!ApiFunctionManager.IsValidEnemyTarget(owner, unit))
                 {
                     continue;
                 }
@@ -161,6 +170,9 @@ namespace Spells
                     continue;
                 }
                 hit = true;
+                BreakSpellShields(unit);
+                SpellEffectCreate(out _, out _, "mordakaiser_siphonOfDestruction_tar.troy", default, GetTeamID_CS(owner), 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, owner, false, unit, default, default, unit, default, default, true, false, false, false, false);
                 ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
             }
             if (hit)
@@ -181,7 +193,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target is not Champion || target.Team == owner.Team)
+            if (target is not Champion || target.Team == owner.Team || IsDead(target))
             {
                 return;
             }
@@ -189,14 +201,54 @@ namespace Spells
             float ap = GetFlatMagicDamageMod(owner);
             float fraction = (spell.Data.Effect1Amount[rank] + ap * spell.Data.Coefficient) / 100f;
             float upfront = fraction * 0.5f * GetMaxHealth(target);
+            BreakSpellShields(target);
             AddBuff(owner, target, new Buffs.MordekaiserCOTGDot(upfront), 1, 1, 10.4f,
                 BuffAddType.REPLACE_EXISTING, BuffType.DAMAGE, 0, true, false, false);
             AddBuff(owner, target, new Buffs.MordekaiserCOTGRevive(), 1, 1, 10.4f,
                 BuffAddType.REPLACE_EXISTING, BuffType.DAMAGE, 0, true, false, false);
             AddBuff(owner, owner, new Buffs.MordekaiserChildrenOfTheGrave(), 1, 1, 10.4f,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            AddBuff(owner, owner, new Buffs.MordekaiserCOTGSelf(), 1, 1, 10.4f,
-                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+    }
+
+    // R again while the ghost follows: order it to move or attack.
+    public class MordekaiserCotGGuide : SpellScript
+    {
+        private float botNextOrder;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            float now = GetGameTime();
+            if (target is not Champion || target.Team == owner.Team || now < botNextOrder)
+            {
+                return false;
+            }
+            botNextOrder = now + 2.5f;
+            return null;
+        }
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            DoesntBreakShields = true,
+            TriggersSpellCasts = false,
+            NotSingleTargetSpell = true,
+        };
+
+        public override void SelfExecute()
+        {
+            Pet ghost = owner.GetPet();
+            if (ghost == null || ghost.Stats.IsDead)
+            {
+                return;
+            }
+            if (target != null && target != owner && target != ghost && target.Team != owner.Team && !target.Stats.IsDead)
+            {
+                IssueOrder(ghost, OrderType.PetHardAttack, target.Position3D, target);
+            }
+            else
+            {
+                IssueOrder(ghost, OrderType.PetHardMove, GetSpellTargetPos(spell), null);
+            }
         }
     }
 
@@ -251,7 +303,8 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target is BaseTurret || owner is not ObjAIBase morde)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult is HitResult.HIT_Miss or HitResult.HIT_Dodge
+                || ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target) || owner is not ObjAIBase morde)
             {
                 return;
             }
@@ -261,16 +314,17 @@ namespace Buffs
             float ap = GetFlatMagicDamageMod(morde);
             float damage = qData.Effect2Amount[rank] + GetTotalAttackDamage(morde) + ap * qData.Coefficient;
             var nearby = GetUnitsInArea(morde, target.Position3D, 450f, Spells.MordeKit.Enemies)
-                .Where(unit => unit != target && unit is not BaseTurret && !IsDead(unit))
+                .Where(unit => unit != target && ApiFunctionManager.IsValidEnemyTarget(morde, unit))
                 .ToList();
             if (nearby.Count == 0)
             {
                 damage *= 1.65f;
             }
+            BreakSpellShields(target);
             ApplyDamage(morde, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, morde);
             if (nearby.Count > 0)
             {
-                Spells.MordeKit.QSplash = damage;
+                ((Spells.MordekaiserNukeOfTheBeast)morde.Spells.Extra[2].Script).Damage = damage;
                 int splashRank = rank;
                 foreach (AttackableUnit unit in nearby.OrderBy(unit => Vector2.DistanceSquared(unit.Position, target.Position)).Take(3))
                 {
@@ -334,7 +388,7 @@ namespace Buffs
             float tick = data.Effect2Amount[rank] + GetFlatMagicDamageMod(morde) * data.Coefficient;
             foreach (AttackableUnit unit in GetUnitsInArea(host, host.Position3D, 350f, Spells.MordeKit.Enemies).ToList())
             {
-                if (unit.Team == morde.Team || IsDead(unit) || unit is BaseTurret)
+                if (!ApiFunctionManager.IsValidEnemyTarget(morde, unit))
                 {
                     continue;
                 }
@@ -363,13 +417,53 @@ namespace Buffs
         };
     }
 
+    // While the ghost lives: 20% of its champion's AP and AD, and R commands it.
     public class MordekaiserCOTGSelf : BuffScript
     {
+        readonly Pet _ghost;
+        readonly float _attackDamage;
+        readonly float _abilityPower;
+        readonly float _cooldownEnd;
+
+        public MordekaiserCOTGSelf(Pet ghost = null, float attackDamage = 0, float abilityPower = 0, float cooldownEnd = 0)
+        {
+            _ghost = ghost;
+            _attackDamage = attackDamage;
+            _abilityPower = abilityPower;
+            _cooldownEnd = cooldownEnd;
+        }
+
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "MordekaiserCOTGSelf",
             BuffTextureName = "Mordekaiser_COTG.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
         };
+
+        public override void OnUpdateStats()
+        {
+            IncFlatPhysicalDamageMod(owner, _attackDamage);
+            IncFlatMagicDamageMod(owner, _abilityPower);
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (_ghost == null || _ghost.Stats.IsDead)
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (owner is not ObjAIBase morde)
+            {
+                return;
+            }
+            SetSpell(morde, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.MordekaiserChildrenOfTheGrave));
+            morde.Spells.R.SetCooldown(System.MathF.Max(0f, _cooldownEnd - GetGameTime()));
+        }
     }
 
     public class MordekaiserCOTGDot : BuffScript
@@ -430,82 +524,33 @@ namespace Buffs
             Pet ghost = CloneUnitPet(dead, nameof(MordekaiserCOTGPet), 30f, dead.Position3D, 0, 0, false);
             SetFullHealth(ghost);
             IssueOrder(ghost, OrderType.AttackMove, ghost.Position3D, null);
+            if (attacker is not ObjAIBase morde)
+            {
+                return;
+            }
+            // R commands the ghost while it lasts; the cooldown keeps running underneath.
+            float cooldownEnd = GetGameTime() + morde.Spells.R.CurrentCooldown;
+            var stats = new MordekaiserCOTGSelf(ghost, GetTotalAttackDamage(dead) * 0.2f, GetFlatMagicDamageMod(dead) * 0.2f, cooldownEnd);
+            AddBuff(morde, morde, stats, 1, 1, 30f, BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            SetSpell(morde, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.MordekaiserCotGGuide));
+            morde.Spells.R.SetCooldown(0);
         }
     }
 
     public class MordekaiserCOTGPet : BuffScript
     {
-        float _next = 1f;
-
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "MordekaiserCOTGPet",
             BuffTextureName = "Mordekaiser_COTG.dds",
             IsPetDurationBuff = true,
         };
-
-        public override void OnUpdateActions()
-        {
-            if (lifeTime < _next || owner is not Pet ghost)
-            {
-                return;
-            }
-            _next += 1f;
-            ObjAIBase morde = ghost.Owner ?? attacker;
-            AttackableUnit nearest = null;
-            float best = float.MaxValue;
-            if (morde != null)
-            {
-                int rank = System.Math.Clamp(morde.Spells.R.Level, 1, 3);
-                float pulse = morde.Spells.R.Data.Effect2Amount[rank];
-                foreach (AttackableUnit unit in GetUnitsInArea(ghost, ghost.Position3D, 300f, Spells.MordeKit.Enemies).ToList())
-                {
-                    if (unit.Team == ghost.Team || IsDead(unit) || unit is BaseTurret)
-                    {
-                        continue;
-                    }
-                    ApplyDamage(ghost, unit, pulse, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, ghost);
-                    if (!IsDead(morde))
-                    {
-                        IncHealth(morde, pulse, morde);
-                    }
-                    AddBuff(ghost, unit, new MordekaiserCOTGPetBuff(), 1, 1, 1f,
-                        BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
-                    float dist = Vector2.DistanceSquared(unit.Position, ghost.Position);
-                    if (dist < best)
-                    {
-                        best = dist;
-                        nearest = unit;
-                    }
-                }
-            }
-            if (nearest != null)
-            {
-                IssueOrder(ghost, OrderType.AttackTo, null, nearest);
-            }
-        }
-    }
-
-    public class MordekaiserCOTGPetBuff : BuffScript
-    {
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            BuffName = "MordekaiserCOTGPetBuff",
-            BuffTextureName = "Mordekaiser_COTG.dds",
-            AutoBuffActivateEffect = new[] { "Global_Slow.troy" },
-            AutoBuffActivateAttachBoneName = new[] { "head" },
-            PopupMessage = new[] { "game_floatingtext_Slowed" },
-        };
-
-        public override void OnUpdateStats()
-        {
-            IncPercentMultiplicativeMovementSpeedMod(owner, -0.2f);
-        }
     }
 
     public class MordekaiserIronMan : BuffScript
     {
         float _next = 1f;
+        int _level = 1;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -525,13 +570,17 @@ namespace Buffs
             SpendAll();
         }
 
-        public override void OnLevelUp()
-        {
-            IncPermanentFlatPARPoolMod(owner, 30f, PrimaryAbilityResourceType.Shield);
-        }
-
         public override void OnUpdateActions()
         {
+            // The shield pool grows 30 per level. Several levels can arrive at once, so count them here.
+            int level = GetLevel(owner);
+            if (level > _level)
+            {
+                IncPermanentFlatPARPoolMod(owner, 30f * (level - _level), PrimaryAbilityResourceType.Shield);
+                // A bigger pool is not a free shield.
+                IncPAR(owner, -30f * (level - _level), PrimaryAbilityResourceType.Shield);
+                _level = level;
+            }
             if (lifeTime < _next || IsDead(owner))
             {
                 return;
