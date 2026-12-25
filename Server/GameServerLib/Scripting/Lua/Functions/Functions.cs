@@ -1302,6 +1302,11 @@ public static partial class Functions
         AttackableUnit target
     )
     {
+        if (target is ObjAIBase ai)
+        {
+            // The property tells the owning client and changes how the server casts the slot.
+            ai.Spells[ConvertAPISlot(slotNumber, slotType, slotBook ?? SpellbookType.SPELLBOOK_CHAMPION)].TargetingType = targetType;
+        }
     }
 
     [BBFunc]
