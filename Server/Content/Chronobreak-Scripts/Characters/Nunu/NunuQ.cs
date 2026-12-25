@@ -2,6 +2,7 @@ using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using GameServerCore.Enums;
+using Chronobreak.GameServer.API;
 
 namespace Spells
 {
@@ -20,7 +21,7 @@ namespace Spells
             int rank = System.Math.Clamp(level, 1, 5);
             var data = spell.Data;
 
-            SpellEffectCreate(out _, out _, "Consume_tar.troy", default, GetTeamID_CS(owner), 10, 0,
+            SpellEffectCreate(out _, out _, "yeti_Consume_tar.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default,
                 true, false, false, false, false);
 
@@ -80,6 +81,24 @@ namespace Buffs
             BuffName = "NunuQBuffGolem",
             BuffTextureName = "Yeti_Consume.dds",
         };
+
+        private float maxHealthBefore;
+
+        public override void OnActivate()
+        {
+            maxHealthBefore = GetMaxHealth(owner);
+        }
+
+        public override void OnUpdateActions()
+        {
+            // Gaining bonus max Health also grants that amount of current Health, once the stats include it.
+            float gained = GetMaxHealth(owner) - maxHealthBefore;
+            if (maxHealthBefore > 0 && gained > 0)
+            {
+                IncHealth(owner, gained, owner);
+                maxHealthBefore = 0;
+            }
+        }
 
         public override void OnUpdateStats()
         {
@@ -151,7 +170,8 @@ namespace Buffs
 
         public override void OnDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            if (dealingBonusDamage || target == null || target == owner || target.Team == owner.Team)
+            if (dealingBonusDamage || target == null || target == owner || target.Team == owner.Team ||
+                ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
             }
