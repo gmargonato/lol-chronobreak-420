@@ -164,7 +164,7 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
             public float TotalBonus => Total - _baseFlat;
             public new float FlatBonus
             {
-                set => this.FlatBonus = value;
+                set => base.FlatBonus = value;
                 get => _flatBonus;
             }
         }
