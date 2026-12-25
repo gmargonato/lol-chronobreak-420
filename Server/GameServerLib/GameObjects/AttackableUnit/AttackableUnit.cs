@@ -450,6 +450,21 @@ public class AttackableUnit : GameObject, IGoldOwner
         }
     }
 
+    /// <summary>
+    /// Sends a path not yet networked right away, ahead of what is about to be sent about this unit. Left to the end of
+    /// the tick, the stop of an attacker or caster reaches the clients after its animation has started and replaces it.
+    /// </summary>
+    internal void SendPendingMovement()
+    {
+        if (!_movementUpdated || MovementParameters != null)
+        {
+            return;
+        }
+        Game.PacketNotifier.NotifyWaypointGroup(this, _teleportedDuringThisFrame);
+        _teleportedDuringThisFrame = false;
+        _movementUpdated = false;
+    }
+
     protected override void OnLeaveVision(int userId, TeamId team)
     {
         VisionService.LeaveVision(this, team, userId);

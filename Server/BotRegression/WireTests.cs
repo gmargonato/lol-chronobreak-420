@@ -24,6 +24,37 @@ internal static class WireTests
 
         StandingAttackerSendsNoMovement(ashe);
         StandingAttackerSendsNoMovement(garen);
+        StopIsSentBeforeAttackAndCast();
+    }
+
+    private static void StopIsSentBeforeAttackAndCast()
+    {
+        foreach (var unit in new[] { ashe, garen })
+        {
+            Approach(unit);
+            int from = sim.Log.Count;
+            WireSim.Attack(unit, dummy);
+            sim.RunUntil(() => sim.About(unit, from).Any(p => p.Kind.StartsWith(Attacks)));
+            sim.Run(0.2f);
+            var sent = sim.About(unit, from);
+            int attack = sent.FindIndex(p => p.Kind.StartsWith(Attacks));
+            That(sent.FindLastIndex(p => p.Kind.StartsWith("Path")) is var stop && stop >= 0 && stop < attack
+                && sent[stop].Kind == "Path:stop",
+                $"{unit.Model}: the stop is sent before the attack starts, and nothing moves it afterwards.\n{sim.Dump(unit, from)}");
+        }
+
+        var volley = WireSim.Learn(ashe, 1);
+        Approach(ashe);
+        WireSim.MoveTo(ashe, Spot);
+        sim.Run(0.2f);
+        int start = sim.Log.Count;
+        volley.TryCast(dummy, dummy.Position3D, dummy.Position3D);
+        sim.Run(0.1f);
+        var cast = sim.About(ashe, start);
+        int answer = cast.FindIndex(p => p.Kind.StartsWith("CastSpellAns"));
+        That(answer > 0 && cast.FindIndex(p => p.Kind == "Path:stop") is var halt && halt >= 0 && halt < answer
+            && !cast.Skip(answer).Any(p => p.Kind.StartsWith("Path")),
+            $"A walking caster is stopped before the cast is announced.\n{sim.Dump(ashe, start)}");
     }
 
     /// <summary>Puts the attacker just outside its range of the dummy, with the other champions out of the way.</summary>

@@ -3146,6 +3146,19 @@ namespace PacketDefinitions420
         }
 
         /// <summary>
+        /// Sends one unit's path now, on the same channel as attacks and casts so that it stays ahead of them.
+        /// </summary>
+        public void NotifyWaypointGroup(AttackableUnit u, bool useTeleportID)
+        {
+            var packet = new WaypointGroup
+            {
+                SyncID = Environment.TickCount,
+                Movements = [PacketExtensions.CreateMovementDataNormal(u, Game.Map.NavigationGrid, useTeleportID)]
+            };
+            VisionService.BroadCastVisionPacket(u, packet);
+        }
+
+        /// <summary>
         /// Creates a package and puts it in the queue that will be emptied with the NotifyOnReplication call.
         /// </summary>
         /// <param name="u">Unit who's stats have been updated.</param>

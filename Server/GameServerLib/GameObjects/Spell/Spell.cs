@@ -607,6 +607,8 @@ public partial class Spell : IEventSource
 
             CurrentCastInfo = castInfo;
 
+            // The stop (or the last path) has to reach the clients before the attack or cast does.
+            Caster.SendPendingMovement();
 
             // Spells whose casts are initiated by the summoner
             if (isAutoAttackOrOverride || IsVisibleSpell)
