@@ -59,7 +59,7 @@ namespace Spells
             if (GetHeat(rumble) >= 100f && !IsOverheated(rumble))
             {
                 AddBuff(rumble, rumble, new Buffs.RumbleOverheat(), 1, 1, 6f,
-                    BuffAddType.REPLACE_EXISTING, BuffType.SILENCE, 0, true, false, false);
+                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
             return dangerZone;
         }
@@ -223,8 +223,13 @@ namespace Spells
 
             if (!target.Stats.IsDead)
             {
-                AddBuff(owner, target, new Buffs.RumbleGrenadeSlow(slow), 2, 1, 3f,
-                    BuffAddType.STACKS_AND_RENEWS, BuffType.SLOW, 0, true, false, false);
+                // A second harpoon on the same target doubles the slow.
+                if (GetBuffCountFromCaster(target, owner, nameof(Buffs.RumbleGrenadeSlow)) > 0)
+                {
+                    slow *= 2f;
+                }
+                AddBuff(owner, target, new Buffs.RumbleGrenadeSlow(slow), 1, 1, 3f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
             }
 
             if (missileNetworkID != null)
@@ -276,7 +281,7 @@ namespace Spells
             float dps = BaseDps[rank - 1] + 0.30f * GetFlatMagicDamageMod(owner);
             RumbleKit.FxPos(owner, "rumble_ult_cas_lite.troy", ownerPos);
 
-            AddBuff(owner, owner, new Buffs.RumbleCarpetBombBurn(start, end, dps), 1, 1, 5f,
+            AddBuff(owner, owner, new Buffs.RumbleCarpetBombBurn(start, end, dps), 5, 1, 5f,
                 BuffAddType.STACKS_AND_OVERLAPS, BuffType.INTERNAL, 0, true, false, false);
         }
     }
@@ -335,18 +340,36 @@ namespace Buffs
             AutoBuffActivateEffect = new[] { "rumble_overheat.troy", "rumble_overheat_lite.troy" },
             BuffName = "RumbleOverheat",
             BuffTextureName = "Rumble_Junkyard Titan3.dds",
+            NonDispellable = true,
         };
+
+        // Sealed rather than silenced: Cleanse cannot end it, and a second harpoon that is
+        // still loaded can be fired while overheated.
+        private static void Seal(ObjAIBase rumble, int slot, bool state) =>
+            SealSpellSlot(slot, SpellSlotType.SpellSlots, rumble, state, SpellbookType.SPELLBOOK_CHAMPION);
+
+        private static bool HarpoonLoaded(ObjAIBase rumble) =>
+            GetBuffCountFromCaster(rumble, rumble, nameof(RumbleGrenadeCounter)) > 0;
 
         public override void OnActivate()
         {
-            SetSilenced(owner, true);
+            if (owner is ObjAIBase rumble)
+            {
+                Seal(rumble, 0, true);
+                Seal(rumble, 1, true);
+                Seal(rumble, 2, !HarpoonLoaded(rumble));
+                Seal(rumble, 3, true);
+            }
         }
 
         public override void OnDeactivate(bool expired)
         {
-            SetSilenced(owner, false);
             if (owner is ObjAIBase rumble)
             {
+                for (int slot = 0; slot < 4; slot++)
+                {
+                    Seal(rumble, slot, false);
+                }
                 float cur = Spells.RumbleKit.GetHeat(rumble);
                 if (cur > 0f)
                 {
@@ -358,6 +381,7 @@ namespace Buffs
         public override void OnUpdateActions()
         {
             if (owner is not ObjAIBase rumble) return;
+            Seal(rumble, 2, !HarpoonLoaded(rumble));
             if (!ExecutePeriodically(0.5f, ref _lastTick, true)) return;
             // Drain 100 Heat over 6 seconds (~8.33 per 0.5s)
             IncPAR(rumble, -8.34f, PrimaryAbilityResourceType.Heat);
@@ -509,7 +533,7 @@ namespace Buffs
 
     public class RumbleGrenadeSlow : BuffScript
     {
-        private readonly float _slowPerStack;
+        private readonly float _slow;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -517,15 +541,14 @@ namespace Buffs
             BuffTextureName = "Rumble_Electro Harpoon.dds",
         };
 
-        public RumbleGrenadeSlow(float slowPerStack = 0.15f)
+        public RumbleGrenadeSlow(float slow = 0.15f)
         {
-            _slowPerStack = slowPerStack;
+            _slow = slow;
         }
 
         public override void OnUpdateStats()
         {
-            int stacks = Math.Clamp(GetBuffCountFromAll(owner, nameof(RumbleGrenadeSlow)), 1, 2);
-            IncPercentMultiplicativeMovementSpeedMod(owner, -_slowPerStack * stacks);
+            IncPercentMultiplicativeMovementSpeedMod(owner, -_slow);
         }
     }
 
@@ -624,6 +647,8 @@ namespace CharScripts
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
+            // Every resource bar spawns full; Heat starts empty.
+            IncPAR(owner, -Spells.RumbleKit.GetHeat(owner), PrimaryAbilityResourceType.Heat);
             AddBuff(owner, owner, new Buffs.RumbleHeatSystem(), 1, 1, 25000f,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
