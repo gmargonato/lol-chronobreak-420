@@ -2,6 +2,7 @@
 using System;
 using System.Numerics;
 using Chronobreak.GameServer.GameObjects.SpellNS;
+using Chronobreak.GameServer.GameObjects;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 
@@ -27,8 +28,7 @@ namespace Spells
 
         public override void SelfExecute()
         {
-            int rRank = Math.Clamp(level, 1, 4);
-            AddBuff(owner, owner, new Buffs.KarmaMantra(rRank), 1, 1, 8f,
+            AddBuff(owner, owner, new Buffs.KarmaMantra(), 1, 1, 8f,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             SpellEffectCreate(out _, out _, "Karma_Base_R_activate.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
@@ -39,11 +39,7 @@ namespace Spells
     // Q — Inner Flame / Mantra: Soulflare
     public class KarmaQ : SpellScript
     {
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Speed: 1700, Range: 950, Radius: 90, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
-
-        private const float MaxRange = 950f;
-        private const float MissileSpeed = 1700f;
-        private const float BlastRadius = 250f;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Speed: 1700, Range: 950, Radius: 60, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -57,90 +53,18 @@ namespace Spells
         public override void SelfExecute()
         {
             int rank = Math.Clamp(level, 1, 5);
-            var data = spell.Data;
-            float ap = GetFlatMagicDamageMod(owner);
-            float baseDmg = (data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (35f + 45f * rank))
-                + ap * (data.Coefficient > 0 ? data.Coefficient : 0.6f);
-            float slowPct = (data.Effect4Amount[rank] > 0 ? data.Effect4Amount[rank] : 25f) / 100f;
-
-            bool mantra = Buffs.KarmaMantra.Consume(owner, out int rRank);
-            float bonusImpactDmg = 0f;
-            float zoneDetonateDmg = 0f;
-            if (mantra)
-            {
-                var rData = owner.Spells.R.Data;
-                bonusImpactDmg = (rData.Effect1Amount[rRank] > 0 ? rData.Effect1Amount[rRank] : (-25f + 50f * rRank))
-                    + ap * 0.3f;
-                zoneDetonateDmg = (rData.Effect2Amount[rRank] > 0 ? rData.Effect2Amount[rRank] : (-50f + 100f * rRank))
-                    + ap * 0.6f;
-            }
+            bool mantra = Buffs.KarmaMantra.Consume(owner, out _);
 
             Vector3 start = GetUnitPosition(owner);
             Vector3 targetPos = GetCastSpellTargetPos(spell);
             Vector3 dir = targetPos - start;
             dir.Y = 0;
             if (dir.LengthSquared() < 0.001f) dir = owner.Direction;
-            dir = Vector3.Normalize(dir);
-            FaceDirection(owner, start + dir * 200f);
+            targetPos = start + Vector3.Normalize(dir) * 200f;
+            FaceDirection(owner, targetPos);
 
-            // Find first enemy along the line (width 70)
-            float hitDist = MaxRange;
-            foreach (var unit in GetUnitsInArea(owner, start + dir * (MaxRange * 0.5f), MaxRange * 0.55f,
-                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
-                default, true))
-            {
-                if (IsDead(unit)) continue;
-                Vector3 toU = GetUnitPosition(unit) - start;
-                toU.Y = 0;
-                float proj = Vector3.Dot(toU, dir);
-                if (proj < 0 || proj > MaxRange) continue;
-                float perp = (toU - dir * proj).Length();
-                if (perp <= 70f + unit.CollisionRadius && proj < hitDist)
-                {
-                    hitDist = proj;
-                }
-            }
-
-            Vector3 impactPos = start + dir * hitDist;
-            impactPos.Y = start.Y;
-            float travelTime = Math.Max(0.08f, hitDist / MissileSpeed);
-
-            string misTroy = mantra ? "Karma_Base_Q_Mis_Ult.troy" : "Karma_Base_Q_Mis.troy";
-            SpellEffectCreate(out var misFx, out _, misTroy, default, GetTeamID_CS(owner), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, default, default, impactPos,
-                true, false, false, false, false);
-
-            var caster = owner;
-            float totalImpact = baseDmg + bonusImpactDmg;
-            CreateTimer(travelTime, () =>
-            {
-                misFx?.SetToRemove();
-                SpellEffectCreate(out _, out _, "Karma_Base_Q_impact.troy", default, GetTeamID_CS(caster), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, caster, false, default, default, impactPos, default, default, impactPos,
-                    true, false, false, false, false);
-
-                foreach (var unit in GetUnitsInArea(caster, impactPos, BlastRadius,
-                    SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
-                    default, true))
-                {
-                    if (IsDead(unit)) continue;
-                    BreakSpellShields(unit);
-                    ApplyDamage(caster, unit, totalImpact, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                        1, 0, 0, false, false, caster);
-                    AddBuff(caster, unit, new Buffs.KarmaQSlow(mantra ? 0.50f : slowPct), 1, 1, 1.5f,
-                        BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
-                    if (unit is Champion)
-                    {
-                        Buffs.KarmaPassive.ReduceMantraCooldown(caster, 2f);
-                    }
-                }
-
-                if (mantra)
-                {
-                    AddBuff(caster, caster, new Buffs.KarmaQSoulflareZone(impactPos, BlastRadius, zoneDetonateDmg),
-                        1, 1, 1.5f, BuffAddType.STACKS_AND_OVERLAPS, BuffType.INTERNAL, 0, true, false, true);
-                }
-            }, false, false);
+            // ExtraSpell3 (slot 2) = KarmaQMissile, ExtraSpell4 (slot 3) = KarmaQMissileMantra
+            SpellCast(owner, default, targetPos, targetPos, mantra ? 3 : 2, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false);
         }
     }
 
@@ -228,7 +152,7 @@ namespace Spells
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
-                if (IsDead(unit)) continue;
+                if (!ApiFunctionManager.IsValidEnemyTarget(owner, unit)) continue;
                 BreakSpellShields(unit);
                 ApplyDamage(owner, unit, defianceDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, owner);
@@ -254,8 +178,82 @@ namespace Spells
     // ExtraSpells
     public class KarmaWNonMantra : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
     public class KarmaWMantra : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
-    public class KarmaQMissile : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
-    public class KarmaQMissileMantra : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
+    // Inner Flame missile: detonates on the first enemy it meets, or where it ends.
+    public class KarmaQMissile : SpellScript
+    {
+        private const float BlastRadius = 250f;
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpellMissile, object> Detonated = new();
+
+        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false, IsDamagingSpell = true };
+
+        protected virtual bool Mantra => false;
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
+        {
+            if (missile != null && ApiFunctionManager.IsValidEnemyTarget(owner, target))
+            {
+                Detonate(missile);
+            }
+        }
+
+        public override void OnMissileEnd(SpellMissile missile) => Detonate(missile);
+
+        private void Detonate(SpellMissile missile)
+        {
+            if (!Detonated.TryAdd(missile, Detonated)) return;
+            DestroyMissile(missile);
+
+            var data = owner.Spells.Q.Data;
+            int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
+            float ap = GetFlatMagicDamageMod(owner);
+            float damage = (data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (35f + 45f * rank))
+                + ap * (data.Coefficient > 0 ? data.Coefficient : 0.6f);
+            float slowPct = Mantra ? 0.50f : (data.Effect4Amount[rank] > 0 ? data.Effect4Amount[rank] : 25f) / 100f;
+
+            float zoneDamage = 0f;
+            if (Mantra)
+            {
+                var rData = owner.Spells.R.Data;
+                int rRank = Math.Clamp(owner.Spells.R.Level, 1, 4);
+                damage += (rData.Effect1Amount[rRank] > 0 ? rData.Effect1Amount[rRank] : (-25f + 50f * rRank))
+                    + ap * 0.3f;
+                zoneDamage = (rData.Effect2Amount[rRank] > 0 ? rData.Effect2Amount[rRank] : (-50f + 100f * rRank))
+                    + ap * 0.6f;
+            }
+
+            Vector3 impactPos = missile.Position3D;
+            SpellEffectCreate(out _, out _, "Karma_Base_Q_impact.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, impactPos, default, default, impactPos,
+                true, false, false, false, false);
+
+            foreach (var unit in GetUnitsInArea(owner, impactPos, BlastRadius,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
+                default, true))
+            {
+                if (!ApiFunctionManager.IsValidEnemyTarget(owner, unit)) continue;
+                BreakSpellShields(unit);
+                ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, owner);
+                AddBuff(owner, unit, new Buffs.KarmaQSlow(slowPct), 1, 1, 1.5f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+                if (unit is Champion)
+                {
+                    Buffs.KarmaPassive.ReduceMantraCooldown(owner, 2f);
+                }
+            }
+
+            if (Mantra)
+            {
+                AddBuff(owner, owner, new Buffs.KarmaQSoulflareZone(impactPos, BlastRadius, zoneDamage),
+                    1, 1, 1.5f, BuffAddType.STACKS_AND_OVERLAPS, BuffType.INTERNAL, 0, true, false, true);
+            }
+        }
+    }
+
+    public class KarmaQMissileMantra : KarmaQMissile
+    {
+        protected override bool Mantra => true;
+    }
 }
 
 namespace Buffs
@@ -283,7 +281,8 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource == DamageSource.DAMAGE_SOURCE_ATTACK && target is Champion && owner is ObjAIBase karma)
+            if (damageSource == DamageSource.DAMAGE_SOURCE_ATTACK && hitResult is not (HitResult.HIT_Dodge or HitResult.HIT_Miss)
+                && target is Champion && owner is ObjAIBase karma)
             {
                 ReduceMantraCooldown(karma, 1f);
             }
@@ -292,22 +291,14 @@ namespace Buffs
 
     public class KarmaMantra : BuffScript
     {
-        private static readonly System.Collections.Generic.Dictionary<uint, int> ActiveRank = new();
-        private readonly int rRank;
         private EffectEmitter? fx;
-
-        public KarmaMantra(int rRank = 1) => this.rRank = Math.Clamp(rRank, 1, 4);
 
         public static bool Consume(ObjAIBase karma, out int rRank)
         {
-            if (ActiveRank.TryGetValue(karma.NetId, out rRank))
-            {
-                ActiveRank.Remove(karma.NetId);
-                SpellBuffRemove(karma, nameof(KarmaMantra), karma);
-                return true;
-            }
             rRank = Math.Clamp(GetSlotSpellLevel(karma, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 4);
-            return false;
+            if (!ApiFunctionManager.HasBuff(karma, nameof(KarmaMantra))) return false;
+            SpellBuffRemove(karma, nameof(KarmaMantra), karma);
+            return true;
         }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -318,7 +309,6 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            ActiveRank[owner.NetId] = rRank;
             SpellEffectCreate(out fx, out _, "Karma_Base_R_activate_overhead.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 false, false, false, false, false);
@@ -326,7 +316,6 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
-            ActiveRank.Remove(owner.NetId);
             fx?.SetToRemove();
         }
     }
@@ -344,7 +333,7 @@ namespace Buffs
             PopupMessage = new[] { "game_floatingtext_Slowed" },
         };
 
-        public override void OnUpdateStats() => IncPercentMovementSpeedMod(owner, -slow);
+        public override void OnUpdateStats() => IncPercentMultiplicativeMovementSpeedMod(owner, -slow);
     }
 
     public class KarmaQSoulflareZone : BuffScript
@@ -380,7 +369,7 @@ namespace Buffs
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
-                if (IsDead(unit)) continue;
+                if (!ApiFunctionManager.IsValidEnemyTarget(karma, unit)) continue;
                 AddBuff(karma, unit, new KarmaQSlow(0.50f), 1, 1, 0.35f,
                     BuffAddType.RENEW_EXISTING, BuffType.SLOW, 0, true, false, false);
             }
@@ -399,7 +388,7 @@ namespace Buffs
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
-                if (IsDead(unit)) continue;
+                if (!ApiFunctionManager.IsValidEnemyTarget(karma, unit)) continue;
                 ApplyDamage(karma, unit, detonateDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, karma);
                 if (unit is Champion)
@@ -420,6 +409,7 @@ namespace Buffs
         private int ticksDone;
         private bool broken;
         private EffectEmitter? beamFx;
+        private Region? reveal;
 
         public KarmaSpiritBind(float tickDamage = 20f, float rootDur = 1f, bool mantra = false)
         {
@@ -440,6 +430,7 @@ namespace Buffs
             SpellEffectCreate(out beamFx, out _, troy, default, GetTeamID_CS(attacker), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, attacker, false, attacker, "spine", default, owner, "spine", default,
                 false, false, false, false, false);
+            reveal = AddUnitPerceptionBubble(GetTeamID_CS(attacker), 50f, owner, 2f, default, default, true);
             DealTick();
             nextTick = GetGameTime() + 1f;
         }
@@ -462,6 +453,7 @@ namespace Buffs
         public override void OnDeactivate(bool expired)
         {
             beamFx?.SetToRemove();
+            reveal?.SetToRemove();
             if (!expired || broken || IsDead(attacker) || IsDead(owner)) return;
 
             DealTick();
