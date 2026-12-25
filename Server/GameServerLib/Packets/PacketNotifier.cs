@@ -284,7 +284,7 @@ namespace PacketDefinitions420
                 StartPoint = m.StartPoint,
                 EndPoint = m.EndPoint,
                 UnitPosition = m.CastInfo.Caster.GetPosition3D(), //TODO: Verify
-                TimeFromCreation = m.TimeSinceCreation,
+                TimeFromCreation = m.TimeSinceLegStart,
                 Speed = m.UseFixedTravelTime ? m.Speed : m.SpellOrigin.Data.MissileSpeed, // Preserve computed speed for fixed-duration returns.
 
                 LifePercentage = (m.Lifetime > 0) ? m.TimeSinceCreation / m.Lifetime : 0,

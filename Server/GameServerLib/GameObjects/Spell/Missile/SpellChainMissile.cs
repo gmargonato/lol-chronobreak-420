@@ -54,7 +54,7 @@ public class SpellChainMissile : SpellMissile
                             //Game.PacketNotifier.NotifyS2C_UpdateBounceMissile(this);
 
                             //HACK: (Inherited from the previous implementation)
-                            StartPoint = Position3D;
+                            StartLeg(TargetUnit.Position);
                             EndPoint = TargetUnit.Position3D;
                             CastInfo.Targets.Clear();
                             CastInfo.Targets.Add(new CastTarget(TargetUnit, HitResult.HIT_Normal));

@@ -1,5 +1,7 @@
 using System.Numerics;
+using Chronobreak.GameServer;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
+using Chronobreak.GameServer.GameObjects.SpellNS.Missile;
 using GameServerCore.Enums;
 using LeaguePackets.Game;
 using static Check;
@@ -18,6 +20,7 @@ internal static class WireTests
     public static void Run()
     {
         sim = new WireSim([("Ashe", "BLUE"), ("Garen", "BLUE"), ("Garen", "RED"),
+            ("Ashe", "RED"), ("Sivir", "BLUE"), ("Draven", "BLUE"),
             .. ChildWindups.Select(s => s.Champion).Distinct().Select(c => (c, "BLUE"))]);
         ashe = WireSim.Champion("Ashe");
         garen = WireSim.Champion("Garen");
@@ -30,6 +33,68 @@ internal static class WireTests
         NoAttackStopWithoutAnAttack();
         MissilesStartAtTheirLaunch();
         ChildMissilesHaveTheirWindup();
+        BouncesDescribeTheirOwnStretch();
+    }
+
+    /// <summary>A client draws a missile from its start point for as long as the packet says it has flown.</summary>
+    private static void Agrees(MissileReplication p, string what)
+    {
+        float flown = Vector2.Distance(new(p.Position.X, p.Position.Z), new(p.StartPoint.X, p.StartPoint.Z));
+        That(Math.Abs(flown - p.Speed * p.TimeFromCreation) <= p.Speed / 60f + 1,
+            $"{what}: {flown:0} units from its start after {p.TimeFromCreation:0.00} s at {p.Speed:0}.");
+    }
+
+    private static MissileReplication Resend(SpellMissile missile)
+    {
+        int from = sim.Log.Count;
+        // What a player who sees the missile only now is sent.
+        Game.PacketNotifier.NotifyMissileReplication(missile, 0);
+        return sim.Log.Skip(from).Select(s => s.Packet).OfType<MissileReplication>().Single();
+    }
+
+    private static void BouncesDescribeTheirOwnStretch()
+    {
+        // A chain missile between two enemies (Sivir's ricochet).
+        var sivir = WireSim.Champion("Sivir");
+        var second = WireSim.Champion("Ashe", TeamId.TEAM_CHAOS);
+        WireSim.MakeDummy(second);
+        var ricochet = WireSim.Learn(sivir, 1);
+        Approach(sivir);
+        WireSim.Place(second, Spot + new Vector2(0, 300));
+        sim.Run(1);
+        ricochet.TryCast(sivir, sivir.Position3D, sivir.Position3D);
+        sim.Run(0.3f);
+        int start = sim.Log.Count;
+        WireSim.Attack(sivir, dummy);
+        List<MissileReplication> Legs() => sim.About(sivir, start).Select(p => p.Packet).OfType<MissileReplication>().ToList();
+        sim.RunUntil(() => Legs().Count >= 2);
+        WireSim.Stop(sivir);
+        foreach (var leg in Legs()) Agrees(leg, "Chain missile");
+        var bounce = Legs()[1];
+        var aim = new Vector2(second.Position.X - bounce.Position.X, second.Position.Y - bounce.Position.Z);
+        That(Vector2.Dot(Vector2.Normalize(new(bounce.Velocity.X, bounce.Velocity.Z)), Vector2.Normalize(aim)) > 0.99f,
+            $"A bounced missile leaves toward its next target, not {bounce.Velocity}.");
+        sim.Run(3);
+        WireSim.Place(second, new Vector2(600, 600));
+
+        // A line missile turned back, then seen by a late viewer.
+        var draven = WireSim.Champion("Draven");
+        var ult = WireSim.Learn(draven, 3);
+        Approach(draven);
+        ult.TryCast(null, new Vector3(Spot.X, 0, Spot.Y + 3000), new Vector3(Spot.X, 0, Spot.Y + 3000));
+        SpellLineMissile? Flying() => Game.ObjectManager.GetObjects().Values.OfType<SpellLineMissile>()
+            .FirstOrDefault(m => m.CastInfo.Caster == draven && !m.IsToRemove());
+        sim.RunUntil(() => Flying() != null);
+        var missile = Flying()!;
+        sim.Run(0.4f);
+        Agrees(Resend(missile), "Line missile on the way out");
+        float age = missile.TimeSinceCreation;
+        missile.ReturnToCaster();
+        sim.Run(0.3f);
+        var back = Resend(missile);
+        That(back.Bounced, "A returning missile is marked as bounced.");
+        Agrees(back, "Returning line missile");
+        That(missile.TimeSinceCreation >= age + 0.29f, "The server still counts a returning missile's age from its launch.");
     }
 
     /// <summary>Instant spells whose missile is a second spell with its own wind-up, as in Riot's scripts.</summary>

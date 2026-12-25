@@ -23,7 +23,7 @@ public class SpellLineMissile : SpellMissile
     {
         if (Bounced) return;
         Bounced = true;
-        StartPoint = Position3D;
+        StartLeg(SpellOrigin.Caster.Position);
         TargetUnit = SpellOrigin.Caster;
         EndPoint = TargetUnit.Position3D;
         _unitsHit.Clear();
@@ -83,7 +83,7 @@ public class SpellLineMissile : SpellMissile
             if (!Bounced && SpellOrigin.Data.LineMissileBounces > 0)
             {
                 Bounced = true;
-                StartPoint = Position3D;
+                StartLeg(SpellOrigin.Caster.Position);
                 TargetUnit = SpellOrigin.Caster;
                 EndPoint = TargetUnit.Position3D;
             }

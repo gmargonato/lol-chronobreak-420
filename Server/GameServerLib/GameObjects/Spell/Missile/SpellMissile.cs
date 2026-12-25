@@ -25,6 +25,12 @@ public abstract class SpellMissile : GameObject
     public float Lifetime => SpellOrigin.Data.MissileLifetime;
     public bool UseFixedTravelTime => SpellOrigin.Data.MissileFixedTravelTime > 0 && (SpellOrigin.Data.MissileGravity > 0 || SpellOrigin.Data.MissileUnblockable);
     public float TimeSinceCreation => Game.Time.GameTime / 1000.0f - CreationTime;
+    private float _legStartTime;
+    /// <summary>
+    /// Time flown from <see cref="StartPoint"/>, which is what clients are told: they draw the missile from there.
+    /// Lifetime and acceleration stay counted from the launch.
+    /// </summary>
+    public float TimeSinceLegStart => Game.Time.GameTime / 1000.0f - _legStartTime;
     // This parameter paves the way for the implementation of LuaOnMissileUpdateDistanceInterval in SpellData
     public float DistanceSinceCreation = 0;
     public float Speed;
@@ -93,7 +99,19 @@ public abstract class SpellMissile : GameObject
     internal override void OnAdded()
     {
         base.OnAdded();
-        CreationTime = Game.Time.GameTime / 1000f;
+        CreationTime = _legStartTime = Game.Time.GameTime / 1000f;
+    }
+
+    /// <summary>A bounce or return: the missile flies a new stretch from where it is now.</summary>
+    protected void StartLeg(Vector2 toward)
+    {
+        StartPoint = Position3D;
+        _legStartTime = Game.Time.GameTime / 1000f;
+        // Told to clients before the next movement update turns the missile.
+        if (toward != Position)
+        {
+            Direction = Vector2.Normalize(toward - Position).ToVector3(0);
+        }
     }
 
     protected override void OnSpawn(int userId, TeamId team, bool doVision)
