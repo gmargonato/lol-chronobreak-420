@@ -80,7 +80,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target == owner || target.Team == owner.Team || target.Stats.IsDead)
+            if (!IsValidEnemyTarget(owner, target))
             {
                 return;
             }
@@ -110,7 +110,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target == owner || target.Team == owner.Team || target.Stats.IsDead)
+            if (!IsValidEnemyTarget(owner, target))
             {
                 return;
             }
@@ -295,7 +295,7 @@ namespace Spells
             int rank = System.Math.Clamp(GetSlotSpellLevel(talon, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
             var data = talon.Spells.W.Data;
             float bonusAd = GetTotalAttackDamage(talon) - GetBaseAttackDamage(talon);
-            float damage = data.Effect1Amount[rank] + bonusAd * 0.3f;
+            float damage = data.Effect1Amount[rank] + bonusAd * 0.6f;
             ApplyDamage(caster, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                 1, 0, 0, false, false, caster);
             float duration = data.Effect4Amount[rank] > 0f ? data.Effect4Amount[rank] : 2f;
@@ -305,7 +305,7 @@ namespace Spells
 
         public static void UltHit(ObjAIBase talon, ObjAIBase caster, AttackableUnit target, bool returning)
         {
-            if (target == talon || target.Team == talon.Team || target.Stats.IsDead)
+            if (!IsValidEnemyTarget(talon, target))
             {
                 return;
             }
@@ -463,11 +463,16 @@ namespace Buffs
             BuffTextureName = "TalonCutthroat.dds",
         };
 
-        public override void OnTakeDamage(ObjAIBase attacker, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        public override void OnActivate()
         {
-            if (attacker == this.attacker)
+            ApiEventManager.OnPreMitigationDamage.AddListener(this, owner, Amplify);
+        }
+
+        private void Amplify(DamageData damage)
+        {
+            if (damage.Attacker == attacker)
             {
-                damageAmount *= multiplier;
+                damage.Damage *= multiplier;
             }
         }
     }
