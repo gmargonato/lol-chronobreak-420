@@ -304,12 +304,8 @@ namespace Buffs
             OnPreDamagePriority = 9,
         };
 
-        public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        public override void OnLethalDamage(ObjAIBase attacker, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            if (damageAmount < GetHealth(owner))
-            {
-                return;
-            }
             if (GetBuffCountFromCaster(owner, owner, nameof(Rebirth)) > 0 ||
                 GetBuffCountFromCaster(owner, owner, nameof(RebirthCooldown)) > 0)
             {
@@ -510,6 +506,11 @@ namespace Buffs
         // A wind-up broken by crowd control launches no orb: give the Q back.
         public override void OnUpdateStats()
         {
+            // Shattering the orb is free. Set after the first press has paid its cost.
+            if (owner is ObjAIBase caster)
+            {
+                SetPARCostInc(caster, 0, SpellSlotType.SpellSlots, -1000f, PrimaryAbilityResourceType.MANA);
+            }
             if (flashMissileId == null && owner is ObjAIBase ai && ai.CastSpell?.SpellName != nameof(Spells.FlashFrostSpell))
             {
                 SpellBuffRemove(owner, nameof(FlashFrost), ai, 0);
@@ -534,14 +535,16 @@ namespace Buffs
             SetTargetingType(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, TargetingType.Location, owner);
             if (missileAlive && flashMissileId != null)
             {
+                // Clear first: destroying the missile raises OnMissileEnd, which would detonate a second time.
+                missileAlive = false;
                 Vector3 pos = GetMissilePosFromID(flashMissileId);
                 DestroyMissile(flashMissileId);
-                missileAlive = false;
                 Detonate(pos, 210f);
             }
 
             if (owner is ObjAIBase ai)
             {
+                SetPARCostInc(ai, 0, SpellSlotType.SpellSlots, 0f, PrimaryAbilityResourceType.MANA);
                 int r = Math.Clamp(rank, 1, 5);
                 float baseCd = ai.Spells.Q.Data.Cooldown[r];
                 float cd = baseCd * (1f + GetPercentCooldownMod(ai));
@@ -697,10 +700,20 @@ namespace Buffs
                 float baseCd = ai.Spells.R.Data.Cooldown[r];
                 float cd = baseCd * (1f + GetPercentCooldownMod(ai));
                 SetSlotSpellCooldownTime(ai, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, cd);
+                SetPARCostInc(ai, 3, SpellSlotType.SpellSlots, 0f, PrimaryAbilityResourceType.MANA);
             }
             SetTargetingType(3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, TargetingType.Area, owner);
             if (greenFx != null) SpellEffectRemove(greenFx);
             if (redFx != null) SpellEffectRemove(redFx);
+        }
+
+        public override void OnUpdateStats()
+        {
+            // Turning the storm off is free. Set after the first press has paid its cost.
+            if (owner is ObjAIBase ai)
+            {
+                SetPARCostInc(ai, 3, SpellSlotType.SpellSlots, -1000f, PrimaryAbilityResourceType.MANA);
+            }
         }
 
         public override void OnUpdateActions()
@@ -755,8 +768,12 @@ namespace Buffs
             foreach (AttackableUnit unit in GetUnitsInArea(ai, stormPos, 400f, Spells.AniviaKit.Enemies, default, true))
             {
                 ApplyDamage(ai, unit, dmgPerTick, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, ai);
-                AddBuff(ai, unit, new AniviaChilled(slow, slow), 1, 1, 1f,
-                    BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+                // Later ticks leave the slow to the faster 0.25s check above.
+                if (initial)
+                {
+                    AddBuff(ai, unit, new AniviaChilled(slow, slow), 1, 1, 1f,
+                        BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+                }
             }
         }
     }
