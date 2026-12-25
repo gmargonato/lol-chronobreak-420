@@ -2,6 +2,7 @@
 // (Content/LeagueSandbox-Scripts/Characters/Jinx).
 // Numbers come from the 4.20 spell data: JinxQ.ini, JinxW.ini, JinxE.ini, JinxR.ini.
 // EffectNAmount is 1-based (index 0 is EffectNLevel0Amount).
+using Chronobreak.GameServer.API;
 using GameServerCore;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
@@ -31,6 +32,10 @@ namespace Spells
                 return;
             }
             spot.Done = true;
+            if (spot.Dummy != null)
+            {
+                Mines.Remove(spot.Dummy.NetId);
+            }
             if (spot.Dummy != null && !IsDead(spot.Dummy))
             {
                 Kill(spot.Dummy, jinx);
@@ -149,7 +154,7 @@ namespace Spells
     public class JinxW : SpellScript
     {
         // The script gives the missile its own cast time, after the wrapper's.
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.6f);
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.6f, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -168,6 +173,8 @@ namespace Spells
 
     public class JinxWMissile : SpellScript
     {
+        uint _spentMissile;
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -177,13 +184,24 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Team == owner.Team || IsDead(target))
+            if (target.Team == owner.Team || IsDead(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
+            }
+            // Zap! stops at the first enemy it hits.
+            if (missileNetworkID != null)
+            {
+                if (_spentMissile == missileNetworkID.NetId)
+                {
+                    return;
+                }
+                _spentMissile = missileNetworkID.NetId;
+                missileNetworkID.SetToRemove();
             }
             var data = owner.Spells.W.Data;
             int rank = System.Math.Clamp(level, 1, 5);
             float damage = data.Effect1Amount[rank] + GetTotalAttackDamage(owner) * data.Coefficient;
+            BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
             float slow = -data.Effect2Amount[rank] / 100f;
             AddBuff(owner, target, new Buffs.JinxWSlow(slow), 1, 1, 2f,
@@ -264,7 +282,7 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Range: 2500, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Champions);
 
-        static readonly HashSet<uint> Popped = new();
+        uint _spentMissile;
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -279,11 +297,15 @@ namespace Spells
             {
                 return;
             }
-            if (missileNetworkID != null && !Popped.Add(missileNetworkID.NetId))
+            if (missileNetworkID != null)
             {
-                return;
+                if (_spentMissile == missileNetworkID.NetId)
+                {
+                    return;
+                }
+                _spentMissile = missileNetworkID.NetId;
+                missileNetworkID.SetToRemove();
             }
-            missileNetworkID?.SetToRemove();
 
             int rank = System.Math.Clamp(level, 1, 3);
             var data = spell.Data;
@@ -295,14 +317,16 @@ namespace Spells
             float ramp = System.Math.Clamp(distance / 1700f, 0f, 1f);
             float missing = System.MathF.Max(0f, GetMaxHealth(target) - GetHealth(target));
             float damage = min + (max - min) * ramp + missing * (data.Effect3Amount[rank] / 100f);
+            BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
 
             foreach (AttackableUnit unit in GetUnitsInArea(owner, target.Position3D, 200f, JinxKit.Enemies).ToList())
             {
-                if (unit == target || unit.Team == owner.Team || IsDead(unit) || unit is BaseTurret)
+                if (unit == target || unit.Team == owner.Team || IsDead(unit) || ApiFunctionManager.IsWard(unit))
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, damage * 0.8f, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
             }
         }
@@ -376,7 +400,8 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || owner is not ObjAIBase jinx)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss
+                || owner is not ObjAIBase jinx)
             {
                 return;
             }
@@ -385,10 +410,11 @@ namespace Buffs
             {
                 return;
             }
-            float splash = damageAmount;
+            // The blast crits with the rocket; the engine only multiplies the hit itself, after this.
+            float splash = damageAmount * (hitResult == HitResult.HIT_Critical ? jinx.Stats.CriticalDamage.Total : 1f);
             foreach (AttackableUnit unit in GetUnitsInArea(jinx, target.Position3D, 200f, Spells.JinxKit.Enemies).ToList())
             {
-                if (unit == target || unit is BaseTurret || IsDead(unit))
+                if (unit == target || ApiFunctionManager.IsWard(unit) || IsDead(unit))
                 {
                     continue;
                 }
@@ -417,7 +443,8 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target is BaseTurret || owner is not ObjAIBase jinx)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target is BaseTurret || owner is not ObjAIBase jinx
+                || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
             {
                 return;
             }
@@ -563,6 +590,7 @@ namespace Buffs
 
         void Snare(ObjAIBase jinx, AttackableUnit victim)
         {
+            BreakSpellShields(victim);
             AddBuff(jinx, victim, new JinxEMineLockout(), 1, 1, 5f,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             ApplyRoot(jinx, victim, 1.5f);
@@ -586,7 +614,7 @@ namespace Buffs
             SpellDataFlags flags = championsOnly ? Spells.JinxKit.EnemyChamps : Spells.JinxKit.Enemies;
             foreach (AttackableUnit unit in GetUnitsInArea(jinx, center, radius, flags).ToList())
             {
-                if (unit.Team == jinx.Team || IsDead(unit) || unit is BaseTurret)
+                if (unit.Team == jinx.Team || IsDead(unit) || ApiFunctionManager.IsWard(unit))
                 {
                     continue;
                 }
@@ -594,6 +622,7 @@ namespace Buffs
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(jinx, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, jinx);
             }
         }
