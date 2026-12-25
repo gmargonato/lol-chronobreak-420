@@ -100,8 +100,9 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
         [JO(MS.OptIn)]
         public class CDRStat : SimplePercentStat
         {
-            public float Total => Math.Max(
-                GlobalData.GlobalCharacterDataConstants.PercentCooldownModMinimum,
+            // Stored as a positive reduction, while the game constant is a negative modifier (-0.4 = 40% cap).
+            public float Total => Math.Min(
+                -GlobalData.GlobalCharacterDataConstants.PercentCooldownModMinimum,
                 _totalFlat * (1 + _totalPercent)
             );
         }
@@ -146,8 +147,9 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
         [JO(MS.OptIn)]
         public class RegenStat : SimpleStat
         {
-            public float Total => _totalFlat * (1 + _totalPercent);
-            public float TotalBase => _baseFlat * (1 + _basePercent);
+            // "% Base Regen" from items (PercentBase) scales the champion's own regeneration, not the flat bonuses.
+            public float Total => _baseFlat * (1 + _totalPercent) + _flatBonus * (1 + _percentBonus);
+            public float TotalBase => _baseFlat;
         }
 
         public RangeStat AcquisitionRange { get; } = new();

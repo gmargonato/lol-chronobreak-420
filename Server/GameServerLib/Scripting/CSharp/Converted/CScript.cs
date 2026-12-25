@@ -109,6 +109,14 @@ public class CScript : CScriptBase
         {
             ApiEventManager.OnKill.AddListener(this, owner, (data) => OnKill(data.Unit));
         }
+        if (this.OnAssist != base.OnAssist)
+        {
+            ApiEventManager.OnAssist.AddListener(this, owner, (data) => OnAssist((data.Killer as ObjAIBase)!, data.Unit));
+        }
+        if (this.OnNearbyDeath != base.OnNearbyDeath)
+        {
+            ApiEventManager.OnNearbyDeath.AddListener(this, owner, (data) => OnNearbyDeath((data.Killer as ObjAIBase)!, data.Unit));
+        }
         if (this.OnDeath != base.OnDeath)
         {
             ApiEventManager.OnDeath.AddListener(this, owner, (data) =>

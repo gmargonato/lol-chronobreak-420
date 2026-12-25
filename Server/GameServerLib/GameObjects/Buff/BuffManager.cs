@@ -1,5 +1,6 @@
 #nullable enable
 
+using Chronobreak.GameServer.API;
 using GameServerCore.Enums;
 using GameServerLib.Scripting.Lua.Scripts;
 using Chronobreak.GameServer.GameObjects.AttackableUnits;
@@ -316,6 +317,11 @@ public class BuffManager(AttackableUnit owner)
         return true;
     }
 
+    // The list on Mercury's Treads: stuns, slows, taunts, fears, silences, blinds, polymorphs and immobilizes.
+    private static bool IsReducedByTenacity(BuffType type) => type
+        is BuffType.STUN or BuffType.SLOW or BuffType.TAUNT or BuffType.FEAR or BuffType.FLEE or BuffType.CHARM
+        or BuffType.SILENCE or BuffType.BLIND or BuffType.POLYMORPH or BuffType.SNARE or BuffType.SLEEP;
+
     private void AddChecked
     (
         string checkedName,
@@ -337,6 +343,12 @@ public class BuffManager(AttackableUnit owner)
         {
             return;
         }
+        // A buff from an enemy that is shortened by tenacity.
+        if (IsReducedByTenacity(type) && attacker != null && attacker.Team != _owner.Team)
+        {
+            duration *= 1 - Math.Clamp(_owner.Stats.Tenacity.Total, 0, 1);
+        }
+        float shieldBefore = _owner.TotalShield;
         string name = script.Name;
         ObjAIBase? exclusiveAttacker = stacksExclusive ? attacker : null;
 
@@ -409,6 +421,11 @@ public class BuffManager(AttackableUnit owner)
         }
 
         slot.Notify();
+
+        if (attacker != null && attacker != _owner && _owner.TotalShield > shieldBefore)
+        {
+            ApiEventManager.OnShieldUnit.Publish(attacker, _owner);
+        }
 
         void AddStack(int index, float duration)
         {

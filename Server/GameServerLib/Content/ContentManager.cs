@@ -553,6 +553,27 @@ internal class ContentManager
 
         return LoadItem(id);
     }
+    private static readonly Dictionary<string, int> _maxGroupOwnable = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How many items of the group a champion may hold (DATA/Items/ItemGroups), or 0 for no limit.</summary>
+    internal static int GetMaxGroupOwnable(string group)
+    {
+        if (string.IsNullOrEmpty(group))
+        {
+            return 0;
+        }
+        lock (_maxGroupOwnable)
+        {
+            if (!_maxGroupOwnable.TryGetValue(group, out int limit))
+            {
+                string path = Path.Combine(ItemsPath, "ItemGroups", $"{group}.ini");
+                limit = File.Exists(path) ? new INIContentFile(path).GetInt("Data", "MaxGroupOwnable", 0) : 0;
+                _maxGroupOwnable[group] = limit;
+            }
+            return limit;
+        }
+    }
+
     private static ItemData? LoadItem(int id)
     {
         if (ItemsData.TryGetValue(id, out ItemData? data))

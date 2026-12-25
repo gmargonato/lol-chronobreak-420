@@ -147,6 +147,8 @@ public class AttackableUnit : GameObject, IGoldOwner
     {
         return _shields[GetShieldID(physical, magical)];
     }
+    /// <summary>Everything that currently absorbs damage, whichever of the two shield systems it came from.</summary>
+    internal float TotalShield => _shields.Sum() + Shields.Sum(shield => shield.Amount);
     public void SetShield(bool physical, bool magical, float amount, bool noFade = false)
     {
         int id = GetShieldID(physical, magical);
@@ -600,6 +602,10 @@ public class AttackableUnit : GameObject, IGoldOwner
         //Sometimes during stat updates, it is possible that our CurrentHealth > Stats.HealthPoints.Total and it results in a negative num
         healData.HealAmount = Math.Clamp(healData.HealAmount, 0, Math.Max(0, Stats.HealthPoints.Total - Stats.CurrentHealth));
         Stats.CurrentHealth += healData.HealAmount;
+        if (healData.SourceUnit != null && healData.SourceUnit != this)
+        {
+            ApiEventManager.OnHealUnit.Publish(healData.SourceUnit, healData);
+        }
         if (isStatHeal)
         {
             ApiEventManager.OnHeal.Publish(this, healData);
@@ -754,7 +760,8 @@ public class AttackableUnit : GameObject, IGoldOwner
 
             if (damageData.DamageResultType == DamageResultType.RESULT_CRITICAL && !damageData.IgnoreDamageCrit)
             {
-                damageData.Damage *= Stats.CriticalDamage.Total;
+                // The attacker's critical damage counts (Infinity Edge), not the victim's.
+                damageData.Damage *= damageData.Attacker.Stats.CriticalDamage.Total;
             }
         }
 
@@ -916,7 +923,13 @@ public class AttackableUnit : GameObject, IGoldOwner
 
     private float GetMitigationMod(float resist, DividedStat penetration)
     {
-        return (resist - penetration.TotalFlat) * (1 - penetration.TotalPercent);
+        // Penetration never helps against a resistance that is already zero or negative, and cannot push it below zero.
+        if (resist <= 0)
+        {
+            return resist;
+        }
+        // 4.20 order: percentage first, then flat.
+        return Math.Max(0, resist * (1 - penetration.TotalPercent) - penetration.TotalFlat);
     }
 
     /// <summary>
@@ -947,6 +960,7 @@ public class AttackableUnit : GameObject, IGoldOwner
         SetToRemove();
 
         ApiEventManager.OnDeath.Publish(data.Unit, data);
+        PublishNearbyDeath(data);
 
         //Move this to Minion
         if (data.Unit?.Team != data.Killer?.Team)
@@ -984,6 +998,22 @@ public class AttackableUnit : GameObject, IGoldOwner
         Buffs.RemoveNotLastingThroughDeath();
 
         Game.PacketNotifier.NotifyDeath(data);
+    }
+
+    // How far away a death still counts as nearby (Favor on the Ancient Coin line).
+    private const float NearbyDeathRange = 1400f;
+
+    /// <summary>Tells the living champions around this unit that it died.</summary>
+    protected void PublishNearbyDeath(DeathData data)
+    {
+        foreach (var champion in Game.ObjectManager.GetAllChampions())
+        {
+            if (champion != this && !champion.Stats.IsDead
+                && Vector2.DistanceSquared(champion.Position, Position) <= NearbyDeathRange * NearbyDeathRange)
+            {
+                ApiEventManager.OnNearbyDeath.Publish(champion, data);
+            }
+        }
     }
 
     /// <summary>

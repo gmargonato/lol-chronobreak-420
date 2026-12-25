@@ -9,6 +9,7 @@ using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using Chronobreak.GameServer.Logging;
 using Chronobreak.GameServer.Scripting.CSharp;
+using Chronobreak.GameServer.Scripting.CSharp.Converted;
 using Chronobreak.GameServer.Scripting.Lua;
 using log4net;
 
@@ -86,7 +87,11 @@ namespace Chronobreak.GameServer.Inventory
                 return false;
             }
 
-            LoadOwnerStats(item);
+            // A further stack of a consumable adds no stats, and must not restart the spell of the first one.
+            if (itemToAdd.StackCount == 1)
+            {
+                LoadOwnerStats(itemToAdd, GetItemSlot(itemToAdd));
+            }
 
             //This packet seems to break when buying more than 3 of one of the 250Gold elixirs
             Game.PacketNotifier.NotifyBuyItem(Owner, itemToAdd);
@@ -107,16 +112,18 @@ namespace Chronobreak.GameServer.Inventory
             }
 
             var result = SetItem(slot, item);
-            LoadOwnerStats(item);
+            LoadOwnerStats(result, slot);
             return result;
         }
 
         /// <summary>
         /// Loads the stat modifiers, active spells and passives of the item (NOTE: You must add the item first to the unit's inventory)
         /// </summary>
-        /// <param name="item">Requested item</param>
-        private void LoadOwnerStats(ItemData item)
+        /// <param name="added">Item that was just put in the inventory</param>
+        /// <param name="slot">Slot it was put in. Items can share a spell name, so it cannot be looked up by spell</param>
+        private void LoadOwnerStats(Item added, byte slot)
         {
+            ItemData item = added.ItemData;
             Owner.AddStatModifier(item);
 
             if (!string.IsNullOrEmpty(item.SpellName))
@@ -124,10 +131,7 @@ namespace Chronobreak.GameServer.Inventory
                 Owner.SetSpell
                 (
                     item.SpellName,
-                    (byte)(
-                        SpellSlotType.InventorySlots +
-                        GetItemSlot(GetItem(item.SpellName))
-                    ),
+                    (byte)SpellSlotType.InventorySlots + slot,
                     true
                 );
 
@@ -155,6 +159,10 @@ namespace Chronobreak.GameServer.Inventory
                         script = new ItemScript();
                         //HasEmptyScript = true;
                     }
+                }
+                if (script is CItemScript itemScript)
+                {
+                    itemScript.ItemId = item.Id;
                 }
                 //Loads the Script
                 ItemScripts.Add(item.Id, script);
@@ -526,6 +534,7 @@ namespace Chronobreak.GameServer.Inventory
 
         public void UpdateStats()
         {
+            ApplyUniqueStats();
             foreach (var item in ItemScripts)
             {
                 try
@@ -538,6 +547,54 @@ namespace Chronobreak.GameServer.Inventory
                 }
             }
         }
+        /// <summary>
+        /// Stats that come from a unique passive: only the best item counts, however many are owned.
+        /// </summary>
+        private void ApplyUniqueStats()
+        {
+            float tenacity = 0, slowResist = 0, bootsTotal = 0, bootsBest = 0;
+            for (int i = 0; i < BASE_INVENTORY_SIZE; i++)
+            {
+                if (Items[i]?.ItemData is not { } data)
+                {
+                    continue;
+                }
+                tenacity = Math.Max(tenacity, data.Tenacity);
+                slowResist = Math.Max(slowResist, data.SlowResist);
+                if (data.IsBoots)
+                {
+                    bootsTotal += data.MoveSpeed.FlatBonus;
+                    bootsBest = Math.Max(bootsBest, data.MoveSpeed.FlatBonus);
+                }
+            }
+            foreach (var script in ItemScripts.Values)
+            {
+                tenacity = Math.Max(tenacity, (script as CItemScript)?.UniqueTenacity ?? 0);
+            }
+            Owner.Stats.Tenacity.IncPercentBonus(tenacity);
+            Owner.Stats.MoveSpeed.IncSlowResist(slowResist);
+            // The item stats already added every pair.
+            Owner.Stats.MoveSpeed.IncFlatBonus(bootsBest - bootsTotal);
+        }
+
+        /// <summary>
+        /// Whether this script is the one that applies the unique passive. When several items carry the same named
+        /// passive ("Unique Passives with the same name don't stack"), the strongest one does.
+        /// </summary>
+        internal bool IsUniqueActive(CItemScript asking, string passive)
+        {
+            CItemScript? best = null;
+            foreach (var script in ItemScripts.Values)
+            {
+                if (script is CItemScript candidate && candidate.UniquePassives.TryGetValue(passive, out float strength)
+                    && (best == null || strength > best.UniquePassives[passive]))
+                {
+                    best = candidate;
+                }
+            }
+            return best == asking;
+        }
+
         public void OnUpdate()
         {
             foreach (var item in ItemScripts)
@@ -582,11 +639,19 @@ namespace Chronobreak.GameServer.Inventory
             {
                 return false;
             }
+            if (!MeetsRequirements(itemTemplate))
+            {
+                return false;
+            }
             var price = itemTemplate.TotalPrice;
 
             var previousState = GenerateItemState();
 
             var ownedItems = GetAvailableItems(itemTemplate.Recipe.Items);
+            if (!FitsItemGroup(itemTemplate, ownedItems) || !HasRoomFor(itemTemplate, ownedItems))
+            {
+                return false;
+            }
 
             bool isTrinket = IsTrinket(itemTemplate);
             bool isTrinketUpgrade = isTrinket && Items[TRINKET_SLOT] != null && ownedItems.Contains(Items[TRINKET_SLOT]);
@@ -636,6 +701,52 @@ namespace Chronobreak.GameServer.Inventory
                 ApplyTrinketPurchaseCooldown(isTrinketUpgrade, trinketCooldownToKeep);
             }
             return true;
+        }
+
+        /// <summary>Items reserved for a champion (Rengar, Viktor, Kalista) or a summoner spell (Smite for jungle items).</summary>
+        private bool MeetsRequirements(ItemData item)
+        {
+            if (Owner is not Champion champion)
+            {
+                return true;
+            }
+            if (item.RequiredChampion != "" && !item.RequiredChampion.Equals(champion.Model, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            return item.RequiredSpellName == ""
+                || Owner.Spells[(int)SpellSlotType.SummonerSpellSlots]?.SpellName == item.RequiredSpellName
+                || Owner.Spells[(int)SpellSlotType.SummonerSpellSlots + 1]?.SpellName == item.RequiredSpellName;
+        }
+
+        /// <summary>MaxGroupOwnable: one jungle item, one gold income item, two Vision Wards...</summary>
+        private bool FitsItemGroup(ItemData item, List<Item> consumedParts)
+        {
+            int limit = ContentManager.GetMaxGroupOwnable(item.ItemGroup);
+            if (limit <= 0)
+            {
+                return true;
+            }
+            int owned = GetBaseItems().Where(i => i != null && !consumedParts.Contains(i)
+                && i.ItemData.ItemGroup.Equals(item.ItemGroup, StringComparison.OrdinalIgnoreCase)).Sum(i => i.StackCount);
+            return owned < limit;
+        }
+
+        /// <summary>Checked before the parts are taken away, so a refused purchase never costs an item.</summary>
+        private bool HasRoomFor(ItemData item, List<Item> consumedParts)
+        {
+            if (IsTrinket(item))
+            {
+                return Items[TRINKET_SLOT] == null || consumedParts.Contains(Items[TRINKET_SLOT]);
+            }
+            for (int i = 0; i < TRINKET_SLOT; i++)
+            {
+                if (Items[i] == null || (consumedParts.Contains(Items[i]) && Items[i].StackCount == 1))
+                {
+                    return true;
+                }
+            }
+            return item.MaxStacks > 1 && Items.Take(TRINKET_SLOT).Any(i => i.ItemData.Id == item.Id && i.StackCount < item.MaxStacks);
         }
 
         private static bool IsTrinket(ItemData item)

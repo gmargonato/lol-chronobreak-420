@@ -6,6 +6,7 @@ using LeaguePackets.Game.Events;
 using Chronobreak.GameServer;
 using System.Linq;
 using System;
+using Chronobreak.GameServer.API;
 
 namespace GameServerLib.Managers
 {
@@ -108,6 +109,10 @@ namespace GameServerLib.Managers
             NotifyDeathEvent(data, assistObjArray);
             NotifyChampionKillEvent(data);
             ProcessKillRewards(killed, killer, assistObjArray, data.GoldReward);
+            foreach (var assistant in assistObjArray)
+            {
+                ApiEventManager.OnAssist.Publish(assistant, data);
+            }
             UpdateKillerStats(killer);
             killed.ChampionStatistics.CurrentKillingSpree = 0;
             killed.ChampionStats.DeathSpree++;

@@ -65,6 +65,7 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
         public void IncFlatBonusPerm(float by) => IncrementValue(ref _flatBonusPerm, by);
         public void IncBonusPercent(float by) => IncrementValue(ref _percentBonusTemp, by);
         public void IncBonusPercentPerm(float by) => IncrementValue(ref _percentBonusPerm, by);
+        public void IncSlowResist(float by) => IncrementValue(ref _slowResistTemp, by);
         public void IncBonusMultiplicativePercent(float by)
         {
             if (by != 0)
@@ -88,6 +89,7 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
             {
                 _flatPerm += msMod.Flat;
                 _flatBonusPerm += msMod.FlatBonus;
+                _percentBonusPerm += msMod.PercentBonus;
                 foreach (var bonus in msMod._multiplicativeBonuses)
                 {
                     _multiplicativeBonusesPerm.Add(bonus);
@@ -103,6 +105,7 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
             {
                 _flatPerm -= msMod.Flat;
                 _flatBonusPerm -= msMod.FlatBonus;
+                _percentBonusPerm -= msMod.PercentBonus;
                 foreach (var bonus in msMod._multiplicativeBonuses)
                 {
                     _multiplicativeBonusesPerm.Remove(bonus);
@@ -129,7 +132,7 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
                 foreach (var slow in slows)
                 {
                     //TODO: Determine the order of application of nextSlowStrength and _slowResist
-                    speed *= 1 + slow * nextSlowStrength - SlowResist;
+                    speed *= 1 + slow * nextSlowStrength * (1 - Math.Clamp(SlowResist, 0, 1));
                     nextSlowStrength = 0.35f; // the others applied with 65% reduced effectiveness
                 }
             }
@@ -173,7 +176,7 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
         }
         private void SetValue(ref float value, float to)
         {
-            toUpdate = value != to;
+            toUpdate |= value != to;
             value = to;
         }
     }

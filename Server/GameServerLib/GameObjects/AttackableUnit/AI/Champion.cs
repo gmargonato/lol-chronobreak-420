@@ -439,6 +439,7 @@ public class Champion : ObjAIBase, IExperienceOwner
         }
 
         ApiEventManager.OnDeath.Publish(data.Unit, data);
+        PublishNearbyDeath(data);
         Stats.RespawnTimer = (data.DeathDuration = GetRespawnTime()) * 1000.0f;
         ChampionStatistics.Deaths++;
         Stats.IsZombie = data.BecomeZombie;

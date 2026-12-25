@@ -118,6 +118,14 @@ namespace Chronobreak.GameServer.API
         public static Dispatcher<Spell> OnSpellPostCast = new();
 
         public static DataOnlyDispatcher<AttackableUnit, HealData> OnHeal = new();
+        // Published on the healer, only for heals on somebody else.
+        public static DataOnlyDispatcher<AttackableUnit, HealData> OnHealUnit = new();
+        // Published on the caster whose buff shielded somebody else, with the shielded unit.
+        public static DataOnlyDispatcher<AttackableUnit, AttackableUnit> OnShieldUnit = new();
+        // Published on each champion credited with an assist.
+        public static DataOnlyDispatcher<AttackableUnit, DeathData> OnAssist = new();
+        // Published on each living champion near the unit that died.
+        public static DataOnlyDispatcher<AttackableUnit, DeathData> OnNearbyDeath = new();
         public static Dispatcher<AttackableUnit, AttackableUnit> OnDodge = new();
         public static Dispatcher<AttackableUnit, AttackableUnit> OnBeingDodged = new();
         public static Dispatcher<AttackableUnit, AttackableUnit> OnMiss = new();
@@ -230,6 +238,8 @@ namespace Chronobreak.GameServer.API
             protected void Publish(Source source)
             {
                 IncrementNestingLevel();
+                // A listener can publish the same event again (a proc that deals damage): the outer call needs its source back.
+                var outerSource = _source;
                 _source = source;
 
                 int i;
@@ -258,6 +268,7 @@ namespace Chronobreak.GameServer.API
                     }
                 }
                 _nestingLevel--;
+                _source = outerSource;
             }
         }
 
@@ -266,8 +277,10 @@ namespace Chronobreak.GameServer.API
             protected Data _data;
             public void Publish(Source source, Data data)
             {
+                var outerData = _data;
                 _data = data;
                 base.Publish(source);
+                _data = outerData;
             }
         }
 
@@ -279,6 +292,8 @@ namespace Chronobreak.GameServer.API
             public bool Publish(Source source, Data data)
             {
                 IncrementNestingLevel();
+                var outerSource = _source;
+                var outerData = _data;
                 _source = source;
                 _data = data;
 
@@ -309,6 +324,8 @@ namespace Chronobreak.GameServer.API
                     }
                 }
                 _nestingLevel--;
+                _source = outerSource;
+                _data = outerData;
                 return returnVal;
             }
         }
