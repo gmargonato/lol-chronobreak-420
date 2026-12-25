@@ -1,6 +1,7 @@
 
 using GameServerCore.Enums;
 using GameServerLib.Scripting.Lua.Scripts;
+using Chronobreak.GameServer.GameObjects;
 using Chronobreak.GameServer.GameObjects.AttackableUnits;
 
 namespace Chronobreak.GameServer.Scripting.Lua;
@@ -9,6 +10,18 @@ public static partial class Functions
 {
     private static void SetStatus(AttackableUnit target, StatusFlags flags, bool src)
     {
+        if (target == null)
+        {
+            return;
+        }
+
+        Buff scope = Buff.CurrentlyExecuting;
+        if (scope != null && scope.Script is not BBBuffScript)
+        {
+            scope.SetScriptStatus(target, flags, src);
+            return;
+        }
+
         //TODO: Items?
         var buff = (BBScript.CurrentlyExecuted?.WrapperScript as BBBuffScript)?.Buff;
         if (buff != null && buff.TargetUnit == target)
@@ -17,7 +30,13 @@ public static partial class Functions
         }
         else
         {
-            target?.SetStatus(flags, src);
+            target.SetStatus(flags, src);
+            // Outside buffs a script's "give it back" still lifts everything, as it always did.
+            bool givesBack = src == Buff.IsOnByDefault(flags);
+            if (buff == null && givesBack)
+            {
+                target.DropBuffScriptStatus(flags);
+            }
         }
     }
     private static bool GetStatus(AttackableUnit target, StatusFlags flags)

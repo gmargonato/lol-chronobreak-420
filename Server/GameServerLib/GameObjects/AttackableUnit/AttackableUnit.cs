@@ -1087,6 +1087,22 @@ public class AttackableUnit : GameObject, IGoldOwner
         UpdateActionState();
     }
 
+    /// <summary>
+    /// A script outside any buff gave these flags back their normal value: that lifts what buff scripts put on them.
+    /// </summary>
+    internal void DropBuffScriptStatus(StatusFlags flags)
+    {
+        bool dropped = false;
+        foreach (Buff buff in Buffs.All())
+        {
+            dropped |= buff.DropScriptStatus(flags);
+        }
+        if (dropped)
+        {
+            UpdateBuffEffects();
+        }
+    }
+
     void UpdateActionState()
     {
         // CallForHelpSuppressor
@@ -1169,8 +1185,8 @@ public class AttackableUnit : GameObject, IGoldOwner
             {
                 continue;
             }
-            _buffEffectsToEnable |= buff.StatusEffectsToEnable;
-            _buffEffectsToDisable |= buff.StatusEffectsToDisable;
+            _buffEffectsToEnable |= buff.AllStatusToEnable;
+            _buffEffectsToDisable |= buff.AllStatusToDisable;
         }
 
         // If the effect should be enabled, it overrides disable.

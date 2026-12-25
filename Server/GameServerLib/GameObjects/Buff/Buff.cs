@@ -8,6 +8,7 @@ using Chronobreak.GameServer.GameObjects.SpellNS;
 using Chronobreak.GameServer.GameObjects.StatsNS;
 using Chronobreak.GameServer.Logging;
 using Chronobreak.GameServer.Scripting.CSharp;
+using Chronobreak.GameServer.Scripting.CSharp.Converted;
 using Chronobreak.GameServer.Scripting.Lua;
 using log4net;
 using static GameServerCore.Content.HashFunctions;
@@ -86,6 +87,101 @@ namespace Chronobreak.GameServer.GameObjects
         /// Status that will be applied Negatively to the Target
         /// </summary>
         public StatusFlags StatusEffectsToDisable { get; private set; }
+
+        // The buff whose script is running: status writes made by scripts belong to it.
+        [ThreadStatic] internal static Buff? CurrentlyExecuting;
+
+        // Flags a unit has unless something takes them away. For every other flag, being set is the restriction.
+        private const StatusFlags DEFAULT_ON = StatusFlags.CanAttack | StatusFlags.CanCast | StatusFlags.CanMove |
+                                               StatusFlags.CanMoveEver | StatusFlags.Targetable;
+
+        // Restrictions taken from the script's own writes, apart from the ones it declares with SetStatusEffect.
+        private StatusFlags _scriptEnable;
+        private StatusFlags _scriptDisable;
+        private bool _ending;
+
+        internal StatusFlags AllStatusToEnable => StatusEffectsToEnable | _scriptEnable;
+        internal StatusFlags AllStatusToDisable => StatusEffectsToDisable | _scriptDisable;
+
+        internal static bool IsOnByDefault(StatusFlags flag) => (flag & DEFAULT_ON) != StatusFlags.None;
+
+        /// <returns>The buff that was running before, to be put back in a finally block.</returns>
+        internal static Buff? Enter(Buff? buff)
+        {
+            Buff? previous = CurrentlyExecuting;
+            CurrentlyExecuting = buff;
+            return previous;
+        }
+
+        internal static Buff? OfScript(object script)
+        {
+            return script switch
+            {
+                CBuffScript converted => converted.Buff,
+                BuffScript native => native.Buff,
+                _ => null
+            };
+        }
+
+        /// <summary>
+        /// A status write made while this buff's script runs. A restriction on the buff's own unit lasts as long as
+        /// the buff. A write giving a flag back its normal value only drops this buff's share of it (and any value
+        /// set outside buffs), so the restrictions of other buffs stay.
+        /// </summary>
+        internal void SetScriptStatus(AttackableUnit target, StatusFlags flags, bool value)
+        {
+            StatusFlags restriction = flags & (value ? ~DEFAULT_ON : DEFAULT_ON);
+            StatusFlags restore = flags & ~restriction;
+            bool own = target == TargetUnit;
+            var before = (_scriptEnable, _scriptDisable);
+
+            if (restore != StatusFlags.None)
+            {
+                if (own)
+                {
+                    _scriptEnable &= ~restore;
+                    _scriptDisable &= ~restore;
+                }
+                target.SetStatus(restore, value);
+            }
+
+            if (restriction != StatusFlags.None)
+            {
+                // Kept on the unit itself (until something gives it back) when the buff cannot hold it: another
+                // unit, a buff that is ending, or a script-spawned dummy being set up by its own side.
+                bool held = own && !_ending && !(target.GetType() == typeof(Minion) && SourceUnit?.Team == target.Team);
+                if (!held)
+                {
+                    target.SetStatus(restriction, value);
+                }
+                else if (value)
+                {
+                    _scriptEnable |= restriction;
+                }
+                else
+                {
+                    _scriptDisable |= restriction;
+                }
+            }
+
+            // An ending buff is still counted in the unit's cached flags until they are combined again.
+            if (own && (_ending || before != (_scriptEnable, _scriptDisable)))
+            {
+                target.UpdateBuffEffects();
+            }
+        }
+
+        /// <returns>Whether this buff was restricting any of the flags.</returns>
+        internal bool DropScriptStatus(StatusFlags flags)
+        {
+            if (((_scriptEnable | _scriptDisable) & flags) == StatusFlags.None)
+            {
+                return false;
+            }
+            _scriptEnable &= ~flags;
+            _scriptDisable &= ~flags;
+            return true;
+        }
 
         /// <summary>
         /// Used to update player buff tool tip values.
@@ -195,6 +291,9 @@ namespace Chronobreak.GameServer.GameObjects
             {
                 StartTime = Game.Time.GameTime / 1000f;
             }
+            _ending = false;
+            _scriptEnable = _scriptDisable = StatusFlags.None;
+            Buff? previous = Enter(this);
             try
             {
                 Script?.Activate();
@@ -205,10 +304,16 @@ namespace Chronobreak.GameServer.GameObjects
             {
                 _logger.Error(null, e);
             }
+            finally
+            {
+                CurrentlyExecuting = previous;
+            }
         }
 
         internal void Deactivate(bool expired)
         {
+            _ending = true;
+            Buff? previous = Enter(this);
             try
             {
                 Script?.Deactivate(expired);
@@ -216,6 +321,10 @@ namespace Chronobreak.GameServer.GameObjects
             catch (Exception e)
             {
                 _logger.Error(null, e);
+            }
+            finally
+            {
+                CurrentlyExecuting = previous;
             }
 
             ApiEventManager.OnBuffDeactivated.Publish(this);
@@ -259,6 +368,7 @@ namespace Chronobreak.GameServer.GameObjects
         {
             if (!Elapsed)
             {
+                Buff? previous = Enter(this);
                 try
                 {
                     Script?.UpdateStats();
@@ -267,6 +377,10 @@ namespace Chronobreak.GameServer.GameObjects
                 {
                     _logger.Error(null, e);
                 }
+                finally
+                {
+                    CurrentlyExecuting = previous;
+                }
             }
         }
 
@@ -274,6 +388,7 @@ namespace Chronobreak.GameServer.GameObjects
         {
             if (!Elapsed)
             {
+                Buff? previous = Enter(this);
                 try
                 {
                     Script?.OnUpdate();
@@ -281,6 +396,10 @@ namespace Chronobreak.GameServer.GameObjects
                 catch (Exception e)
                 {
                     _logger.Error(null, e);
+                }
+                finally
+                {
+                    CurrentlyExecuting = previous;
                 }
             }
             else

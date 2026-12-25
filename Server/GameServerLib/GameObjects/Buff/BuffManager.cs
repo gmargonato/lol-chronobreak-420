@@ -302,6 +302,7 @@ public class BuffManager(AttackableUnit owner)
             {
                 continue;
             }
+            Buff? previous = Buff.Enter(buff);
             try
             {
                 if (!buff.Script.OnAllowAdd(attacker, type, name, maxStack, ref duration))
@@ -312,6 +313,10 @@ public class BuffManager(AttackableUnit owner)
             catch (Exception e)
             {
                 _logger.Error(null, e);
+            }
+            finally
+            {
+                Buff.CurrentlyExecuting = previous;
             }
         }
         return true;
@@ -649,7 +654,7 @@ public class BuffManager(AttackableUnit owner)
             _slots.Remove(slot);
         }
 
-        if (buff.StatusEffectsToEnable != StatusFlags.None || buff.StatusEffectsToDisable != StatusFlags.None)
+        if (buff.AllStatusToEnable != StatusFlags.None || buff.AllStatusToDisable != StatusFlags.None)
         {
             _owner.UpdateBuffEffects();
         }

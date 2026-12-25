@@ -257,6 +257,8 @@ namespace Chronobreak.GameServer.API
                             CarefulRemoval(i);
                         }
 
+                        // A buff's callbacks write status for that buff, like its OnActivate does.
+                        Buff? previous = Buff.Enter(Buff.OfScript(listener.Owner));
                         try
                         {
                             Call(listener.Callback);
@@ -264,6 +266,10 @@ namespace Chronobreak.GameServer.API
                         catch (Exception e)
                         {
                             _logger.Error(e);
+                        }
+                        finally
+                        {
+                            Buff.CurrentlyExecuting = previous;
                         }
                     }
                 }
@@ -313,6 +319,8 @@ namespace Chronobreak.GameServer.API
                             CarefulRemoval(i);
                         }
 
+                        // A buff's callbacks write status for that buff, like its OnActivate does.
+                        Buff? previous = Buff.Enter(Buff.OfScript(listener.Owner));
                         try
                         {
                             returnVal = returnVal && Call(listener.Callback);
@@ -320,6 +328,10 @@ namespace Chronobreak.GameServer.API
                         catch (Exception e)
                         {
                             _logger.Error(e);
+                        }
+                        finally
+                        {
+                            Buff.CurrentlyExecuting = previous;
                         }
                     }
                 }
