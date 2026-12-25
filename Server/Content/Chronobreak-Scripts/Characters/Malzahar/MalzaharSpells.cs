@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Chronobreak.GameServer.API;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
@@ -173,6 +174,7 @@ namespace Spells
                 + ap * (data.Coefficient > 0 ? data.Coefficient : 0.8f);
             float manaRestore = data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : (6f + 4f * rank);
 
+            BreakSpellShields(target);
             AddBuff(owner, target, new Buffs.AlZaharMaleficVisions(totalDamage, manaRestore),
                 1, 1, 4.0f, BuffAddType.REPLACE_EXISTING, BuffType.DAMAGE, 0, true, false, false);
         }
@@ -190,6 +192,7 @@ namespace Spells
         private float nextTick;
         private int ticksDone;
         private float damagePerTick;
+        private bool suppressed;
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -217,8 +220,10 @@ namespace Spells
                 + ap * (data.Coefficient > 0 ? data.Coefficient : 1.3f);
             damagePerTick = totalDamage / TotalTicks;
 
+            BreakSpellShields(graspedTarget);
             AddBuff(owner, graspedTarget, new Buffs.AlZaharNetherGrasp(),
                 1, 1, ChannelSeconds, BuffAddType.REPLACE_EXISTING, BuffType.SUPPRESSION, 0, true, false, false);
+            suppressed = HasBuff(graspedTarget, nameof(Buffs.AlZaharNetherGrasp));
 
             SpellEffectCreate(out beam, out _, "AlzaharNetherGrasp_beam.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, "head", default, graspedTarget, "spine", default,
@@ -231,7 +236,9 @@ namespace Spells
 
         public override void ChannelingUpdateActions()
         {
-            if (graspedTarget == null || IsDead(graspedTarget) || IsDead(owner))
+            // Freeing the target (cleanse, Quicksilver Sash) ends the grasp.
+            if (graspedTarget == null || IsDead(graspedTarget) || IsDead(owner)
+                || (suppressed && ticksDone < TotalTicks && !HasBuff(graspedTarget, nameof(Buffs.AlZaharNetherGrasp))))
             {
                 StopChanneling(owner, ChannelingStopCondition.Cancel, ChannelingStopSource.LostTarget);
                 return;
@@ -363,8 +370,8 @@ namespace Buffs
         {
             if (grown)
             {
-                // +50% Attack Damage and +50% Armor
-                IncPercentPhysicalDamageMod(owner, 0.5f);
+                // +50% total Attack Damage and +50% of its 30 Armor
+                IncPercentTotalAttackDamage(owner, 0.5f);
                 IncFlatArmorMod(owner, 15f);
             }
             if (frenzied)
@@ -393,22 +400,28 @@ namespace Buffs
                     false, false, false, false, false);
             }
 
-            // Voidlings prioritize Nether Grasp / Malefic Visions targets, otherwise nearest enemy
+            // Voidlings prioritize Nether Grasp / Malefic Visions targets. PetAI ignores attack orders from scripts
+            // but keeps attacking its current target, so set that directly.
             if (ExecutePeriodically(0.5f, ref lastRetarget, true) && owner is ObjAIBase voidling && !IsDead(voidling))
             {
                 var enemies = GetUnitsInArea(attacker, GetUnitPosition(voidling), 1000f,
                     SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                     default, true)
-                    .Where(u => !IsDead(u))
+                    .Where(u => ApiFunctionManager.IsValidEnemyTarget(voidling, u))
                     .ToList();
 
                 AttackableUnit? priority = enemies.FirstOrDefault(u => HasBuff(u, nameof(AlZaharNetherGrasp)))
-                    ?? enemies.FirstOrDefault(u => HasBuff(u, nameof(AlZaharMaleficVisions)))
-                    ?? enemies.OrderBy(u => DistanceBetweenObjects(voidling, u)).FirstOrDefault();
+                    ?? enemies.FirstOrDefault(u => HasBuff(u, nameof(AlZaharMaleficVisions)));
 
-                if (priority != null)
+                // Its attack cannot damage a ward, so don't stay stuck on one while other enemies are near.
+                if (priority == null && voidling.TargetUnit != null && ApiFunctionManager.IsWard(voidling.TargetUnit))
                 {
-                    IssueOrder(voidling, OrderType.AttackTo, default, priority);
+                    priority = enemies.OrderBy(u => DistanceBetweenObjects(voidling, u)).FirstOrDefault();
+                }
+
+                if (priority != null && voidling.TargetUnit != priority)
+                {
+                    voidling.SetTargetUnit(priority);
                 }
             }
         }
@@ -501,6 +514,7 @@ namespace Buffs
         private EffectEmitter? flashFx;
         private EffectEmitter? zoneFx;
         private float lastTick;
+        private int ticks;
 
         public AlZaharNullZoneZone(float radius = 240f, float pctPerSec = 0.04f, float monsterCap = 120f)
         {
@@ -524,13 +538,14 @@ namespace Buffs
             SpellEffectCreate(out zoneFx, out _, "AlzaharVoidPortal_flat.troy", default, team, 200, 0,
                 TeamId.TEAM_UNKNOWN, default, default, false, owner, default, default, owner, default, default,
                 false, false, false, false, false);
-            lastTick = GetGameTime() - 1.0f;
+            lastTick = GetGameTime();
             TickZone();
         }
 
         public override void OnUpdateActions()
         {
-            if (ExecutePeriodically(1.0f, ref lastTick, false))
+            // 5 ticks over 5s: the one at cast, then one a second.
+            if (ticks < 5 && ExecutePeriodicallySeconds(1.0f, ref lastTick))
             {
                 TickZone();
             }
@@ -538,6 +553,7 @@ namespace Buffs
 
         private void TickZone()
         {
+            ticks++;
             Vector3 pos = GetUnitPosition(owner);
             foreach (var unit in GetUnitsInArea(attacker, pos, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
@@ -574,6 +590,7 @@ namespace Buffs
         private readonly float totalDamage;
         private readonly float manaRestore;
         private float lastTick;
+        private int ticks = 1;
         private EffectEmitter? fx;
         private bool spreadDone;
 
@@ -602,8 +619,9 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
-            if (ExecutePeriodically(0.5f, ref lastTick, false))
+            if (ticks < 8 && ExecutePeriodicallySeconds(0.5f, ref lastTick))
             {
+                ticks++;
                 ApplyDamage(attacker, owner, totalDamage / 8f, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLPERSIST,
                     1, 0, 0, false, false, attacker);
             }
@@ -624,7 +642,7 @@ namespace Buffs
             var nextTarget = GetUnitsInArea(attacker, GetUnitPosition(owner), SpreadRadius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true)
-                .Where(u => u != owner && !IsDead(u))
+                .Where(u => u != owner && !IsDead(u) && !ApiFunctionManager.IsWard(u))
                 .OrderBy(u => DistanceBetweenObjects(owner, u))
                 .FirstOrDefault();
 
@@ -684,6 +702,8 @@ namespace CharScripts
 
         public override void OnActivate()
         {
+            ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+            ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
             AddBuff(owner, owner, new Buffs.AlZaharSummonVoidling(), 4, 0, 25000f,
                 BuffAddType.STACKS_AND_RENEWS, BuffType.AURA, 0, true, false, false);
         }
