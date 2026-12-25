@@ -86,6 +86,24 @@ namespace Spells
             }
         }
 
+        public static void DistortionBlast(ObjAIBase leblanc, float damage, string fx)
+        {
+            Vector3 land = GetUnitPosition(leblanc);
+            SpellEffectCreate(out _, out _, fx, default, GetTeamID_CS(leblanc), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, leblanc, false, default, default, land, default, default, land, true);
+            foreach (AttackableUnit unit in GetUnitsInArea(leblanc, land, 250f, Enemies, default, true))
+            {
+                if (unit.Stats.IsDead || ApiFunctionManager.IsWard(unit))
+                {
+                    continue;
+                }
+                BreakSpellShields(unit);
+                TriggerMarks(leblanc, unit);
+                ApplyDamage(leblanc, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, leblanc);
+            }
+        }
+
         public static float GetMimicQE(ObjAIBase leblanc)
         {
             int rRank = Math.Clamp(leblanc.Spells.R.Level, 1, 3);
@@ -135,6 +153,7 @@ namespace Spells
             var data = spell.Data;
             float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
 
+            BreakSpellShields(target);
             LeblancKit.TriggerMarks(owner, target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, owner);
@@ -182,33 +201,17 @@ namespace Spells
             FaceDirection(owner, dest);
             SpellEffectCreate(out _, out _, "LeBlanc_Base_W_cas.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, default, default, start, default, default, start, true);
+            // The landing blast waits for the dash to arrive; an interrupted dash deals nothing.
+            var landing = new Buffs.LeblancSlideMove(damage, "LeBlanc_Base_W_aoe_impact.troy");
             if (dist > 1f)
             {
+                AddBuff(owner, owner, landing, 1, 1, 1f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
                 owner.DashToLocation(dest.ToVector2(), 1600f, 0, false, false);
             }
-
-            float travel = Math.Max(0.05f, dist / 1600f);
-            ObjAIBase lb = owner;
-            Vector3 land = dest;
-            CreateTimer(travel, () =>
+            else
             {
-                if (lb.Stats.IsDead)
-                {
-                    return;
-                }
-                SpellEffectCreate(out _, out _, "LeBlanc_Base_W_aoe_impact.troy", default, GetTeamID_CS(lb), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, lb, false, default, default, land, default, default, land, true);
-                foreach (AttackableUnit unit in GetUnitsInArea(lb, land, 250f, LeblancKit.Enemies, default, true))
-                {
-                    if (unit.Stats.IsDead || LeblancKit.IsBuilding(unit))
-                    {
-                        continue;
-                    }
-                    LeblancKit.TriggerMarks(lb, unit);
-                    ApplyDamage(lb, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                        1, 0, 0, false, false, lb);
-                }
-            }, false, false);
+                LeblancKit.DistortionBlast(owner, damage, "LeBlanc_Base_W_aoe_impact.troy");
+            }
         }
     }
 
@@ -220,6 +223,8 @@ namespace Spells
             TriggersSpellCasts = false,
             NotSingleTargetSpell = true,
         };
+
+        public override bool CanCast() => GetCanMove(owner) && GetCanCast(owner);
 
         public override void SelfExecute()
         {
@@ -261,6 +266,7 @@ namespace Spells
             float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
             float duration = data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : 1.5f;
 
+            BreakSpellShields(target);
             LeblancKit.TriggerMarks(owner, target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, owner);
@@ -309,6 +315,7 @@ namespace Spells
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
             float damage = LeblancKit.GetMimicQE(owner);
+            BreakSpellShields(target);
             LeblancKit.TriggerMarks(owner, target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, owner);
@@ -350,33 +357,17 @@ namespace Spells
             FaceDirection(owner, dest);
             SpellEffectCreate(out _, out _, "LeBlanc_Base_RW_cas.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, default, default, start, default, default, start, true);
+            // The landing blast waits for the dash to arrive; an interrupted dash deals nothing.
+            var landing = new Buffs.LeblancSlideMove(damage, "LeBlanc_Base_RW_aoe_impact.troy");
             if (dist > 1f)
             {
+                AddBuff(owner, owner, landing, 1, 1, 1f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
                 owner.DashToLocation(dest.ToVector2(), 1600f, 0, false, false);
             }
-
-            float travel = Math.Max(0.05f, dist / 1600f);
-            ObjAIBase lb = owner;
-            Vector3 land = dest;
-            CreateTimer(travel, () =>
+            else
             {
-                if (lb.Stats.IsDead)
-                {
-                    return;
-                }
-                SpellEffectCreate(out _, out _, "LeBlanc_Base_RW_aoe_impact.troy", default, GetTeamID_CS(lb), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, lb, false, default, default, land, default, default, land, true);
-                foreach (AttackableUnit unit in GetUnitsInArea(lb, land, 250f, LeblancKit.Enemies, default, true))
-                {
-                    if (unit.Stats.IsDead || LeblancKit.IsBuilding(unit))
-                    {
-                        continue;
-                    }
-                    LeblancKit.TriggerMarks(lb, unit);
-                    ApplyDamage(lb, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                        1, 0, 0, false, false, lb);
-                }
-            }, false, false);
+                LeblancKit.DistortionBlast(owner, damage, "LeBlanc_Base_RW_aoe_impact.troy");
+            }
         }
     }
 
@@ -388,6 +379,8 @@ namespace Spells
             TriggersSpellCasts = false,
             NotSingleTargetSpell = true,
         };
+
+        public override bool CanCast() => GetCanMove(owner) && GetCanCast(owner);
 
         public override void SelfExecute()
         {
@@ -418,10 +411,11 @@ namespace Spells
                 return;
             }
             float damage = LeblancKit.GetMimicQE(owner);
+            BreakSpellShields(target);
             LeblancKit.TriggerMarks(owner, target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, owner);
-            AddBuff(owner, target, new Buffs.LeblancSoulShackle(damage, 1.5f, true), 1, 1, 1.5f,
+            AddBuff(owner, target, new Buffs.LeblancSoulShackleM(damage), 1, 1, 1.5f,
                 BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
             SpellEffectCreate(out _, out _, "LeBlanc_Base_RE_tar.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true);
@@ -513,6 +507,33 @@ namespace Buffs
             BuffName = "LeblancChaosOrbM",
             BuffTextureName = "LeblancMarkOfSilenceM.dds",
         };
+    }
+
+    public class LeblancSlideMove : BuffScript
+    {
+        private readonly float damage;
+        private readonly string impactFx;
+
+        public LeblancSlideMove(float damage = 0f, string impactFx = "")
+        {
+            this.damage = damage;
+            this.impactFx = impactFx;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "LeblancSlideMove",
+        };
+
+        public override void OnMoveSuccess()
+        {
+            if (!owner.Stats.IsDead)
+            {
+                Spells.LeblancKit.DistortionBlast((ObjAIBase)owner, damage, impactFx);
+            }
+        }
+
+        public override void OnMoveEnd() => SpellBuffRemoveCurrent(owner);
     }
 
     public class LeblancSlide : BuffScript
@@ -617,9 +638,22 @@ namespace Buffs
             PopupMessage = new[] { "game_floatingtext_Slowed" },
         };
 
+        private EffectEmitter tether;
+
+        public override void OnActivate()
+        {
+            string fx = isMimic ? "LeBlanc_Base_RE_chain.troy" : "LeBlanc_Base_E_chain.troy";
+            SpellEffectCreate(out tether, out _, fx, default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default,
+                owner, false, attacker, "root", default, owner, "spine", default, false);
+        }
+
         public override void OnUpdateStats()
         {
-            IncPercentMultiplicativeMovementSpeedMod(owner, -0.25f);
+            // The two chains' slows do not stack.
+            if (!isMimic || !owner.HasBuff(nameof(LeblancSoulShackle)))
+            {
+                IncPercentMultiplicativeMovementSpeedMod(owner, -0.25f);
+            }
         }
 
         public override void OnUpdateActions()
@@ -639,6 +673,7 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
+            SpellEffectRemove(tether);
             if (!expired || broken || attacker == null || attacker.Stats.IsDead || owner.Stats.IsDead)
             {
                 return;
@@ -649,6 +684,19 @@ namespace Buffs
             AddBuff(attacker, owner, new LeblancSoulShackleNet(isMimic), 1, 1, rootDuration,
                 BuffAddType.REPLACE_EXISTING, BuffType.SNARE, 0, true, false, false);
         }
+    }
+
+    public class LeblancSoulShackleM : LeblancSoulShackle
+    {
+        public LeblancSoulShackleM(float secondDamage = 100f) : base(secondDamage, 1.5f, true) { }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateEffect = new[] { "LeBlanc_Base_E_buf.troy" },
+            BuffName = "LeblancSoulShackleM",
+            BuffTextureName = "LeblancConjureChains.dds",
+            PopupMessage = new[] { "game_floatingtext_Slowed" },
+        };
     }
 
     public class LeblancSoulShackleNet : BuffScript
