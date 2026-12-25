@@ -72,6 +72,8 @@ namespace Spells
         public static void ClearBallVisuals(ObjAIBase ori)
         {
             var st = For(ori);
+            // Whatever moves the ball next ends the flight it is on.
+            SpellBuffRemove(ori, nameof(Buffs.OriannaBallFlight), ori, 0);
             if (st.GroundBallFx != null)
             {
                 SpellEffectRemove(st.GroundBallFx);
@@ -95,6 +97,21 @@ namespace Spells
                     BuffAddType.REPLACE_EXISTING, BuffType.AURA, 0, true, false, false);
             }
         }
+
+        /// <summary>Takes the ball off its carrier or the ground and sends it on its way.</summary>
+        public static void LaunchBall(ObjAIBase ori, Buffs.OriannaBallFlight flight)
+        {
+            Vector3 start = GetBallPos(ori);
+            ClearBallVisuals(ori);
+            var st = For(ori);
+            st.Carrier = null;
+            st.GroundPos = start;
+            AddBuff(ori, ori, flight, 1, 1, 10f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+        }
+
+        public static void Protect(ObjAIBase ori, ObjAIBase ally, float shield) =>
+            AddBuff(ori, ally, new Buffs.OrianaRedactShield(shield), 1, 1, 4f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
 
         public static void PlaceBallAt(ObjAIBase ori, Vector3 pos)
         {
@@ -167,49 +184,12 @@ namespace Spells
                 targetPos.Y = ownerPos.Y;
             }
 
-            float dist = Vector2.Distance(startPos.ToVector2(), targetPos.ToVector2());
-            float travelTime = Math.Clamp(dist / 1200f, 0.05f, 1.0f);
             float rawDamage = BaseDamage[rank - 1] + 0.50f * GetFlatMagicDamageMod(owner);
 
-            // Detach from carrier immediately during flight
-            OriannaKit.ClearBallVisuals(owner);
-            OriannaKit.For(owner).Carrier = null;
-            OriannaKit.For(owner).GroundPos = targetPos;
+            OriannaKit.LaunchBall(owner, new Buffs.OriannaBallFlight(targetPos, rawDamage));
 
             // Fire visual ExtraSpell1 missile if available
             SpellCast(owner, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, level, true, true, false, false, false, true, startPos);
-
-            Vector2 a = startPos.ToVector2();
-            Vector2 b = targetPos.ToVector2();
-
-            CreateTimer(travelTime, () =>
-            {
-                if (owner.Stats.IsDead) return;
-
-                OriannaKit.PlaceBallAt(owner, targetPos);
-                OriannaKit.FxPos(owner, "Oriana_Izuna_nova.troy", targetPos);
-
-                // Damage all enemies along path + 145 radius at destination, -10% per target min 40%
-                Vector3 mid = (startPos + targetPos) * 0.5f;
-                float searchRadius = dist * 0.5f + 180f;
-                var candidates = GetUnitsInArea(owner, mid, searchRadius, OriannaKit.Enemies, default, true)
-                    .Where(u => !u.Stats.IsDead && !OriannaKit.IsBuilding(u) &&
-                                (OriannaKit.DistancePointToSegment2D(u.Position, a, b) <= 135f ||
-                                 Vector2.Distance(u.Position, b) <= 145f))
-                    .OrderBy(u => Vector2.DistanceSquared(u.Position, a))
-                    .ToList();
-
-                int hits = 0;
-                foreach (AttackableUnit u in candidates)
-                {
-                    float mult = Math.Max(0.40f, 1f - 0.10f * hits);
-                    hits++;
-                    BreakSpellShields(u);
-                    ApplyDamage(owner, u, rawDamage * mult, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                        1, 0, 0, false, true, owner);
-                    OriannaKit.Fx(owner, "OrianaIzuna_tar.troy", u);
-                }
-            }, false, false);
         }
     }
 
@@ -302,36 +282,16 @@ namespace Spells
             float pathDamage = PathDamageBase[rank - 1] + 0.30f * GetFlatMagicDamageMod(owner);
 
             Vector3 startPos = OriannaKit.GetBallPos(owner);
-            Vector3 endPos = GetUnitPosition(ally);
-            float dist = Vector2.Distance(startPos.ToVector2(), endPos.ToVector2());
-            float travelTime = Math.Clamp(dist / 1850f, 0.02f, 0.65f);
-
-            // Damage enemies along the flight path
-            if (dist > 25f)
+            if (Vector2.Distance(startPos.ToVector2(), ally.Position) <= 25f)
             {
-                Vector2 a = startPos.ToVector2();
-                Vector2 b = endPos.ToVector2();
-                Vector3 mid = (startPos + endPos) * 0.5f;
-                foreach (AttackableUnit u in GetUnitsInArea(owner, mid, dist * 0.5f + 120f, OriannaKit.Enemies, default, true).ToList())
-                {
-                    if (u.Stats.IsDead || OriannaKit.IsBuilding(u)) continue;
-                    if (OriannaKit.DistancePointToSegment2D(u.Position, a, b) <= 115f)
-                    {
-                        BreakSpellShields(u);
-                        ApplyDamage(owner, u, pathDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                            1, 0, 0, false, true, owner);
-                        OriannaKit.Fx(owner, "OrianaRedact_tar.troy", u);
-                    }
-                }
+                OriannaKit.AttachBallTo(owner, ally);
+                OriannaKit.Protect(owner, ally, shieldAmt);
+                return;
             }
 
-            CreateTimer(travelTime, () =>
-            {
-                if (owner.Stats.IsDead || ally.Stats.IsDead) return;
-                OriannaKit.AttachBallTo(owner, ally);
-                AddBuff(owner, ally, new Buffs.OrianaRedactShield(shieldAmt), 1, 1, 4f,
-                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            }, false, false);
+            OriannaKit.LaunchBall(owner, new Buffs.OriannaBallFlight(ally, shieldAmt, pathDamage));
+            // ExtraSpell3 is the ball's visual flight to the ally.
+            SpellCast(owner, ally, ally.Position3D, ally.Position3D, 2, SpellSlotType.ExtraSlots, level, true, true, false, false, false, true, startPos);
         }
     }
 
@@ -364,47 +324,132 @@ namespace Spells
         {
             int rank = Math.Clamp(level, 1, 3);
             float damage = BaseDamage[rank - 1] + 0.70f * GetFlatMagicDamageMod(owner);
-            Vector3 indicatorPos = OriannaKit.GetBallPos(owner);
-            OriannaKit.FxPos(owner, "OrianaVacuumIndicator.troy", indicatorPos);
+            Vector3 center = OriannaKit.GetBallPos(owner);
+            OriannaKit.FxPos(owner, "Oriana_Shockwave_nova.troy", center);
 
-            CreateTimer(0.5f, () =>
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, center, 410f, OriannaKit.Enemies, default, true).ToList())
             {
-                if (owner.Stats.IsDead) return;
-                Vector3 center = OriannaKit.GetBallPos(owner);
-                OriannaKit.FxPos(owner, "Oriana_Shockwave_nova.troy", center);
+                if (unit.Stats.IsDead || OriannaKit.IsBuilding(unit)) continue;
+                BreakSpellShields(unit);
+                ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, true, owner);
+                OriannaKit.Fx(owner, "OrianaDetonate_tar.troy", unit);
 
-                foreach (AttackableUnit unit in GetUnitsInArea(owner, center, 410f, OriannaKit.Enemies, default, true).ToList())
+                if (!unit.Stats.IsDead)
                 {
-                    if (unit.Stats.IsDead || OriannaKit.IsBuilding(unit)) continue;
-                    BreakSpellShields(unit);
-                    ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                        1, 0, 0, false, true, owner);
-                    OriannaKit.Fx(owner, "OrianaDetonate_tar.troy", unit);
+                    // Fling enemy toward/past the Ball center (325 units toward Ball)
+                    Vector2 uPos = unit.Position;
+                    Vector2 cPos = center.ToVector2();
+                    Vector2 toCenter = cPos - uPos;
+                    Vector2 dir = toCenter.LengthSquared() > 1f ? Vector2.Normalize(toCenter) : new Vector2(1, 0);
+                    Vector2 dest = uPos + dir * Math.Min(350f, toCenter.Length() + 175f);
 
-                    if (!unit.Stats.IsDead)
+                    if (unit is ObjAIBase ai)
                     {
-                        // Fling enemy toward/past the Ball center (325 units toward Ball)
-                        Vector2 uPos = unit.Position;
-                        Vector2 cPos = center.ToVector2();
-                        Vector2 toCenter = cPos - uPos;
-                        Vector2 dir = toCenter.LengthSquared() > 1f ? Vector2.Normalize(toCenter) : new Vector2(1, 0);
-                        Vector2 dest = uPos + dir * Math.Min(350f, toCenter.Length() + 175f);
-
-                        if (unit is ObjAIBase ai)
-                        {
-                            ai.DashToLocation(dest, 1000f, 35f, false, false);
-                        }
-                        AddBuff(owner, unit, new Buffs.OrianaDetonateKnockup(), 1, 1, 0.75f,
-                            BuffAddType.REPLACE_EXISTING, BuffType.KNOCKUP, 0, true, false, false);
+                        ai.DashToLocation(dest, 1000f, 35f, false, false);
                     }
+                    AddBuff(owner, unit, new Buffs.OrianaDetonateKnockup(), 1, 1, 0.75f,
+                        BuffAddType.REPLACE_EXISTING, BuffType.KNOCKUP, 0, true, false, false);
                 }
-            }, false, false);
+            }
         }
     }
 }
 
 namespace Buffs
 {
+    // The ball in flight: moves it, hits what it passes and delivers it. Orianna owns the buff.
+    public class OriannaBallFlight : BuffScript
+    {
+        private readonly ObjAIBase _ally; // E flies to a unit, Q to a point
+        private readonly Vector3 _point;
+        private readonly float _shield;
+        private readonly float _damage;
+        private readonly HashSet<uint> _hits = new();
+        private float _lastMove;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "OriannaBallFlight",
+        };
+
+        public OriannaBallFlight() { }
+
+        public OriannaBallFlight(Vector3 point, float damage)
+        {
+            _point = point;
+            _damage = damage;
+        }
+
+        public OriannaBallFlight(ObjAIBase ally, float shield, float damage)
+        {
+            _ally = ally;
+            _shield = shield;
+            _damage = damage;
+        }
+
+        public override void OnActivate() => _lastMove = GetGameTime();
+
+        public override void OnUpdateActions()
+        {
+            var ori = (ObjAIBase)owner;
+            if (ori.Stats.IsDead || (_ally != null && _ally.Stats.IsDead))
+            {
+                Spells.OriannaKit.AttachBallTo(ori, ori);
+                return;
+            }
+
+            float now = GetGameTime();
+            float step = (_ally != null ? 1850f : 1200f) * (now - _lastMove);
+            _lastMove = now;
+
+            var st = Spells.OriannaKit.For(ori);
+            Vector3 from = st.GroundPos;
+            Vector3 goal = _ally != null ? GetUnitPosition(_ally) : _point;
+            float left = Vector2.Distance(from.ToVector2(), goal.ToVector2());
+            bool arrived = left <= step;
+            Vector3 to = arrived ? goal : from + (goal - from) * (step / left);
+            st.GroundPos = to;
+
+            HitAlong(ori, from, to, _ally != null ? 115f : 135f);
+            if (!arrived) return;
+
+            if (_ally != null)
+            {
+                Spells.OriannaKit.AttachBallTo(ori, _ally);
+                Spells.OriannaKit.Protect(ori, _ally, _shield);
+            }
+            else
+            {
+                HitAlong(ori, to, to, 145f);
+                Spells.OriannaKit.PlaceBallAt(ori, to);
+                Spells.OriannaKit.FxPos(ori, "Oriana_Izuna_nova.troy", to);
+            }
+        }
+
+        private void HitAlong(ObjAIBase ori, Vector3 from, Vector3 to, float halfWidth)
+        {
+            Vector2 a = from.ToVector2();
+            Vector2 b = to.ToVector2();
+            var units = GetUnitsInArea(ori, (from + to) * 0.5f, Vector2.Distance(a, b) * 0.5f + halfWidth + 50f, Spells.OriannaKit.Enemies, default, true)
+                .Where(u => !u.Stats.IsDead && !Spells.OriannaKit.IsBuilding(u) && !_hits.Contains(u.NetId)
+                            && Spells.OriannaKit.DistancePointToSegment2D(u.Position, a, b) <= halfWidth)
+                .OrderBy(u => Vector2.DistanceSquared(u.Position, a))
+                .ToList();
+
+            foreach (AttackableUnit u in units)
+            {
+                // Command: Attack loses 10% per unit passed, down to 40%.
+                float mult = _ally != null ? 1f : Math.Max(0.40f, 1f - 0.10f * _hits.Count);
+                _hits.Add(u.NetId);
+                BreakSpellShields(u);
+                ApplyDamage(ori, u, _damage * mult, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, true, ori);
+                Spells.OriannaKit.Fx(ori, _ally != null ? "OrianaRedact_tar.troy" : "OrianaIzuna_tar.troy", u);
+            }
+        }
+    }
+
     public class OriannaBallTracker : BuffScript
     {
         private float _lastCheck;
@@ -430,6 +475,21 @@ namespace Buffs
             }
         }
 
+        // Command: Shockwave's wind-up is its half second warning.
+        public override void OnSpellCast(Spell spell, string spellName, SpellScriptMetadata spellVars)
+        {
+            if (spell.SpellName != nameof(Spells.OrianaDetonateCommand) || owner is not ObjAIBase ori) return;
+            var carrier = Spells.OriannaKit.For(ori).Carrier;
+            if (carrier != null)
+            {
+                Spells.OriannaKit.Fx(ori, "OrianaVacuumIndicator.troy", carrier);
+            }
+            else
+            {
+                Spells.OriannaKit.FxPos(ori, "OrianaVacuumIndicator.troy", Spells.OriannaKit.GetBallPos(ori));
+            }
+        }
+
         public override void OnUpdateActions()
         {
             if (owner is not ObjAIBase ori) return;
@@ -452,7 +512,7 @@ namespace Buffs
                     Spells.OriannaKit.AttachBallTo(ori, ori);
                 }
             }
-            else if (st.Carrier == null)
+            else if (st.Carrier == null && !ori.HasBuff(nameof(OriannaBallFlight)))
             {
                 if (Vector2.Distance(ori.Position, st.GroundPos.ToVector2()) > Spells.OriannaKit.LeashRange)
                 {
@@ -547,7 +607,7 @@ namespace Buffs
             if (owner is ObjAIBase ori)
             {
                 Chronobreak.GameServer.Scripting.Lua.Functions.SpellEffectCreate(
-                    out _fx, out _, "OrianaDissonance_ball_green.troy", default, ori.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, ori,
+                    out _fx, out _, "OrianaDissonance_ball_green.troy", "OrianaDissonance_ball_red.troy", ori.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, ori,
                     false, default, default, _center, default, default, _center, false, false, false, false, false);
             }
         }
