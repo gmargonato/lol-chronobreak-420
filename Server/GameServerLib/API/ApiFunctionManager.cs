@@ -10,6 +10,7 @@ using Chronobreak.GameServer.Content;
 using Chronobreak.GameServer.GameObjects;
 using Chronobreak.GameServer.GameObjects.AttackableUnits;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
+using Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using Chronobreak.GameServer.GameObjects.StatsNS;
 using Chronobreak.GameServer.Inventory;
@@ -198,6 +199,34 @@ namespace Chronobreak.GameServer.API
         public static bool IsWalkable(float x, float y, float checkRadius = 0)
         {
             return Game.Map.PathingHandler.IsWalkable(new Vector2(x, y), checkRadius);
+        }
+
+        /// <summary>Whether the unit is a turret or any building (inhibitor, nexus, barracks, shop, spawn point).</summary>
+        public static bool IsStructure(AttackableUnit unit)
+        {
+            return unit is BaseTurret or ObjBuilding;
+        }
+
+        /// <summary>Whether the unit is a ward, or a trap the game treats as one (e.g. Teemo's mushrooms).</summary>
+        public static bool IsWard(AttackableUnit unit)
+        {
+            return unit is Minion minion && (minion.IsWard || minion.IsPlacedWard);
+        }
+
+        /// <summary>
+        /// Whether source may hit target as an enemy unit: alive, on another team (neutral monsters included),
+        /// targetable by source's team, and neither a structure nor a ward unless allowed. Vision is not checked.
+        /// </summary>
+        public static bool IsValidEnemyTarget(AttackableUnit source, AttackableUnit target,
+            bool allowStructures = false, bool allowWards = false)
+        {
+            return target != null
+                && !target.Stats.IsDead
+                && target.Team != source.Team
+                && target.IsTargetable
+                && target.GetIsTargetableToTeam(source.Team)
+                && (allowStructures || !IsStructure(target))
+                && (allowWards || !IsWard(target));
         }
 
         /// <summary>
