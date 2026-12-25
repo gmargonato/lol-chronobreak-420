@@ -22,7 +22,6 @@ a[12] = "SRU_RedMini"
 a[13] = "SRU_Gromp"
 a[14] = "SRU_BlueMini"
 a[15] = "Sru_Crab"
-a[16] = "Sru_Crab_Burrowed"
 NeutralMinionNames = a
 HERO_EXP_RADIUS = 800
 a = {}

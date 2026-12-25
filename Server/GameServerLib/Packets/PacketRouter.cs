@@ -26,7 +26,15 @@ namespace GameServerLib.Packets
         // every message (bridge->server or server->bridge) pass should pass here
         public void OnMessage<T>(int userId, T req) where T : BasePacket
         {
-            _handlers[req.GetType()].DynamicInvoke(userId, req);
+            if (!_handlers.TryGetValue(req.GetType(), out var handler))
+            {
+                if (req is not IUnusedPacket)
+                {
+                    _logger.Warn($"No handler registered for packet {req.GetType()}");
+                }
+                return;
+            }
+            handler.DynamicInvoke(userId, req);
         }
     }
 }

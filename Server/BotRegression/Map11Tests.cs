@@ -55,6 +55,21 @@ internal static class Map11Tests
         TurretsKnowEveryMinionKind();
         That(File.Exists(Path.Combine(GameClient(), "DATA/Characters/SRU_Murkwolf/SRU_Murkwolf.ini")),
             "The Map 11 wolf camp's big wolf has its own character data.");
+        ScuttleCrabAssetsAndVectorMath();
+    }
+
+    private static void ScuttleCrabAssetsAndVectorMath()
+    {
+        var v = new Chronobreak.GameServer.Scripting.Lua.LVector3(1f, 2f, 3f);
+        var scaledLeft = 600f * v;
+        var scaledRight = v * 600f;
+        That(scaledLeft.x == scaledRight.x && scaledLeft.y == scaledRight.y && scaledLeft.z == scaledRight.z && scaledLeft.x == 600f,
+            "LVector3 supports both left and right scalar multiplication (needed by AIComponentSkittishMonster.lua).");
+
+        That(File.Exists(Path.Combine(GameClient(), "DATA/Characters/Sru_Crab/Sru_Crab.ini"))
+            && File.Exists(Path.Combine(GameClient(), "DATA/Scripts/RiverCrab.lua"))
+            && File.Exists(Path.Combine(GameClient(), "DATA/Shared/Scripts/RiverRegions.lua")),
+            "Map 11 Scuttle Crab data, AI script, and river region definitions are present.");
     }
 
     // Map 11's grid file still holds the costs of the original engine's last search. They must not steer ours.

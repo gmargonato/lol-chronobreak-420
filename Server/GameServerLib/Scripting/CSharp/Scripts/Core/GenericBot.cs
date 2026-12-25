@@ -331,6 +331,10 @@ public partial class GenericBot : BehaviourTree
                 return true;
             case BotAction.Combat:
                 if (p.Target is not Champion victim || !victim.IsVisibleByTeam(Owner.Team)) return false;
+                if (Owner.BotRole == BotRole.Jungle && _jungle.CurrentCamp is { } camp && JungleCamps.IsScuttle(camp))
+                {
+                    BotTeamCoordinator.CallForHelp(Owner, Owner.Position, now);
+                }
                 Doing($"fight {victim.Model}");
                 _combat.Fight(victim);
                 return true;

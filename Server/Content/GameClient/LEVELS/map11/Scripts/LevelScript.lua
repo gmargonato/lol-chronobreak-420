@@ -570,7 +570,7 @@ UpgradeMinionTimer = function()
     end
 end
 AllowDamageOnBuildings = function()
-    local H, E, F, G, s, t, u, v, w, x, y, z
+    local H, E, F, G, s, t, u, v, w, x, y, z, orderTurret, chaosTurret
     for G = RIGHT_LANE, LEFT_LANE, 1 do
         for v = BACK_TOWER, HQ_TOWER1, 1 do
             orderTurret = GetTurret(TEAM_ORDER, G, v)

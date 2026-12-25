@@ -36,6 +36,10 @@ namespace Chronobreak.GameServer.Scripting.Lua
         {
             return new LVector3((Vector3)llv * rf);
         }
+        public static LVector3 operator *(float lf, LVector3 rlv)
+        {
+            return new LVector3(lf * (Vector3)rlv);
+        }
         public float dot(LVector3 lv)
         {
             return Vector3.Dot(this, lv);

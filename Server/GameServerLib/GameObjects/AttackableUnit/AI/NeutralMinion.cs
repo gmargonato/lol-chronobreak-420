@@ -76,9 +76,12 @@ public class NeutralMinion : Minion
 
     public override void TakeDamage(DamageData damageData, IEventSource sourceScript = null)
     {
-        foreach (var campMinion in Camp.Minions)
+        if (damageData.Attacker is ObjAIBase attacker)
         {
-            (campMinion as NeutralMinion).AIScript.OnLeashedCallForHelp((ObjAIBase)damageData.Attacker, this);
+            foreach (var campMinion in Camp.Minions)
+            {
+                (campMinion as NeutralMinion)?.AIScript?.OnLeashedCallForHelp(attacker, this);
+            }
         }
         base.TakeDamage(damageData, sourceScript);
     }

@@ -238,7 +238,12 @@ internal class ContentManager
         var charDirs = Directory.EnumerateDirectories(CharactersPath, $"{player.Champion}*", SearchOption.AllDirectories);
         Parallel.ForEach(charDirs, characterPath =>
         {
-            _ = GetCharData(Path.GetFileName(characterPath));
+            string charName = Path.GetFileName(characterPath);
+            // Skip script-only subfolders (e.g. SwainBeam) that have no character .ini.
+            if (File.Exists(Path.Join(characterPath, $"{charName}.ini")) || !string.IsNullOrEmpty(ContentLoader.GetDataPath($"{charName}.ini")))
+            {
+                _ = GetCharData(charName);
+            }
 
             //Skin
             string skinsPath = Path.Join(characterPath, "Skins");

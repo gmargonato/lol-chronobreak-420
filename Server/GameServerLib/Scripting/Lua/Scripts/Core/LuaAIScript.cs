@@ -461,7 +461,10 @@ end", _aiScriptGlobals);
 
     protected void ServerCastSpellOnPos(int slot, Vector3 pos)
     {
-        Me.Spells[slot].TryCast(null, pos, pos);
+        if (Me.Spells[slot] is { } spell)
+        {
+            spell.TryCast(null, pos, pos);
+        }
     }
 
     protected new AttackableUnit? FindTargetInAcR()
@@ -552,6 +555,9 @@ end", _aiScriptGlobals);
         {
             _aiScriptGlobals["GetMyPos"] = () => GetMyPos().ToVector3(0);
             _aiScriptGlobals["GetDistSquared"] = (Func<Vector3, Vector3, float>)((v1, v2) => v1.ToVector2().DistanceSquared(v2.ToVector2()));
+            _aiScriptGlobals["GetDist"] = (Func<Vector3, Vector3, float>)((v1, v2) => Vector2.Distance(v1.ToVector2(), v2.ToVector2()));
+            _aiScriptGlobals["GetPos"] = (Func<AttackableUnit, LVector3>)(unit => new LVector3(unit.Position));
+            _aiScriptGlobals["StopMove"] = (Action)(() => Me.StopMovement());
         }
 
         object[]? ConvertArgs(MethodInfo method, CallbackArguments args)

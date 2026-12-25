@@ -205,6 +205,11 @@ internal static class ContentLoader
                 });
             }
 
+            foreach (var file in Directory.EnumerateFiles(dir, "*.troy"))
+            {
+                CacheFilePath(Cache.INIData, file);
+            }
+
             var skinsPath = $"{dir}/Skins";
             if (!Directory.Exists(skinsPath))
             {

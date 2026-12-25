@@ -58,7 +58,7 @@ public partial class GenericBot
             {
                 return false;
             }
-            float maxDist = bot.Owner.BotRole == BotRole.Support && bot.InLaningPhase ? 1600f : 3500f;
+            float maxDist = bot.Owner.BotRole == BotRole.Support && bot.InLaningPhase ? 2600f : 3500f;
             if (Vector2.Distance(bot.Owner.Position, call.Position) > maxDist)
             {
                 return false;

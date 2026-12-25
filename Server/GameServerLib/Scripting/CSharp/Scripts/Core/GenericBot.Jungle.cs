@@ -96,6 +96,12 @@ public partial class GenericBot
                 return acted;
             }
 
+            // If spotted by an enemy while contesting a river Scuttle Crab, call nearby Top/Mid/Bot laners to help.
+            if (CurrentCamp is not null && JungleCamps.IsScuttle(CurrentCamp) && enemiesNear.Count > 0)
+            {
+                BotTeamCoordinator.CallForHelp(bot.Owner, bot.Owner.Position, now);
+            }
+
             if (!FirstClearDone)
             {
                 return ClearTick(now, enemiesNear);
@@ -162,6 +168,19 @@ public partial class GenericBot
             foreach (var extra in _jungleRoute.Where(c => !_clearRoute.Contains(c)))
             {
                 _clearRoute.Add(extra);
+            }
+            // On Map 11, finish the clear with the Scuttle Crab nearest the end of our route (can spark river skirmishes).
+            if (_clearRoute.Count > 0)
+            {
+                Vector2 routeEnd = _clearRoute[^1].Position;
+                var scuttle = JungleCamps.AllCamps()
+                    .Where(JungleCamps.IsScuttle)
+                    .OrderBy(c => Vector2.DistanceSquared(c.Position, routeEnd))
+                    .FirstOrDefault();
+                if (scuttle is not null)
+                {
+                    _clearRoute.Add(scuttle);
+                }
             }
             _openerCamp = _clearRoute[0];
             bot.TraceEvent($"clear route (asked {asked}): " + string.Join(" > ", _clearRoute.Select(c => $"{JungleCamps.Name(c)} #{c.CampIndex}")));
@@ -347,6 +366,15 @@ public partial class GenericBot
                     float value = 0.75f - Math.Max(back, travel) / 40f - hurt;
                     options.Add(new JungleOption(JungleChoice.Wait, value, "wait" + camp.CampIndex, $"wait {name} ({back:0}s)", camp, null));
                 }
+            }
+
+            // Contest live river Scuttle Crabs on Map 11 for vision and objective control.
+            foreach (var crab in JungleCamps.AllCamps().Where(c => JungleCamps.IsScuttle(c) && JungleCamps.IsUp(c)))
+            {
+                float travel = TravelSeconds(crab.Position);
+                float hurt = hp < NeedHealth(crab) ? 1f : 0f;
+                float value = 1.05f + ObjectiveCampBonus(objectivePit, crab.Position) - travel / 40f - hurt;
+                options.Add(new JungleOption(JungleChoice.Farm, value, "farm" + crab.CampIndex, $"farm Scuttle #{crab.CampIndex}", crab, null));
             }
 
             // Go home: must when low, worth it when hurt or with gold to spend.
