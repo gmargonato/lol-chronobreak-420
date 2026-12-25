@@ -42,8 +42,9 @@ namespace CharScripts
                 int rRank = GetSlotSpellLevel(owner, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
                 if (rRank >= 3 && owner.Spells.R is not null)
                 {
+                    // Data is shared by every Syndra: only the rank 3 entry may change. A display override
+                    // would give a Syndra who is below rank 3 the long range too.
                     owner.Spells.R.Data.CastRange[3] = 750f;
-                    owner.Spells.R.Data.CastRangeDisplayOverride = 750f;
                 }
             }
         }

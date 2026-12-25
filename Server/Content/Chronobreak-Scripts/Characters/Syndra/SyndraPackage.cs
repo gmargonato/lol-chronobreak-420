@@ -12,7 +12,6 @@ namespace Syndra
         public AttackableUnit? HeldUnit;
         public bool IsSphere;
         public int Rank;
-        public float CastTime;
         public bool Active;
     }
 
@@ -139,11 +138,17 @@ namespace Syndra
                 return;
             }
             state.Active = false;
-            if (state.HeldUnit is not null && !IsDead(state.HeldUnit))
-            {
-                SpellBuffRemove(state.HeldUnit, nameof(Buffs.SyndraWHeld), syndra, 0);
-            }
+            AttackableUnit? held = state.HeldUnit;
             state.HeldUnit = null;
+            if (held is not null && !IsDead(held))
+            {
+                if (state.IsSphere && held is Minion sphere)
+                {
+                    // A dropped sphere gets a fresh lifetime.
+                    RefreshSphereLifetime(syndra, sphere);
+                }
+                SpellBuffRemove(held, nameof(Buffs.SyndraWHeld), syndra, 0);
+            }
             RestoreWSlot(syndra, state.Rank);
         }
 

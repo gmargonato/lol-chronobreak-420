@@ -62,8 +62,8 @@ namespace Spells
             float halfAngleRad = (maxRank ? 30f : 20f) * (MathF.PI / 180f);
             float minCos = MathF.Cos(halfAngleRad);
 
-            float baseDmg = 25f + 45f * rank; // 70/115/160/205/250
-            float damage = baseDmg + GetFlatMagicDamageMod(owner) * 0.40f;
+            var data = spell.Data;
+            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
 
             var damagedByCone = new HashSet<uint>();
             foreach (var unit in GetUnitsInArea(owner, startPos, ConeDistance, SyndraPackage.Enemies))
