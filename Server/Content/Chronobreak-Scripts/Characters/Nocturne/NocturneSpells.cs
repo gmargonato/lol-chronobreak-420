@@ -263,6 +263,8 @@ namespace Spells
             CastingBreaksStealth = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
+            // The strike lands, and breaks the shield, when the dash arrives.
+            DoesntBreakShields = true,
         };
 
         public override bool CanCast() => GetCanMove(owner) && GetCanCast(owner);
@@ -386,11 +388,9 @@ namespace Buffs
 
         public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            // Attacks and damage over time pass through. A spell that hits without announcing itself first is
-            // blocked here, by its damage.
-            if (damageSource is DamageSource.DAMAGE_SOURCE_SPELL or DamageSource.DAMAGE_SOURCE_SPELLAOE)
+            // As Sivir's Spell Shield: attacks go through; the attack damage of a spell (Parrrley) does not.
+            if (willRemove && (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || Spell.Landing != null))
             {
-                willRemove = true;
                 damageAmount = 0f;
             }
         }
@@ -410,7 +410,8 @@ namespace Buffs
             willRemove = true;
         }
 
-        public override void OnUpdateStats()
+        // Every tick (not with the slower stat update), so the shield is gone right after the blocked spell.
+        public override void OnUpdateActions()
         {
             if (willRemove)
             {
@@ -497,6 +498,7 @@ namespace Buffs
             if (beam != null) SpellEffectRemove(beam);
             if (expired && !broken && attacker != null && !attacker.Stats.IsDead && !owner.Stats.IsDead)
             {
+                BreakSpellShields(owner);
                 AddBuff(attacker, owner, new NocturneUnspeakableHorrorFear(), 1, 1, fearDuration,
                     BuffAddType.REPLACE_EXISTING, BuffType.FEAR, 0, true, false, false);
             }
