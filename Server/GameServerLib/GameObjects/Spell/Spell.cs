@@ -1055,10 +1055,18 @@ public partial class Spell : IEventSource
     /// <summary>Also called when the spell is put in a slot, so that a script can cast it in the same tick.</summary>
     internal void RefreshEnabled() => Enabled = !Sealed && TryCatch(() => Script.CanCast(), true);
 
+    /// <summary>
+    /// The spell hitting someone right now; null for attacks. Tells the attack damage of a spell (Parrrley) from a
+    /// real attack, which a spell shield lets through.
+    /// </summary>
+    public static Spell? Landing { get; private set; }
+
     private bool inTargetExecute;
     private void TargetExecute(AttackableUnit target, SpellMissile? missile, HitResult hitResult, bool isAutoAttackOrOverride)
     {
         inTargetExecute = true;
+        var outerLanding = Landing;
+        Landing = isAutoAttackOrOverride || IsAutoAttack || IsAutoAttackOverride ? null : this;
 
         if (Data.HaveHitEffect && !string.IsNullOrEmpty(Data.HitEffectName) && !isAutoAttackOrOverride)
         {
@@ -1089,6 +1097,7 @@ public partial class Spell : IEventSource
         else
             Caster.TargetHitResults.Remove(target);
 
+        Landing = outerLanding;
         inTargetExecute = false;
         targetsHit++;
     }
@@ -1205,8 +1214,9 @@ public partial class Spell : IEventSource
     //TODO: Get rid of this
     internal void RemoveTarget(AttackableUnit target)
     {
+        // A wind-up without its target is refunded. A channel has already begun, so it keeps its cooldown.
         if (State != SpellState.COOLDOWN && CurrentCastInfo?.Target?.Unit == target)
-            CancelCurrentState(true);
+            CancelCurrentState(withoutCooldown: State != SpellState.CHANNELING || IsSummonerSpell);
     }
 
     public void StopChanneling(CSC condition, CSS reason)

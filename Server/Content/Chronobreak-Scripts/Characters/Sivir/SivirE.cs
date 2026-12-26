@@ -77,7 +77,8 @@ namespace Buffs
 
         public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            if (willRemove && damageSource != DamageSource.DAMAGE_SOURCE_ATTACK)
+            // Attacks go through; the attack damage of a spell (Parrrley) does not.
+            if (willRemove && (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || Spell.Landing != null))
             {
                 damageAmount = 0;
             }

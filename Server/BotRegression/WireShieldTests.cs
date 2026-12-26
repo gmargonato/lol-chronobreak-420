@@ -8,7 +8,7 @@ internal static class WireShieldTests
 {
     public static void Run()
     {
-        var sim = new WireSim(("Vladimir", "BLUE"), ("Sivir", "RED"));
+        var sim = new WireSim(("Vladimir", "BLUE"), ("Gangplank", "BLUE"), ("Galio", "BLUE"), ("Sivir", "RED"));
         var vladimir = WireSim.Champion("Vladimir");
         var sivir = WireSim.Champion("Sivir", TeamId.TEAM_CHAOS);
         WireSim.MakeDummy(sivir);
@@ -25,7 +25,8 @@ internal static class WireShieldTests
             sivir.Stats.HealthRegeneration.BaseValue = 0;
             sivir.Stats.CurrentHealth = 500_000;
             spell.SetCooldown(0);
-            spell.TryCast(sivir, sivir.Position3D, sivir.Position3D);
+            bool cast = spell.TryCast(sivir, sivir.Position3D, sivir.Position3D);
+            That(cast, $"{spell.SpellName} is cast");
             sim.Run(seconds);
             return 500_000 - sivir.Stats.CurrentHealth;
         }
@@ -43,5 +44,26 @@ internal static class WireShieldTests
         That(Hit(transfusion, 1.2f) > 50, "The next spell hurts again");
         Shield();
         That(Hit(ignite, 1.2f) > 0 && Shielded(), "Ignite goes through a shield and leaves it up");
+        sim.Run(8); // The burn and the shield end.
+
+        var gangplank = WireSim.Champion("Gangplank");
+        WireSim.Place(gangplank, sivir.Position + new Vector2(200, 200));
+        var parley = WireSim.Learn(gangplank, 0);
+        Shield();
+        That(Shielded(), "Sivir's shield is up again");
+        That(Hit(parley, 1) <= 0 && !Shielded(), "A shield blocks a spell that deals attack damage");
+        That(Hit(parley, 1) > 20, "Without a shield it hurts");
+
+        var galio = WireSim.Champion("Galio");
+        WireSim.Place(galio, sivir.Position + new Vector2(200, -200));
+        galio.SetStatus(StatusFlags.CanAttack, false);
+        var idol = WireSim.Learn(galio, 3);
+        sim.Run(0.1f); // A learned spell is ready on the next tick.
+        idol.TryCast(null, galio.Position3D, galio.Position3D);
+        sim.Run(0.7f);
+        That(idol.State == SpellState.CHANNELING, "Galio is channelling");
+        galio.TakeDamage(sivir, 100_000, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_ATTACK);
+        sim.Run(0.2f);
+        That(galio.Stats.IsDead && idol.CurrentCooldown > 10, "Dying during a channel still costs its cooldown");
     }
 }
