@@ -70,6 +70,7 @@ public partial class GenericBot
             bot._trading.Stance is not (LaneStance.Flee or LaneStance.AllIn)
             && bot._trading.Danger <= 0.75f // a gank may be coming: positioning backs us off
             && bot._mode is not (Mode.Retreat or Mode.Shop)
+            && !bot._recall.IsEvading(GameSeconds)
             && (bot._mode != Mode.Recall || bot._voluntaryRecall);
 
         /// <summary>

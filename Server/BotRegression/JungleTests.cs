@@ -217,15 +217,15 @@ internal static class JungleTests
             Order(owner, OrderType.MoveTo, seenAt, scenario: scenario);
 
             Orders(owner).Clear();
-            var safe = Start - new Vector2(600, 0);
-            Set(bot, "_aiSafePosition", new Vector3(safe.X, 0, safe.Y));
-            Set(bot, "_aiSafePositionValid", true);
             owner.Stats.CurrentHealth = 150f;
             Game.Time.GameTime = 12_000f;
             Invoke(bot, "Decide", 12f);
             That(Get<Champion?>(bot, "GankTarget") is null && Get<float>(bot, "_gankCooldownUntil") == 32f,
                 $"{scenario} cancels the active gank for emergency recall");
-            Order(owner, OrderType.MoveTo, safe, scenario: scenario);
+            var recallOrders = Orders(owner);
+            That(recallOrders.Count == 1 && recallOrders[0].Type == OrderType.MoveTo
+                && Vector2.Distance(recallOrders[0].Position, owner.GetSpawnPosition()) < Vector2.Distance(owner.Position, owner.GetSpawnPosition()),
+                $"{scenario} moves toward a safe recall spot toward base instead of recalling in place. Recorded {string.Join(", ", recallOrders)}");
         }
     }
 

@@ -363,7 +363,7 @@ public partial class GenericBot
                     return true;
                 }
                 bot.Doing("fall back (ADC unavailable)");
-                bot._navigation.MoveVia(bot._farming.RecallSpot());
+                bot._navigation.MoveVia(bot._recall.PickSafeSpot(GameSeconds));
                 return true;
             }
 

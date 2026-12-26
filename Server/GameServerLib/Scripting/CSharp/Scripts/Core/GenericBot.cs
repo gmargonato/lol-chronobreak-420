@@ -49,6 +49,7 @@ public partial class GenericBot : BehaviourTree
     private readonly TeamPlay _teamPlay;
     private readonly Combat _combat;
     private readonly LaneDance _dance;
+    private readonly Recall _recall;
     internal GenericBot(uint id)
     {
         _combat = new(this);
@@ -59,6 +60,7 @@ public partial class GenericBot : BehaviourTree
         _trading = new(this);
         _farming = new(this);
         _navigation = new(this);
+        _recall = new(this);
         _random = BotMatch.Stream(BotMatch.Seed, id, 0);
         _jungleRng = BotMatch.Stream(BotMatch.Seed, id, 1);
         var traits = BotMatch.Stream(BotMatch.Seed, id, 2);
@@ -105,6 +107,7 @@ public partial class GenericBot : BehaviourTree
                 _navigation.OnDeath();
                 _dance.OnDeath();
                 _combat.ResetCombo();
+                _recall.Reset();
                 _voluntaryRecall = false;
                 _mode = Mode.Idle;
             }
@@ -144,6 +147,14 @@ public partial class GenericBot : BehaviourTree
             finally
             {
                 TraceTick(now); // GenericBot.Trace.cs
+            }
+        }
+        // Fast-tick recall monitor: catches incoming skillshots/global ults and lethal DoT while channeling.
+        if (!Owner.ShopEnabled && Support.IsChampionRecalling(Owner))
+        {
+            if (_recall.FastTickMonitor(now))
+            {
+                return;
             }
         }
         // Fast-tick skillshot dodge: catches 0.25s cast wind-ups and in-flight missiles between decision ticks.
@@ -210,39 +221,48 @@ public partial class GenericBot : BehaviourTree
         _reactions.Observe(enemiesNear, now);
         bool underTower = EnemyTurretTargetingMe() is not null;
 
-        // 1. Out of health: go home. Once committed, require a healthier margin before re-engaging,
-        // so a small heal tick doesn't bounce the bot straight back into a fight.
-        if (hp <= RecallHealth || (_mode == Mode.Recall && !_voluntaryRecall && hp <= RecallHealth + 0.1f))
-        {
-            _voluntaryRecall = false;
-            _vision.CancelWard();
-            if (_jungle.GankTarget != null) _jungle.EndGank("recall", now, 20f);
-            _teamPlay.Withdraw();
-            GoHome(enemiesNear);
-            return;
-        }
-
-        // 1b. Incoming burst or an enemy casting at us: pop a self shield / spell shield first. GenericBot.Combat.cs
+        // 1a. Incoming burst or an enemy casting at us: pop a self shield / spell shield first. GenericBot.Combat.cs
         if (_combat.UseReactiveDefense(now))
         {
             _teamPlay.Withdraw();
             return;
         }
 
-        // 2. A turret shooting at us: back off for a moment. Junglers also back off from heavy burst; laners leave
-        // that call to the trade module, which knows whether the fight is won (GenericBot.Trade.cs).
-        // Burst only counts while an enemy champion is around: damage from jungle monsters or minions alone is expected.
+        // 1b. A turret shooting at us: escape turret range first even when low HP, before considering recall.
         bool burst = !(laner && _lane is not null) && enemiesNear.Count > 0 && RecentDamageRatio(now, 2f) >= BurstRetreat;
         bool committedKill = laner && _trading.Stance == LaneStance.AllIn && _trading.LaneTarget is not null && !underTower;
-        if (!committedKill && (underTower || burst || now < _retreatUntil))
+        if (underTower)
         {
-            if (underTower || now >= _retreatUntil)
+            _retreatUntil = now + (laner ? 0.6f : 1.5f);
+            _teamPlay.Withdraw();
+            _combat.UseDefensiveSummoners(enemiesNear);
+            Doing("retreat from turret");
+            Retreat();
+            return;
+        }
+
+        // 2. Out of health: go home through the unified safe-recall planner. Once committed, require a healthier margin
+        // before re-engaging, so a small heal tick doesn't bounce the bot straight back into a fight.
+        if (hp <= RecallHealth || (_mode == Mode.Recall && !_voluntaryRecall && hp <= RecallHealth + 0.1f))
+        {
+            _voluntaryRecall = false;
+            _vision.CancelWard();
+            if (_jungle.GankTarget != null) _jungle.EndGank("recall", now, 20f);
+            _teamPlay.Withdraw();
+            _recall.Tick(now, RecallUrgency.Emergency);
+            return;
+        }
+
+        // 2b. Heavy burst (junglers) or continuing short turret retreat window.
+        if (!committedKill && (burst || now < _retreatUntil))
+        {
+            if (now >= _retreatUntil)
             {
                 _retreatUntil = now + (laner ? 0.6f : 1.5f);
             }
             _teamPlay.Withdraw();
             _combat.UseDefensiveSummoners(enemiesNear);
-            Doing(underTower ? "retreat from turret" : "retreat from burst");
+            Doing("retreat from burst");
             Retreat();
             return;
         }
@@ -252,11 +272,10 @@ public partial class GenericBot : BehaviourTree
         bool lane = laner && _lane != null;
         bool fleeing = lane && _trading.Stance == LaneStance.Flee;
         if (!fleeing && (_combat.TickChannel() || _navigation.IsWindingUp)) return;
-        if (Support.IsChampionRecalling(Owner))
+        if (Support.IsChampionRecalling(Owner) || _recall.IsEvading(now))
         {
             _teamPlay.Withdraw();
-            if (_voluntaryRecall) RecallFromSafeSpot(enemiesNear);
-            else GoHome(enemiesNear);
+            _recall.Tick(now, _voluntaryRecall ? RecallUrgency.Voluntary : RecallUrgency.Emergency);
             return;
         }
 
@@ -342,7 +361,7 @@ public partial class GenericBot : BehaviourTree
                 if (!_voluntaryRecall) TraceEvent($"recall: {p.Reason}");
                 _vision.CancelWard();
                 _voluntaryRecall = true;
-                RecallFromSafeSpot(enemies);
+                _recall.Tick(now, RecallUrgency.Voluntary);
                 return true;
             case BotAction.Help:
                 if (!_teamPlay.TeamPreFight(now, enemies)) return false;
@@ -453,89 +472,9 @@ public partial class GenericBot : BehaviourTree
         }
     }
 
-    private void GoHome(List<Champion> enemiesNear)
-    {
-        _mode = Mode.Recall;
-        Doing("go home");
-        ClearUnitAIAttackTarget();
-        Spell? recall = Owner.Spells[(int)SpellSlotType.BluePillSlot];
-        if (recall?.State is SpellState.CASTING or SpellState.CHANNELING)
-        {
-            if (TestUnitUnderAttack(Owner))
-            {
-                Owner.IssueOrDelayOrder(OrderType.Stop, null!, Vector2.Zero); // interrupted: run instead
-            }
-            return;
-        }
-
-        if (CloseToHome)
-        {
-            _combat.UseDefensiveSummoners(enemiesNear);
-            Doing("walk home");
-            IssueMoveToPositionOrder(Owner.GetSpawnPosition());
-            return;
-        }
-        bool safe = enemiesNear.All(e => Vector2.Distance(e.Position, Owner.Position) > 1000) && !TestUnitUnderAttack(Owner);
-        if (safe && IssueTeleportToBaseOrder())
-        {
-            return;
-        }
-        _combat.UseDefensiveSummoners(enemiesNear);
-        Retreat();
-    }
-
-    /// <summary>
-    /// A planned recall: walk to <see cref="RecallSpot"/> (out of the lane, toward our turret), then channel when no enemy
-    /// is close. An enemy closing in or damage taken interrupts the channel and the bot keeps walking.
-    /// </summary>
-    private void RecallFromSafeSpot(List<Champion> enemiesNear)
-    {
-        _mode = Mode.Recall;
-        ClearUnitAIAttackTarget();
-        Spell? recall = Owner.Spells[(int)SpellSlotType.BluePillSlot];
-        bool threatened = enemiesNear.Any(e => Vector2.Distance(e.Position, Owner.Position) < 1100) || TestUnitUnderAttack(Owner);
-        if (recall?.State is SpellState.CASTING or SpellState.CHANNELING)
-        {
-            Doing("recalling");
-            if (threatened)
-            {
-                Owner.IssueOrDelayOrder(OrderType.Stop, null!, Vector2.Zero);
-                ResetOrderThrottle();
-            }
-            return;
-        }
-        if (CloseToHome)
-        {
-            Doing("walk home");
-            IssueMoveToPositionOrder(Owner.GetSpawnPosition());
-            return;
-        }
-        Vector2 spot = _farming.RecallSpot();
-        bool atSpot = Vector2.Distance(Owner.Position, spot) < 200;
-        if (atSpot && !threatened && Game.ObjectManager.GetUnitsInRange(Owner.Position, 900, true)
-                .Any(u => u is LaneMinion && u.Team != Owner.Team && !u.Stats.IsDead))
-        {
-            // The enemy wave reached our recall spot: back off further before channelling.
-            Doing("back off from wave to recall");
-            IssueMoveFine(_navigation.SafeWalkable(Vector2.Lerp(Owner.Position, Owner.GetSpawnPosition(), 0.15f)));
-            return;
-        }
-        // Channel in place only away from the wave too: a stray minion hit cancels the channel and we walk anyway.
-        bool minionsNear = Game.ObjectManager.GetUnitsInRange(Owner.Position, 900, true)
-            .Any(u => u is LaneMinion && u.Team != Owner.Team && !u.Stats.IsDead);
-        bool safeHere = !threatened && !minionsNear && enemiesNear.All(e => Vector2.Distance(e.Position, Owner.Position) > 1500);
-        if ((atSpot && !threatened) || (safeHere && !InEnemyTurretRange(Owner.Position, 300) && enemiesNear.Count == 0
-                && Vector2.Distance(Owner.Position, spot) > 3000))
-        {
-            Doing("recall");
-            if (IssueTeleportToBaseOrder())
-            {
-                return;
-            }
-        }
-        Doing("walk to recall spot");
-        _navigation.TravelLane(spot);
-    }
+    /// <summary>Routes emergency/jungler recalls through the unified safe-recall planner.</summary>
+    private void GoHome(List<Champion> enemiesNear) =>
+        _recall.Tick(GameSeconds, RecallUrgency.Emergency);
 
     /// <summary>
     /// Whether the champion spends mana or energy. The other resources (Blood Well, fury, heat, ferocity...) start empty
@@ -551,6 +490,7 @@ public partial class GenericBot : BehaviourTree
     {
         _mode = Mode.Shop;
         _voluntaryRecall = false;
+        _recall.Reset();
         _lastShopVisit = now;
         Doing("shop/heal in base");
         if (now >= _nextBuyCheck)
