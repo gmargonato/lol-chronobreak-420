@@ -1077,12 +1077,18 @@ public static partial class Functions
         int spellSlot,
         SpellSlotType slotType,
         AttackableUnit owner,
-        int autoAttackSpellLevel, //TODO:
+        int autoAttackSpellLevel,
         bool cancelAttack
     )
     {
         var slot = ConvertAPISlot(spellSlot, slotType);
-        (owner as ObjAIBase)!.SetAutoAttackSpell(slot, cancelAttack);
+        var ai = (owner as ObjAIBase)!;
+        // 1 is what scripts pass when they do not care: keep the level the slot already has.
+        if (autoAttackSpellLevel > 1)
+        {
+            ai.Spells[slot].SetLevel(autoAttackSpellLevel);
+        }
+        ai.SetAutoAttackSpell(slot, cancelAttack);
     }
 
     [BBFunc]
