@@ -40,8 +40,13 @@ namespace Spells
         private bool surged;
         private EffectEmitter? indicatorFx;
 
+        // Charging Q would stop him in the middle of Unstoppable Onslaught and waste it.
+        public override bool CanCast() => !HasBuff(owner, nameof(Buffs.SionRCharge));
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // A queued Q would stop the charge as well.
+            DropRefusedCast = true,
             CastingBreaksStealth = true,
             ChannelDuration = 2f,
             DoesntBreakShields = true,
@@ -115,8 +120,8 @@ namespace Spells
         private void Slam()
         {
             indicatorFx?.SetToRemove();
-            // Crowd control that interrupts the charge stops the slam.
-            if (slammed || IsDead(owner) || (owner.Status & Interrupts) != 0) return;
+            // Crowd control that interrupts the charge stops the slam; a knock-up only takes his casting away.
+            if (slammed || IsDead(owner) || (owner.Status & Interrupts) != 0 || !GetCanCast(owner)) return;
             slammed = true;
 
             int rank = Math.Clamp(level, 1, 5);
