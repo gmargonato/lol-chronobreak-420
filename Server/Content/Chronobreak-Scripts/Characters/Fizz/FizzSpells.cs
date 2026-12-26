@@ -90,6 +90,8 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            // Breaks spell shields when the dash arrives, not at the cast.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
@@ -168,6 +170,8 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            // The slam breaks spell shields when it lands, not at the cast.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -203,6 +207,7 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -512,6 +517,7 @@ namespace Buffs
                     {
                         continue;
                     }
+                    BreakSpellShields(unit);
                     ApplyDamage(fizz, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                         1, 0, 0, false, false, fizz);
                     AddBuff(fizz, unit, new FizzJumpSlow(slow), 1, 1, 2f,
@@ -562,6 +568,7 @@ namespace Buffs
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(fizz, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, fizz);
                 SpellEffectCreate(out _, out _, "Fizz_TrickSlam_tar.troy", default, GetTeamID_CS(fizz), 10, 0,
