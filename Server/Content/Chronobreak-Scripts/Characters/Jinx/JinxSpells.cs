@@ -127,6 +127,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // An attack, not a spell: it goes through spell shields.
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
@@ -362,12 +364,6 @@ namespace Buffs
             }
             RemoveOverrideAutoAttack(jinx, false);
             SetSlotSpellIcon(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, jinx, 0);
-            if (IsDead(jinx))
-            {
-                // Death ends the rockets without a toggle: she comes back with a working minigun.
-                AddBuff(jinx, jinx, new JinxQIcon(), 1, 1, 25000f,
-                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            }
         }
 
         public override void OnUpdateStats()
@@ -765,9 +761,12 @@ namespace CharScripts
             }
         }
 
+        // Death ends the rockets without a toggle: she comes back with a working minigun.
+        public override void OnResurrect() => OnLevelUpSpell(0);
+
         public override void OnLevelUpSpell(int slot)
         {
-            if (slot == 0
+            if (slot == 0 && owner.Spells.Q.Level > 0
                 && GetBuffCountFromCaster(owner, owner, nameof(Buffs.JinxQ)) == 0
                 && GetBuffCountFromCaster(owner, owner, nameof(Buffs.JinxQIcon)) == 0)
             {
