@@ -8,7 +8,13 @@ namespace Spells
     {
         public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
         {
-            ApplyDamage(owner, target, GetTotalAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL,
+            float damage = GetTotalAttackDamage(owner);
+            if (target is Champion)
+            {
+                // 80 / 105 / 130 is what champions take: undo the engine's lane minion reduction against them.
+                damage /= GlobalData.DamageRatios.UnitToHero;
+            }
+            ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL,
                 DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, false, owner);
         }
     }

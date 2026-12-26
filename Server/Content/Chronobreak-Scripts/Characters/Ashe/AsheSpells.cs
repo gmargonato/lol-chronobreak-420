@@ -142,6 +142,7 @@ namespace Spells
             var data = owner.Spells.W.Data;
             int rank = Math.Clamp(owner.Spells.W.Level, 1, 5);
             float damage = data.Effect2Amount[rank] + GetTotalAttackDamage(owner);
+            BreakSpellShields(target);
             ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
             int q = GetSlotSpellLevel(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
             if (q > 0 && AsheKit.TakesFrost(target))
@@ -251,6 +252,7 @@ namespace Spells
                     continue;
                 }
                 bool primary = unit == target;
+                BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, primary ? full : full * 0.5f, DamageType.DAMAGE_TYPE_MAGICAL,
                     DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
                 if (primary)

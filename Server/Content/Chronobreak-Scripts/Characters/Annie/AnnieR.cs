@@ -83,6 +83,7 @@ namespace Spells
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID,
             ref HitResult hitResult)
         {
+            BreakSpellShields(target);
             if (willStun)
             {
                 ApplyStun(attacker, target, charVars.StunDuration);

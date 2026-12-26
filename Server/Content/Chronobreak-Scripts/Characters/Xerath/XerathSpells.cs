@@ -454,6 +454,8 @@ namespace Buffs
             if (owner is not ObjAIBase xerath) return;
             for (int slot = 1; slot <= 3; slot++)
             {
+                // Unlearned slots are sealed by the engine and must stay so.
+                if (xerath.Spells[slot].Level == 0) continue;
                 SealSpellSlot(slot, SpellSlotType.SpellSlots, xerath, state, SpellbookType.SPELLBOOK_CHAMPION);
             }
         }
@@ -589,6 +591,8 @@ namespace Buffs
         {
             for (int slot = 0; slot <= 2; slot++)
             {
+                // Unlearned slots are sealed by the engine and must stay so.
+                if (xerath.Spells[slot].Level == 0) continue;
                 SealSpellSlot(slot, SpellSlotType.SpellSlots, xerath, state, SpellbookType.SPELLBOOK_CHAMPION);
             }
         }

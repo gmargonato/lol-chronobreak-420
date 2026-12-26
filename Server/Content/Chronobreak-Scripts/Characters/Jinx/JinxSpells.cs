@@ -362,6 +362,12 @@ namespace Buffs
             }
             RemoveOverrideAutoAttack(jinx, false);
             SetSlotSpellIcon(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, jinx, 0);
+            if (IsDead(jinx))
+            {
+                // Death ends the rockets without a toggle: she comes back with a working minigun.
+                AddBuff(jinx, jinx, new JinxQIcon(), 1, 1, 25000f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            }
         }
 
         public override void OnUpdateStats()

@@ -22,6 +22,7 @@ namespace Spells
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID,
             ref HitResult hitResult)
         {
+            BreakSpellShields(target);
             int count = GetBuffCountFromCaster(owner, owner, nameof(Buffs.Pyromania_particle));
             if (count >= 1)
             {

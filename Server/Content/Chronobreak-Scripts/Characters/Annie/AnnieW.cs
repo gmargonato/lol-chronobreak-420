@@ -36,6 +36,7 @@ namespace Spells
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID,
             ref HitResult hitResult)
         {
+            BreakSpellShields(target);
             ApplyDamage(attacker, target, effect0[level - 1], DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0.85f, 0, false, false, attacker);
             if (willStun)
             {
