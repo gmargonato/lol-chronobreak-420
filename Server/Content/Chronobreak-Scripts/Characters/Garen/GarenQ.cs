@@ -65,7 +65,7 @@ namespace Spells
             // The bonus damage, its total-AD ratio and the silence duration are all carried by the
             // parent Decisive Strike spell (GarenQ.ini), not by this empowered-attack spell
             // (GarenQAttack.ini's own Effect1/Coefficient belong to an unused legacy data set).
-            // Q's rank too: the attack override does not pass a level on to this spell.
+            // Q's rank too.
             var ai = (ObjAIBase)owner;
             int rank = System.Math.Clamp(ai.Spells.Q.Level, 1, 5);
             var qData = ai.Spells.Q.Data;
