@@ -19,6 +19,13 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
+            // A spell shield refuses the mark, and with it the whole beam instead of only its first tick.
+            AddBuff(owner, target, new Buffs.SwainBeamTarget(), 1, 1, 0.25f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            if (GetBuffCountFromCaster(target, owner, nameof(Buffs.SwainBeamTarget)) == 0)
+            {
+                return;
+            }
             int rank = System.Math.Clamp(level, 1, 5);
             var data = spell.Data;
             float tick = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
@@ -43,6 +50,8 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // The snare breaks spell shields when it lands, not when it is cast.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -310,6 +319,14 @@ namespace Buffs
             AddBuff(swain, victim, new SwainBeamDamage(slow), 1, 1, 1.15f,
                 BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
         }
+    }
+
+    public class SwainBeamTarget : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "SwainBeamTarget",
+        };
     }
 
     public class SwainBeamDamage : BuffScript
