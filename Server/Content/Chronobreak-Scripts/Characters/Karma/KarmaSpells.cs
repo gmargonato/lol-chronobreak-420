@@ -353,6 +353,7 @@ namespace Buffs
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "KarmaQSoulflareZone",
+            PersistsThroughDeath = true,
         };
 
         public override void OnActivate()
@@ -389,6 +390,7 @@ namespace Buffs
                 default, true))
             {
                 if (!ApiFunctionManager.IsValidEnemyTarget(karma, unit)) continue;
+                BreakSpellShields(unit);
                 ApplyDamage(karma, unit, detonateDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, karma);
                 if (unit is Champion)
