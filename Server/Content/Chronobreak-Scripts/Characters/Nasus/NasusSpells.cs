@@ -120,11 +120,13 @@ namespace Spells
                 TeamId.TEAM_UNKNOWN, default, owner, false, default, default, targetPos, default, default, targetPos,
                 true, false, false, false, false);
 
+            var burned = new HashSet<AttackableUnit>();
             foreach (var unit in GetUnitsInArea(owner, targetPos, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
                 if (IsDead(unit)) continue;
+                burned.Add(unit);
                 BreakSpellShields(unit);
                 ApplyDamage(owner, unit, initialDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, owner);
@@ -132,7 +134,7 @@ namespace Spells
                     BuffAddType.RENEW_EXISTING, BuffType.SHRED, 0, true, false, false);
             }
 
-            AddBuff(owner, owner, new Buffs.NasusEZone(targetPos, radius, dotDmg, armorShred), 1, 1, duration,
+            AddBuff(owner, owner, new Buffs.NasusEZone(targetPos, radius, dotDmg, armorShred, burned), 1, 1, duration,
                 BuffAddType.STACKS_AND_OVERLAPS, BuffType.INTERNAL, 0, true, false, true);
         }
     }
@@ -401,12 +403,16 @@ namespace Buffs
         private readonly float radius;
         private readonly float dotDamage;
         private readonly float armorShred;
+        // Units this cast has already burned: a spell shield stops one hit of it, not every tick.
+        private readonly HashSet<AttackableUnit> burned;
         private float nextTick;
         private EffectEmitter? greenRing;
         private EffectEmitter? redRing;
 
-        public NasusEZone(Vector3 center = default, float radius = 380f, float dotDamage = 11f, float armorShred = 20f)
+        public NasusEZone(Vector3 center = default, float radius = 380f, float dotDamage = 11f, float armorShred = 20f,
+            HashSet<AttackableUnit>? burned = null)
         {
+            this.burned = burned ?? new();
             this.center = center;
             this.radius = radius;
             this.dotDamage = dotDamage;
@@ -462,6 +468,7 @@ namespace Buffs
                 default, true))
             {
                 if (IsDead(unit)) continue;
+                if (burned.Add(unit)) BreakSpellShields(unit);
                 ApplyDamage(nasus, unit, dotDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, nasus);
             }
