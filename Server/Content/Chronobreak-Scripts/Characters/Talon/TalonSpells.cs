@@ -33,6 +33,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // An empowered attack, not a spell: it goes through spell shields.
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
@@ -52,6 +54,8 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // Only the blades hit, so only they break a spell shield.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
