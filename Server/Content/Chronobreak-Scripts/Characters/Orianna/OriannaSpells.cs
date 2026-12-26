@@ -58,7 +58,7 @@ namespace Spells
         public static Vector3 GetBallPos(ObjAIBase ori)
         {
             var st = For(ori);
-            if (st.Carrier != null && !st.Carrier.Stats.IsDead)
+            if (st.Carrier != null)
             {
                 return GetUnitPosition(st.Carrier);
             }
@@ -344,12 +344,13 @@ namespace Spells
                     Vector2 dir = toCenter.LengthSquared() > 1f ? Vector2.Normalize(toCenter) : new Vector2(1, 0);
                     Vector2 dest = uPos + dir * Math.Min(350f, toCenter.Length() + 175f);
 
-                    if (unit is ObjAIBase ai)
+                    AddBuff(owner, unit, new Buffs.OrianaDetonateKnockup(), 1, 1, 0.75f,
+                        BuffAddType.REPLACE_EXISTING, BuffType.KNOCKUP, 0, true, false, false);
+                    // A spell shield or crowd control immunity refuses the knockup, and with it the pull.
+                    if (unit is ObjAIBase ai && ai.HasBuff(nameof(Buffs.OrianaDetonateKnockup)))
                     {
                         ai.DashToLocation(dest, 1000f, 35f, false, false);
                     }
-                    AddBuff(owner, unit, new Buffs.OrianaDetonateKnockup(), 1, 1, 0.75f,
-                        BuffAddType.REPLACE_EXISTING, BuffType.KNOCKUP, 0, true, false, false);
                 }
             }
         }
@@ -507,7 +508,12 @@ namespace Buffs
 
             if (st.Carrier != null && st.Carrier != ori)
             {
-                if (st.Carrier.Stats.IsDead || Vector2.Distance(ori.Position, st.Carrier.Position) > Spells.OriannaKit.LeashRange)
+                if (st.Carrier.Stats.IsDead)
+                {
+                    // The ball drops where its carrier fell.
+                    Spells.OriannaKit.PlaceBallAt(ori, GetUnitPosition(st.Carrier));
+                }
+                else if (Vector2.Distance(ori.Position, st.Carrier.Position) > Spells.OriannaKit.LeashRange)
                 {
                     Spells.OriannaKit.AttachBallTo(ori, ori);
                 }
