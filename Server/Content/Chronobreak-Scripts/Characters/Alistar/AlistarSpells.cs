@@ -59,7 +59,7 @@ namespace Spells
             PlayAnimation("Spell2", factor, owner, false, false, false);
             Vector3 origin = owner.Position3D;
             Move(owner, target.Position3D, 1500, 2, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, distance, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
-            AddBuff(owner, owner, new Buffs.Headbutt(target, damage, origin, target.Position3D), 1, 1, 2, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0.25f, true, false, true);
+            AddBuff(owner, owner, new Buffs.Headbutt(target, damage, origin, target.Position3D), 1, 1, 2, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
         }
     }
 
@@ -186,9 +186,13 @@ namespace Buffs
             BuffTextureName = "Minotaur_Headbutt.dds",
         };
 
+        // The engine reports a charge stopped by his own cast as a success too, so check that he arrived.
         public override void OnMoveSuccess()
         {
-            Resolve();
+            if (victim != null && DistanceBetweenObjects(owner, victim) <= 60f)
+            {
+                Resolve();
+            }
         }
 
         public override void OnMoveEnd()
@@ -199,11 +203,11 @@ namespace Buffs
             }
         }
 
-        // The charge follows a target that moves or blinks. Starting Pulverize stops it, but the
-        // Headbutt-Pulverize combo needs it to carry on through the wind-up; anything else that stops it ends it.
+        // The charge follows a target that moves or blinks. Casting stops it, but the Headbutt-Pulverize combo
+        // needs it to carry on through the wind-up; anything else that stops it ends it where he is.
         public override void OnUpdateActions()
         {
-            bool combo = stopped && owner is ObjAIBase ai && ai.Spells.Q.State == SpellState.CASTING && GetCanMove(ai);
+            bool combo = stopped && owner is ObjAIBase { CastSpell.IsAutoAttack: false, MovementParameters: null };
             if (victim != null && !resolved && !IsDead(victim) &&
                 (combo || (!stopped && Vector3.Distance(aim, victim.Position3D) > 150f && DistanceBetweenObjects(owner, victim) <= 1100f)))
             {
@@ -215,6 +219,7 @@ namespace Buffs
             }
             if (stopped)
             {
+                Resolve();
                 SpellBuffRemoveCurrent(owner);
             }
         }
@@ -225,7 +230,7 @@ namespace Buffs
             {
                 return;
             }
-            if (DistanceBetweenObjects(owner, victim) > 400f)
+            if (DistanceBetweenObjects(owner, victim) > 200f)
             {
                 return;
             }
@@ -239,7 +244,6 @@ namespace Buffs
             {
                 AddBuff(alistar, victim, new Buffs.HeadbuttTarget(origin), 1, 1, 1, BuffAddType.REPLACE_EXISTING, BuffType.STUN, 0, true, false, false);
             }
-            SpellBuffRemoveCurrent(owner);
         }
     }
 
