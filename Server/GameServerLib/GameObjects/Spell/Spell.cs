@@ -1070,6 +1070,11 @@ public partial class Spell : IEventSource
             //);
         }
 
+        // Before the spell does anything: a spell shield has to break first to block it. Summoner spells ignore shields.
+        if (!IsSummonerSpell)
+        {
+            ApiEventManager.OnBeingSpellHit.Publish(target, (this, missile));
+        }
         TryCatch(() => Script.OnSpellHit(target, missile));
         Caster.TargetHitResults.TryAdd(target, new Wrapper<HitResult> { Value = hitResult });
         TryCatch(() => Script.TargetExecute(target, missile, ref Caster.TargetHitResults[target].Value));
@@ -1077,7 +1082,6 @@ public partial class Spell : IEventSource
         ApiEventManager.OnUnitSpellHit.Publish(this.Caster, (this, target, missile));
         if (missile != null)
             ApiEventManager.OnSpellMissileHit.Publish(missile, target);
-        ApiEventManager.OnBeingSpellHit.Publish(target, (this, missile));
 
         inTargetExecute = false;
         targetsHit++;
