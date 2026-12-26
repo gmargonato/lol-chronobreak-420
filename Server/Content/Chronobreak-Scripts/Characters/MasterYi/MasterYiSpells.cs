@@ -14,6 +14,7 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            DoesntBreakShields = true, // the strike at the end of the vanish does
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
