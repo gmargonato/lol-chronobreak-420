@@ -4,8 +4,8 @@
 // EffectNAmount is 1-indexed ([1..5]).
 //
 // Custom rework (not 4.20):
-// - Q: the axe stays on the ground until Olaf touches it, recalls it or dies. Casting Q again recalls it for free;
-//   it flies back to Olaf and damages enemies on the way. While the axe is on the ground the slot holds a second
+// - Q: the axe stays on the ground until Olaf touches it, recalls it or dies. Casting Q again recalls it for free:
+//   it shakes for a second as a warning, then flies back to Olaf and deals half damage on the way. While the axe is on the ground the slot holds a second
 //   spell, OlafAxeRecall (like Lee Sin's second casts), so the client never has one spell changed under it.
 // - R: lightning strikes nearby enemies while Ragnarok is active.
 using System;
@@ -28,7 +28,9 @@ namespace Spells
         public const float PickupRadius = 160f;
         public const float PickupRefund = 4.5f;
         public const float RecallRefund = 4.5f;
-        public const float RecallDamageRatio = 0.6f;
+        public const float RecallDamageRatio = 0.5f;
+        // The axe shakes on the ground this long before it flies back, so enemies can step out of its way.
+        public const float RecallDelay = 1f;
 
         // R tuning
         public const int StormStrikes = 6;
@@ -60,6 +62,9 @@ namespace Spells
             public float LastMissileTime;
             // Q's damage and speed: the slot may hold the recall, which has neither.
             public SpellData ThrowData;
+            // When the recalled axe takes off (game seconds); 0 while nobody called it.
+            public float RecallAt;
+            public int RecallLevel;
             // The buff holding the axe on the ground. One that ends by itself means Olaf died.
             public object Pickup;
         }
@@ -97,6 +102,7 @@ namespace Spells
         {
             var state = For(olaf);
             state.Phase = AxePhase.Held;
+            state.RecallAt = 0f;
             state.Pickup = null;
             ShowThrow(olaf);
             olaf.Spells.Q.SetCooldown(Math.Max(0f, RemainingCooldown(olaf) - refund));
@@ -108,6 +114,7 @@ namespace Spells
             state.Position = position;
             state.Direction = direction;
             state.Phase = AxePhase.Grounded;
+            state.RecallAt = 0f;
             AddBuff(olaf, olaf, new Buffs.OlafAxePickup(), 1, 1, 25000f,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             ShowRecall(olaf);
@@ -120,6 +127,15 @@ namespace Spells
                 TeamId.TEAM_UNKNOWN, default, olaf, false, olaf, default, default, olaf, default, default, true);
         }
 
+        // The recall is cast: the axe starts to shake. OlafAxePickup lets it go when the time is up.
+        public static void StartRecall(ObjAIBase olaf, int level)
+        {
+            var state = For(olaf);
+            state.RecallAt = GetTime() + RecallDelay;
+            state.RecallLevel = level;
+            olaf.Spells.Q.SetCooldown(RecallDelay + 0.1f);
+        }
+
         public static void Recall(ObjAIBase olaf, int level)
         {
             var state = For(olaf);
@@ -127,6 +143,7 @@ namespace Spells
             Vector3 axePos = state.Position;
 
             state.Phase = AxePhase.Returning;
+            state.RecallAt = 0f;
             state.Pickup = null;
             state.LastRetarget = 0f;
             state.LastMissileTime = GetTime();
@@ -245,15 +262,16 @@ namespace Spells
         public override void SelfExecute()
         {
             // Picked up or lost during the wind-up.
-            if (OlafKit.For(owner).Phase == OlafKit.AxePhase.Grounded)
+            var state = OlafKit.For(owner);
+            if (state.Phase == OlafKit.AxePhase.Grounded && state.RecallAt <= 0f)
             {
-                OlafKit.Recall(owner, level);
+                OlafKit.StartRecall(owner, level);
             }
         }
     }
 
     // ExtraSpell1 — Undertow axe missile. Thrown: damage + slow along the path, then drops the axe.
-    // Returning: follows Olaf and deals reduced damage without the slow.
+    // Returning: follows Olaf and deals half damage without the slow.
     public class OlafAxeThrow : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -496,6 +514,8 @@ namespace Buffs
         private EffectEmitter allyRing;
         private EffectEmitter enemyRing;
         private float spawnTime;
+        private float nextShake;
+        private bool shakeLeft;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -539,7 +559,34 @@ namespace Buffs
             {
                 Spells.OlafKit.Catch(olaf, Spells.OlafKit.PickupRefund);
                 SpellBuffRemoveCurrent(owner);
+                return;
             }
+
+            if (state.Phase == Spells.OlafKit.AxePhase.Grounded && state.RecallAt > 0f)
+            {
+                if (GetTime() >= state.RecallAt)
+                {
+                    Spells.OlafKit.Recall(olaf, state.RecallLevel);
+                }
+                else
+                {
+                    Shake(state);
+                }
+            }
+        }
+
+        // Turns the axe quickly left and right of where it points.
+        private void Shake(Spells.OlafKit.AxeState state)
+        {
+            if (GetTime() < nextShake)
+            {
+                return;
+            }
+            nextShake = GetTime() + 0.07f;
+            shakeLeft = !shakeLeft;
+            float angle = shakeLeft ? 0.35f : -0.35f;
+            Vector3 forward = state.Direction.LengthSquared() > 0.001f ? state.Direction : Vector3.UnitX;
+            axe.FaceDirection(Vector3.Transform(forward, Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle)), false, 0.07f);
         }
 
         // Clients only drop a unit when it dies. Hide it first so no corpse shows, and let that reach them before the kill.
