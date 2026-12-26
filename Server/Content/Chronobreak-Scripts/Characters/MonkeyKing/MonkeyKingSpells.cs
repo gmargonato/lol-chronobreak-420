@@ -124,6 +124,8 @@ namespace Spells
             Pet clone = CloneUnitPet(owner, nameof(Buffs.MonkeyKingDecoyDummy), 1.5f, clonePos, 0, 0, true);
             if (clone != null)
             {
+                // Full health would give the decoy away.
+                IncHealth(clone, GetHealth(owner) / GetMaxHealth(owner) * GetMaxHealth(clone) - GetHealth(clone), clone);
                 AddBuff(owner, clone, new Buffs.MonkeyKingDecoyClone(damage), 1, 1, 1.5f,
                     BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             }
@@ -162,6 +164,8 @@ namespace Spells
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
             CastingBreaksStealth = true,
+            // The strike lands, and breaks the shield, when the leap arrives.
+            DoesntBreakShields = true,
         };
 
         public override bool CanCast() => GetCanMove(owner);
@@ -588,14 +592,14 @@ namespace Buffs
             foreach (AttackableUnit unit in GetUnitsInArea(wukong, pos, 325f, Spells.MonkeyKingKit.Enemies, default, true).ToList())
             {
                 if (unit.Stats.IsDead || Spells.MonkeyKingKit.IsBuilding(unit)) continue;
+                bool firstHit = _knockedUp.Add(unit.NetId);
+                if (firstHit) BreakSpellShields(unit);
                 ApplyDamage(wukong, unit, tickDmg, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, true, wukong);
                 Spells.MonkeyKingKit.Fx(wukong, "MonkeyKing_Base_R_Tar.troy", unit);
 
-                if (!_knockedUp.Contains(unit.NetId) && !unit.Stats.IsDead)
+                if (firstHit && !unit.Stats.IsDead)
                 {
-                    _knockedUp.Add(unit.NetId);
-                    BreakSpellShields(unit);
                     AddBuff(wukong, unit, new MonkeyKingSpinToWinKnockup(), 1, 1, 1f,
                         BuffAddType.REPLACE_EXISTING, BuffType.KNOCKUP, 0, true, false, false);
                 }
