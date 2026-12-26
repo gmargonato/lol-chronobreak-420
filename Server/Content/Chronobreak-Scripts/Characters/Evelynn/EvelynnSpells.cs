@@ -496,8 +496,8 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            int stacks = GetBuffCountFromCaster(owner, owner, nameof(EvelynnWPassive));
-            IncFlatMovementSpeedMod(owner, flatSpeed * Math.Max(1, stacks));
+            // Runs once for every stack, so each adds only its own share.
+            IncFlatMovementSpeedMod(owner, flatSpeed);
         }
     }
 

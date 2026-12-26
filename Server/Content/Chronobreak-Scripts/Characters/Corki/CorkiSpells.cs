@@ -655,8 +655,8 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            int stacks = GetBuffCountFromCaster(owner, attacker, nameof(GGunArmorShred));
-            IncFlatArmorMod(owner, armorPerStack * System.Math.Max(1, stacks));
+            // Runs once for every stack, so each adds only its own share.
+            IncFlatArmorMod(owner, armorPerStack);
         }
     }
 

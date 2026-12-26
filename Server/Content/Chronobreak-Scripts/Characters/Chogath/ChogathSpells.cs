@@ -356,14 +356,9 @@ namespace Buffs
             {
                 return;
             }
-            int stacks = GetBuffCountFromCaster(ai, ai, nameof(Feast));
-            if (stacks <= 0)
-            {
-                return;
-            }
-            float hpPerStack = Spells.ChogathKit.FeastHealthPerStack(ai);
-            IncFlatHPPoolMod(ai, hpPerStack * stacks);
-            IncScaleSkinCoef(0.08f * stacks, ai);
+            // Runs once for every stack, so each adds only its own share.
+            IncFlatHPPoolMod(ai, Spells.ChogathKit.FeastHealthPerStack(ai));
+            IncScaleSkinCoef(0.08f, ai);
         }
     }
 

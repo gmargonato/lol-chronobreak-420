@@ -439,8 +439,8 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            int stacks = Math.Clamp(GetBuffCountFromCaster(owner, attacker, nameof(VolibearWStats)), 1, 3);
-            IncPercentAttackSpeedMod(owner, asPerStack * stacks);
+            // Runs once for every stack, so each adds only its own share.
+            IncPercentAttackSpeedMod(owner, asPerStack);
         }
     }
 

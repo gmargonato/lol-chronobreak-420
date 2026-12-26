@@ -284,10 +284,9 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            int stacks = Math.Clamp(GetBuffCountFromAll(owner, nameof(PoppyParagonStats)), 1, 10);
-            float total = perStack * stacks;
-            IncFlatPhysicalDamageMod(owner, total);
-            IncFlatArmorMod(owner, total);
+            // Runs once for every stack, so each adds only its own share.
+            IncFlatPhysicalDamageMod(owner, perStack);
+            IncFlatArmorMod(owner, perStack);
         }
     }
 
