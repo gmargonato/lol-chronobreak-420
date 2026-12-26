@@ -333,6 +333,7 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            DoesntBreakShields = true, // its missiles do
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -480,7 +481,8 @@ namespace Buffs
 
         public override void OnMoveEnd()
         {
-            slam?.Invoke();
+            // Death ends the leap too.
+            if (!owner.Stats.IsDead) slam?.Invoke();
             SpellBuffRemoveCurrent(owner);
         }
     }
