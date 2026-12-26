@@ -34,7 +34,7 @@ public abstract class SpellMissile : GameObject
     // This parameter paves the way for the implementation of LuaOnMissileUpdateDistanceInterval in SpellData
     public float DistanceSinceCreation = 0;
     public float Speed;
-    private Vector2 TargetPosition;
+    protected Vector2 TargetPosition;
     public Vector2 Destination
     {
         get => TargetUnit?.Position ?? TargetPosition;

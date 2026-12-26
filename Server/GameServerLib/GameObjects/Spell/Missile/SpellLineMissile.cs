@@ -17,7 +17,16 @@ public class SpellLineMissile : SpellMissile
     public SpellLineMissile(Spell spell, CastInfo castInfo, SpellDataFlags flags) : base(spell, castInfo, flags)
     {
         Direction = (EndPoint - StartPoint).Normalized();
-        EndPoint = StartPoint + Direction * MathF.Min(castInfo.Spell.CastRange, Vector2.Distance(StartPoint.ToVector2(), EndPoint.ToVector2()));
+        // A piercing attack (Twitch's R) is aimed at a unit but flies on to its full range.
+        bool fullRange = castInfo.IsBasicAttack && !spell.Data.LineMissileEndsAtTargetPoint;
+        float length = fullRange ? float.MaxValue : Vector2.Distance(StartPoint.ToVector2(), EndPoint.ToVector2());
+        EndPoint = StartPoint + Direction * MathF.Min(castInfo.Spell.CastRange, length);
+        if (fullRange)
+        {
+            // It flies straight: following the unit would end it there.
+            TargetUnit = null;
+            TargetPosition = EndPoint.ToVector2();
+        }
     }
     public void ReturnToCaster()
     {

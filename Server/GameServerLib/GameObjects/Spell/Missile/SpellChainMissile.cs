@@ -38,14 +38,16 @@ public class SpellChainMissile : SpellMissile
                     SpellOrigin.Caster,
                     Position.ToVector3(0),
                     SpellOrigin.Data.BounceRadius,
-                    Flags, //TODO: CanHitEnemies and CanHitFriends
+                    Flags,
                     int.MaxValue
                 );
                 if (FoundTarget()) return;
                 bool FoundTarget()
                 {
                     foreach (var unit in units)
-                        if (!_unitsHit.Contains(unit) && (unit != SpellOrigin.Caster || mp.CanHitCaster))
+                        // An attack's flags allow both sides, so a bouncing attack asks the script about allies.
+                        if (!_unitsHit.Contains(unit) && (unit != SpellOrigin.Caster || mp.CanHitCaster)
+                            && (!CastInfo.IsBasicAttack || mp.CanHitFriends || unit.Team != SpellOrigin.Caster.Team))
                         {
                             TargetUnit = unit;
 
