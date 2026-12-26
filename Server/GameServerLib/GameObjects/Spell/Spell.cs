@@ -560,17 +560,6 @@ public partial class Spell : IEventSource
                 hitResult = HitResult.HIT_Dodge;
             }
 
-            if (Caster.TargetHitResults.TryGetValue(target, out var result))
-            {
-                result.Value = hitResult;
-            }
-            else
-            {
-                Caster.TargetHitResults[target] = new()
-                {
-                    Value = hitResult
-                };
-            }
             return hitResult;
         }
 
@@ -1057,7 +1046,9 @@ public partial class Spell : IEventSource
     {
         if (IsValidTarget(Caster, target, flags))
         {
-            TargetExecute(target, missile, HitResult.HIT_Normal, missile.CastInfo.IsBasicAttack); //TODO: HitResult
+            // The roll made for this target at the cast. Anyone else the missile meets is hit normally.
+            var hitResult = missile.CastInfo.Targets.Find(t => t.Unit == target)?.HitResult ?? HitResult.HIT_Normal;
+            TargetExecute(target, missile, hitResult, missile.CastInfo.IsBasicAttack);
         }
     }
 
@@ -1085,12 +1076,18 @@ public partial class Spell : IEventSource
             ApiEventManager.OnBeingSpellHit.Publish(target, (this, missile));
         }
         TryCatch(() => Script.OnSpellHit(target, missile));
-        Caster.TargetHitResults.TryAdd(target, new Wrapper<HitResult> { Value = hitResult });
+        // Only for the length of this hit: damage dealt later must not inherit its miss, dodge or crit.
+        var outerHit = Caster.TargetHitResults.GetValueOrDefault(target);
+        Caster.TargetHitResults[target] = new Wrapper<HitResult> { Value = hitResult };
         TryCatch(() => Script.TargetExecute(target, missile, ref Caster.TargetHitResults[target].Value));
         ApiEventManager.OnSpellHit.Publish(this, (target, missile));
         ApiEventManager.OnUnitSpellHit.Publish(this.Caster, (this, target, missile));
         if (missile != null)
             ApiEventManager.OnSpellMissileHit.Publish(missile, target);
+        if (outerHit != null)
+            Caster.TargetHitResults[target] = outerHit;
+        else
+            Caster.TargetHitResults.Remove(target);
 
         inTargetExecute = false;
         targetsHit++;

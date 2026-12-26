@@ -333,7 +333,7 @@ public class Champion : ObjAIBase, IExperienceOwner
 
         float parToRestore = 0;
         // TODO: Find a better way to do this, perhaps through scripts. Otherwise, make sure all types are accounted for.
-        if (Stats.PrimaryAbilityResourceType == PrimaryAbilityResourceType.MANA || Stats.PrimaryAbilityResourceType == PrimaryAbilityResourceType.Energy || Stats.PrimaryAbilityResourceType == PrimaryAbilityResourceType.Wind)
+        if (StartsWithFullResource)
         {
             parToRestore = Stats.ManaPoints.Total;
         }

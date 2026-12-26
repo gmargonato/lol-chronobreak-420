@@ -129,7 +129,11 @@ public class ObjAIBase : AttackableUnit
 
     private bool _previousCanAttack = true;
 
+    /// <summary>Hit, crit, miss or dodge of the attacks and spells landing right now.</summary>
     internal Dictionary<AttackableUnit, Wrapper<HitResult>> TargetHitResults = [];
+
+    protected bool StartsWithFullResource => Stats.PrimaryAbilityResourceType is PrimaryAbilityResourceType.MANA
+        or PrimaryAbilityResourceType.Energy or PrimaryAbilityResourceType.Wind;
 
     /// <summary>
     /// Unit this AI will auto attack or use a spell on when in range.
@@ -186,7 +190,8 @@ public class ObjAIBase : AttackableUnit
             Stats.PerceptionRange.BaseValue = 1100;
         }
 
-        Stats.CurrentMana = Stats.ManaPoints.Total;
+        // Heat, fury and the like are built up in combat.
+        Stats.CurrentMana = this is not Champion || StartsWithFullResource ? Stats.ManaPoints.Total : 0;
         Stats.CurrentHealth = Stats.HealthPoints.Total;
 
         EvolutionState = new EvolutionState();
@@ -1775,7 +1780,8 @@ public class ObjAIBase : AttackableUnit
 
     public int PushCharacterData(string skinName, bool overrideSpells)
     {
-        int id = _characterData.Count;
+        // Not the count: after a pop from the middle that would be an id still in use.
+        int id = _characterData.Count == 0 ? 0 : _characterData.Max(cd => cd.id) + 1;
         _characterData.Add(new CharacterData(id, skinName));
         Game.PacketNotifier.NotifyS2C_ChangeCharacterData(this, skinName);
         return id;
