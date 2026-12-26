@@ -111,6 +111,7 @@ namespace Spells
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
                 AddBuff(owner, unit, new Buffs.DianaMoonlight(), 1, 1, data.Effect4Amount[rank],
                     BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
@@ -201,6 +202,7 @@ namespace Spells
             {
                 if (!unit.Stats.IsDead && !ApiFunctionManager.IsWard(unit))
                 {
+                    BreakSpellShields(unit);
                     ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
                 }
             }
@@ -255,14 +257,15 @@ namespace Spells
                 Vector3 delta = to - from;
                 delta.Y = 0;
                 float length = delta.Length();
-                if (length > 100f)
+                AddBuff(owner, target, new Buffs.DianaVortexStun(-data.Effect1Amount[rank] / 100f), 1, 1, duration,
+                    BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+                // A spell shield refuses the slow, and with it the pull.
+                if (length > 100f && GetBuffCountFromCaster(target, owner, nameof(Buffs.DianaVortexStun)) > 0)
                 {
                     Vector3 land = from + delta / length * (length - 100f);
                     land.Y = from.Y;
                     target.DashToLocation(land.ToVector2(), 1200f, 0, false, false);
                 }
-                AddBuff(owner, target, new Buffs.DianaVortexStun(-data.Effect1Amount[rank] / 100f), 1, 1, duration,
-                    BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
                 ApiFunctionManager.AddUnitPerceptionBubble(target, 100f, duration, owner.Team);
             }
         }
@@ -276,6 +279,8 @@ namespace Spells
             CastingBreaksStealth = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
+            // The strike lands, and breaks the shield, when the dash arrives.
+            DoesntBreakShields = true,
         };
 
         public override bool CanCast() => GetCanMove(owner) && GetCanCast(owner);
@@ -305,6 +310,7 @@ namespace Spells
                 }
                 if (!victim.Stats.IsDead)
                 {
+                    BreakSpellShields(victim);
                     ApplyDamage(owner, victim, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
                 }
                 if (marked)
