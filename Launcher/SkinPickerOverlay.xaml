@@ -21,56 +21,127 @@
 
                 <!-- Header -->
                 <Border Grid.Row="0" Background="{StaticResource LoLHeaderBg}" BorderBrush="#3E6185" BorderThickness="0,0,0,1" Padding="14,0">
-                    <DockPanel LastChildFill="False">
-                        <TextBlock x:Name="ChampionTitle" FontSize="14" FontWeight="SemiBold" Foreground="#F0E8D8" VerticalAlignment="Center" />
-                        <Button DockPanel.Dock="Right" Content="✕" Width="28" Height="28" FontSize="13"
-                                Background="Transparent" BorderThickness="0" Foreground="#A9B8CC" Cursor="Hand"
-                                Click="Cancel_Click" AutomationProperties.Name="Close">
-                            <Button.Style>
-                                <Style TargetType="Button">
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border x:Name="Bd" Background="Transparent" CornerRadius="1">
-                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Bd" Property="Background" Value="#33FFFFFF" />
-                                                        <Setter Property="Foreground" Value="#FFFFFF" />
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                    </DockPanel>
+                    <TextBlock x:Name="ChampionTitle" FontSize="14" FontWeight="SemiBold" Foreground="#F0E8D8" VerticalAlignment="Center" />
                 </Border>
 
-                <!-- 2D Horizontal Side-Scroll Stage -->
-                <Grid x:Name="Stage" Grid.Row="1" ClipToBounds="True" Cursor="SizeWE"
-                      SizeChanged="Stage_SizeChanged"
+                <!-- 3D Perspective Side-Scroll Stage -->
+                <Grid x:Name="Stage" Grid.Row="1" ClipToBounds="True"
                       MouseLeftButtonDown="Stage_MouseDown"
                       MouseMove="Stage_MouseMove"
                       MouseLeftButtonUp="Stage_MouseUp"
                       MouseWheel="Stage_MouseWheel">
+                    <Grid.Resources>
+                        <Style x:Key="SkinNavButton" TargetType="Button">
+                            <Setter Property="Width" Value="42" />
+                            <Setter Property="Height" Value="42" />
+                            <Setter Property="Cursor" Value="Hand" />
+                            <Setter Property="Focusable" Value="False" />
+                            <Setter Property="Foreground" Value="#F5C542" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Bd" CornerRadius="2" BorderThickness="1" BorderBrush="#6FA0D6">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                    <GradientStop Color="#3B79BD" Offset="0.0" />
+                                                    <GradientStop Color="#1C4980" Offset="0.5" />
+                                                    <GradientStop Color="#0D2647" Offset="1.0" />
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#9CC4F0" />
+                                                <Setter TargetName="Bd" Property="Background">
+                                                    <Setter.Value>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                            <GradientStop Color="#4E8ED4" Offset="0.0" />
+                                                            <GradientStop Color="#265A99" Offset="0.5" />
+                                                            <GradientStop Color="#14335C" Offset="1.0" />
+                                                        </LinearGradientBrush>
+                                                    </Setter.Value>
+                                                </Setter>
+                                                <Setter Property="Foreground" Value="#FFE073" />
+                                            </Trigger>
+                                            <Trigger Property="IsPressed" Value="True">
+                                                <Setter TargetName="Bd" Property="Background">
+                                                    <Setter.Value>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                            <GradientStop Color="#163A66" Offset="0.0" />
+                                                            <GradientStop Color="#1C4980" Offset="0.5" />
+                                                            <GradientStop Color="#2C609E" Offset="1.0" />
+                                                        </LinearGradientBrush>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Trigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Cursor" Value="Arrow" />
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#7A8088" />
+                                                <Setter TargetName="Bd" Property="Background">
+                                                    <Setter.Value>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                            <GradientStop Color="#9A9FA6" Offset="0.0" />
+                                                            <GradientStop Color="#666B72" Offset="0.5" />
+                                                            <GradientStop Color="#464A50" Offset="1.0" />
+                                                        </LinearGradientBrush>
+                                                    </Setter.Value>
+                                                </Setter>
+                                                <Setter Property="Foreground" Value="#DCDFE3" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </Grid.Resources>
                     <Grid.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                             <GradientStop Color="#0D131C" Offset="0.0" />
                             <GradientStop Color="#070A0F" Offset="1.0" />
                         </LinearGradientBrush>
                     </Grid.Background>
-                    <Canvas x:Name="StripCanvas" />
+
+                    <Viewport3D x:Name="CarouselViewport" IsHitTestVisible="True" ClipToBounds="True">
+                        <Viewport3D.Camera>
+                            <PerspectiveCamera Position="0,0,5.2" LookDirection="0,0,-1" UpDirection="0,1,0" FieldOfView="36" />
+                        </Viewport3D.Camera>
+                        <ModelVisual3D>
+                            <ModelVisual3D.Content>
+                                <AmbientLight Color="#FFFFFF" />
+                            </ModelVisual3D.Content>
+                        </ModelVisual3D>
+                    </Viewport3D>
+
+                    <Button x:Name="PrevButton" Style="{StaticResource SkinNavButton}"
+                            HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0,0,0"
+                            Panel.ZIndex="200" Click="Prev_Click" AutomationProperties.Name="Previous skin">
+                        <Path Data="M 11,0 L 0,9 L 11,18 Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              Width="13" Height="18" Stretch="Uniform">
+                            <Path.Effect>
+                                <DropShadowEffect Color="#000000" BlurRadius="2" ShadowDepth="1" Opacity="0.7" />
+                            </Path.Effect>
+                        </Path>
+                    </Button>
+                    <Button x:Name="NextButton" Style="{StaticResource SkinNavButton}"
+                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0"
+                            Panel.ZIndex="200" Click="Next_Click" AutomationProperties.Name="Next skin">
+                        <Path Data="M 0,0 L 11,9 L 0,18 Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              Width="13" Height="18" Stretch="Uniform">
+                            <Path.Effect>
+                                <DropShadowEffect Color="#000000" BlurRadius="2" ShadowDepth="1" Opacity="0.7" />
+                            </Path.Effect>
+                        </Path>
+                    </Button>
                 </Grid>
 
                 <!-- Footer -->
                 <Border Grid.Row="2" Background="{StaticResource LoLFooterBg}" BorderBrush="#355270" BorderThickness="0,1,0,0">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Button Content="Cancel" Style="{StaticResource LoLBlueButton}" Width="100" Height="30" Margin="0,0,10,0" Click="Cancel_Click" />
-                        <Button Content="Select Skin" Style="{StaticResource LoLAmberButton}" Width="110" Height="30" FontWeight="SemiBold" Click="Select_Click" />
-                    </StackPanel>
+                    <Button Content="Save" Style="{StaticResource LoLAmberButton}" Width="110" Height="30"
+                            FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Click="Select_Click" />
                 </Border>
             </Grid>
         </Border>

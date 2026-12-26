@@ -89,14 +89,18 @@
                     <TextBlock Text="Order by" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#D4DAE2" Margin="0,0,6,0" />
                 </DockPanel>
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,6">
-                    <Button x:Name="PlayButton" Style="{StaticResource PlayActionButton}" Content="PLAY" Width="220" Height="52" FontSize="20" FontWeight="Bold"
-                            ToolTipService.ShowOnDisabled="True" Click="Play_Click" />
-                    <ComboBox x:Name="TargetBox" Style="{StaticResource LoLComboBox}" Width="108" Height="32" Margin="10,0,0,0"
+                    <ComboBox x:Name="TargetBox" Style="{StaticResource LoLComboBox}" Width="108" Height="32" Margin="0,0,10,0"
                               SelectedIndex="0" VerticalAlignment="Center" VerticalContentAlignment="Center"
                               SelectionChanged="Target_Changed" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Server target">
                         <ComboBoxItem x:Name="MainTargetItem" Content="Main" />
                         <ComboBoxItem x:Name="SandboxTargetItem" Content="Sandbox" />
                     </ComboBox>
+                    <Button x:Name="PlayButton" Style="{StaticResource PlayActionButton}" Content="PLAY" Width="220" Height="52" FontSize="20" FontWeight="Bold"
+                            ToolTipService.ShowOnDisabled="True" Click="Play_Click" />
+                    <Button x:Name="ConfigButton" Style="{StaticResource LoLBlueButton}" Content="Edit Config" Width="108" Height="32" Margin="10,0,0,0"
+                            FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                            ToolTip="Edit Game-Main\Settings\GameInfo.json (shared by Main &amp; Sandbox)"
+                            Click="Config_Click" />
                 </StackPanel>
                 <ScrollViewer x:Name="ChampionScroll" Style="{StaticResource LoLFramedScrollViewer}" VerticalScrollBarVisibility="Auto"
                               Background="{StaticResource LoLChampionPanelBg}"
@@ -167,5 +171,6 @@
             </Border>
         </Canvas>
         <local:SkinPickerOverlay x:Name="SkinPicker" />
+        <local:ConfigOverlay x:Name="ConfigEditor" />
     </Grid>
 </Window>

@@ -99,7 +99,8 @@ public partial class MainWindow : Window
         PreviewMouseRightButtonUp += (_, e) => RightClick(e.OriginalSource as DependencyObject);
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && SkinPicker.IsOpen) { SkinPicker.Close(); e.Handled = true; }
+            if (e.Key == Key.Escape && ConfigEditor.IsOpen) { ConfigEditor.Close(); e.Handled = true; }
+            else if (e.Key == Key.Escape && SkinPicker.IsOpen) { SkinPicker.Close(); e.Handled = true; }
             else if (e.Key == Key.Escape && _drag != null) { EndDrag(); e.Handled = true; }
         };
         LostMouseCapture += (_, _) => { if (_dragging) EndDrag(); };
@@ -343,9 +344,24 @@ public partial class MainWindow : Window
 
     // ---- Drag and drop ----
 
+    private bool IsOverlayOpen => SkinPicker.IsOpen || ConfigEditor.IsOpen;
+
+    private void Config_Click(object sender, RoutedEventArgs e)
+    {
+        if (!Main.IsEnabled) return;
+        try
+        {
+            ConfigEditor.Open(GameInfoPath, Reload);
+        }
+        catch (Exception ex) when (IsFileProblem(ex))
+        {
+            Error($"Could not load GameInfo.json.\n\n{ex.Message}");
+        }
+    }
+
     private void Press(DependencyObject? source, Point position)
     {
-        if (!Main.IsEnabled || SkinPicker.IsOpen) return;
+        if (!Main.IsEnabled || IsOverlayOpen) return;
         if (FindParent<ComboBox>(source, _ => true) != null || FindParent<ButtonBase>(source, _ => true) != null) return;
         _dragStart = position;
         if (FindSlot(source) is { } slot)
@@ -425,7 +441,7 @@ public partial class MainWindow : Window
 
     private void RightClick(DependencyObject? source)
     {
-        if (!Main.IsEnabled || SkinPicker.IsOpen || _drag != null
+        if (!Main.IsEnabled || IsOverlayOpen || _drag != null
             || FindParent<ComboBox>(source, _ => true) != null
             || FindParent<ButtonBase>(source, _ => true) != null
             || FindSlot(source) is not { } slot) return;

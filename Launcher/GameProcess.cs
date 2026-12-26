@@ -99,6 +99,12 @@ public sealed class GameProcess(string root, string clientFolder)
                 psi.ArgumentList.Add("--map");
                 psi.ArgumentList.Add(map.ToString());
             }
+            string sandboxContent = Path.Combine(SandboxRoot, "Server", "Content", "GameClient");
+            if (Directory.Exists(sandboxContent))
+            {
+                psi.ArgumentList.Add("--content");
+                psi.ArgumentList.Add(sandboxContent);
+            }
             Process.Start(psi)?.Dispose();
         }
         _startedAt = DateTime.UtcNow;

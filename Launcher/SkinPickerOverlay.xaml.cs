@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Media3D;
 
 namespace GameLauncher;
 
@@ -10,20 +11,27 @@ public sealed record SkinCard(string Id, string Name, ImageSource? Art, bool IsR
 
 public partial class SkinPickerOverlay : UserControl
 {
-    private const double CardWidth = 176;
-    private const double CardArtHeight = 316;
-    private const double CardLabelHeight = 30;
-    private const double CardTotalHeight = CardArtHeight + CardLabelHeight;
-    private const double CardSpacing = 196;
+    private const double CardWidthPx = 190;
+    private const double CardArtHeightPx = 330;
+    private const double CardLabelHeightPx = 34;
+    private const double CardTotalHeightPx = CardArtHeightPx + CardLabelHeightPx;
+    private const double DragSpacingPx = 175;
+
+    // Normalized 3D quad dimensions: WPF PerspectiveCamera FieldOfView is horizontal,
+    // so for an ~856x394 stage at camera Z=5.2 (FOV 36 deg), visible height at Z=+0.25 is ~1.48 units.
+    // QuadHalfH=0.65 makes the active card fill ~88% of the stage height with the full border and label visible.
+    private const double QuadHalfH = 0.65;
+    private const double QuadHalfW = QuadHalfH * (CardWidthPx / CardTotalHeightPx);
 
     private static readonly ImageSource RandomCardArt = BuildRandomPortrait();
     private static readonly Brush FocusedCardBorder = MakeGradient("#FFE2A6", "#F7A634", "#9C4308");
-    private static readonly Brush UnfocusedCardBorder = MakeGradient("#5B6B80", "#3D4B5E", "#26303D");
-    private static readonly Brush FocusedLabelBg = MakeGradient("#E88C1E", "#B8580C", "#8C3C06");
-    private static readonly Brush UnfocusedLabelBg = MakeGradient("#222A35", "#171D26", "#11161E");
+    private static readonly Brush UnfocusedCardBorder = MakeGradient("#6B8EB8", "#35537A", "#1E304A");
+    private static readonly Brush FocusedLabelBg = Freeze(new SolidColorBrush(Color.FromArgb(0xC8, 0x0A, 0x0D, 0x12)));
+    private static readonly Brush UnfocusedLabelBg = Freeze(new SolidColorBrush(Color.FromArgb(0x00, 0x00, 0x00, 0x00)));
     private static readonly Brush FocusedLabelFg = Freeze(new SolidColorBrush(Colors.White));
-    private static readonly Brush UnfocusedLabelFg = Freeze(new SolidColorBrush(Color.FromRgb(0xC8, 0xD1, 0xDE)));
-    private static readonly Brush CardBg = Freeze(new SolidColorBrush(Color.FromRgb(0x11, 0x16, 0x1E)));
+    private static readonly Brush CardBg = Freeze(new SolidColorBrush(Color.FromRgb(0x0C, 0x10, 0x16)));
+
+    private static readonly MeshGeometry3D QuadMesh = BuildQuadMesh();
 
     private static Brush Freeze(Brush b) { b.Freeze(); return b; }
     private static Brush MakeGradient(string c0, string c1, string c2)
@@ -36,16 +44,43 @@ public partial class SkinPickerOverlay : UserControl
         return g;
     }
 
+    private static MeshGeometry3D BuildQuadMesh()
+    {
+        var mesh = new MeshGeometry3D();
+        mesh.Positions.Add(new Point3D(-QuadHalfW,  QuadHalfH, 0)); // top-left
+        mesh.Positions.Add(new Point3D(-QuadHalfW, -QuadHalfH, 0)); // bottom-left
+        mesh.Positions.Add(new Point3D( QuadHalfW, -QuadHalfH, 0)); // bottom-right
+        mesh.Positions.Add(new Point3D( QuadHalfW,  QuadHalfH, 0)); // top-right
+
+        mesh.TextureCoordinates.Add(new Point(0, 0));
+        mesh.TextureCoordinates.Add(new Point(0, 1));
+        mesh.TextureCoordinates.Add(new Point(1, 1));
+        mesh.TextureCoordinates.Add(new Point(1, 0));
+
+        mesh.TriangleIndices.Add(0);
+        mesh.TriangleIndices.Add(1);
+        mesh.TriangleIndices.Add(2);
+        mesh.TriangleIndices.Add(0);
+        mesh.TriangleIndices.Add(2);
+        mesh.TriangleIndices.Add(3);
+        mesh.Freeze();
+        return mesh;
+    }
+
     private sealed class CardVisual
     {
+        public required int Index { get; init; }
         public required SkinCard Data { get; init; }
+        public required Viewport2DVisual3D Visual3D { get; init; }
         public required Border Root { get; init; }
         public required Border LabelHost { get; init; }
         public required TextBlock Label { get; init; }
-        public required ScaleTransform Scale { get; init; }
+        public required AxisAngleRotation3D Rotation { get; init; }
+        public required TranslateTransform3D Translation { get; init; }
     }
 
     private readonly List<CardVisual> _cards = [];
+    private readonly Dictionary<Visual3D, int> _visualToIndex = [];
 
     private Action<string>? _onSelected;
     private double _position;
@@ -74,7 +109,7 @@ public partial class SkinPickerOverlay : UserControl
         _onSelected = onSelected;
         ChampionTitle.Text = $"{championName} ({seatLabel})";
 
-        BuildStrip(skins, fallbackIcon);
+        BuildCarousel(skins, fallbackIcon);
 
         int initial = 0;
         for (int i = 0; i < skins.Count; i++)
@@ -91,7 +126,7 @@ public partial class SkinPickerOverlay : UserControl
         StopAnimation();
 
         Visibility = Visibility.Visible;
-        UpdateStripLayout();
+        UpdateCarouselLayout();
         Focus();
     }
 
@@ -109,10 +144,16 @@ public partial class SkinPickerOverlay : UserControl
         _onSelected = null;
     }
 
-    private void BuildStrip(IReadOnlyList<SkinCard> skins, ImageSource? fallbackIcon)
+    private void BuildCarousel(IReadOnlyList<SkinCard> skins, ImageSource? fallbackIcon)
     {
+        // Keep the AmbientLight (index 0), remove previous card Visual3D children.
+        while (CarouselViewport.Children.Count > 1)
+        {
+            CarouselViewport.Children.RemoveAt(CarouselViewport.Children.Count - 1);
+        }
+
         _cards.Clear();
-        StripCanvas.Children.Clear();
+        _visualToIndex.Clear();
 
         for (int i = 0; i < skins.Count; i++)
         {
@@ -124,8 +165,6 @@ public partial class SkinPickerOverlay : UserControl
             var image = new Image
             {
                 Source = art,
-                Width = CardWidth - 4,
-                Height = CardArtHeight,
                 Stretch = Stretch.UniformToFill
             };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
@@ -133,81 +172,113 @@ public partial class SkinPickerOverlay : UserControl
             var label = new TextBlock
             {
                 Text = skin.Name,
-                FontSize = 11.5,
-                Foreground = UnfocusedLabelFg,
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = FocusedLabelFg,
                 TextAlignment = TextAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(6, 0, 6, 0)
+                Margin = new Thickness(8, 0, 8, 0)
             };
 
             var labelHost = new Border
             {
-                Height = CardLabelHeight,
+                Height = CardLabelHeightPx,
+                VerticalAlignment = VerticalAlignment.Bottom,
                 Background = UnfocusedLabelBg,
                 Child = label
             };
 
-            var stack = new StackPanel();
-            stack.Children.Add(image);
-            stack.Children.Add(labelHost);
+            var innerGrid = new Grid();
+            innerGrid.Children.Add(image);
+            innerGrid.Children.Add(labelHost);
 
-            var scale = new ScaleTransform(1, 1);
             var border = new Border
             {
-                Tag = i,
-                Width = CardWidth,
-                Height = CardTotalHeight + 4,
+                Width = CardWidthPx,
+                Height = CardTotalHeightPx,
                 Background = CardBg,
                 BorderBrush = UnfocusedCardBorder,
-                BorderThickness = new Thickness(2),
-                RenderTransformOrigin = new Point(0.5, 0.5),
-                RenderTransform = scale,
+                BorderThickness = new Thickness(2.5),
                 ClipToBounds = true,
-                Child = stack
+                Child = innerGrid
             };
 
-            StripCanvas.Children.Add(border);
+            var rotation = new AxisAngleRotation3D(new Vector3D(0, 1, 0), 0);
+            var translation = new TranslateTransform3D(0, 0, 0);
+            var transformGroup = new Transform3DGroup();
+            transformGroup.Children.Add(new RotateTransform3D(rotation));
+            transformGroup.Children.Add(translation);
+
+            var mat = new DiffuseMaterial(Brushes.White);
+            Viewport2DVisual3D.SetIsVisualHostMaterial(mat, true);
+
+            var visual3D = new Viewport2DVisual3D
+            {
+                Geometry = QuadMesh,
+                Material = mat,
+                Visual = border,
+                Transform = transformGroup
+            };
+
+            CarouselViewport.Children.Add(visual3D);
+            _visualToIndex[visual3D] = i;
+
             _cards.Add(new CardVisual
             {
+                Index = i,
                 Data = skin,
+                Visual3D = visual3D,
                 Root = border,
                 LabelHost = labelHost,
                 Label = label,
-                Scale = scale
+                Rotation = rotation,
+                Translation = translation
             });
         }
     }
 
-    private void UpdateStripLayout()
+    private void UpdateCarouselLayout()
     {
-        double stageW = Stage.ActualWidth > 0 ? Stage.ActualWidth : 858;
-        double stageH = Stage.ActualHeight > 0 ? Stage.ActualHeight : 396;
-        double centerX = stageW / 2.0;
-        double topY = (stageH - (CardTotalHeight + 4)) / 2.0;
-
         for (int i = 0; i < _cards.Count; i++)
         {
             var card = _cards[i];
             double d = i - _position;
             double absD = Math.Abs(d);
+            double sign = Math.Sign(d);
+            double t = Math.Clamp(absD, 0.0, 1.0);
 
-            double left = centerX + d * CardSpacing - CardWidth / 2.0;
-            Canvas.SetLeft(card.Root, left);
-            Canvas.SetTop(card.Root, topY);
+            // Perspective tilt: left cards angle outward (+50 deg, inner edge taller), right cards angle outward (-50 deg, inner edge taller), center is flat (0 deg).
+            double angle = -sign * 50.0 * t;
+            double extra = Math.Max(0.0, absD - 1.0);
 
-            double focus = Math.Clamp(1.0 - absD, 0.0, 1.0);
-            double s = 0.90 + 0.10 * focus;
-            card.Scale.ScaleX = s;
-            card.Scale.ScaleY = s;
-            card.Root.Opacity = 0.55 + 0.45 * focus;
-            bool focused = focus > 0.5;
+            // Tight CoverFlow spacing matching the classic League skin selector (~3 stacked cards visible per side).
+            double x = sign * (0.56 * t + 0.30 * extra);
+            double z = 0.25 * (1.0 - t) + (-0.35 - 0.25 * extra) * t;
+
+            card.Rotation.Angle = angle;
+            card.Translation.OffsetX = x;
+            card.Translation.OffsetY = 0;
+            card.Translation.OffsetZ = z;
+
+            bool focused = absD < 0.5;
+            double focusFade = Math.Clamp(1.0 - absD, 0.0, 1.0);
             card.Root.BorderBrush = focused ? FocusedCardBorder : UnfocusedCardBorder;
+            card.LabelHost.Opacity = focusFade;
             card.LabelHost.Background = focused ? FocusedLabelBg : UnfocusedLabelBg;
-            card.Label.Foreground = focused ? FocusedLabelFg : UnfocusedLabelFg;
-            card.Label.FontWeight = focused ? FontWeights.SemiBold : FontWeights.Normal;
-            Panel.SetZIndex(card.Root, 100 - (int)Math.Round(absD * 10));
+            card.Root.Opacity = Math.Clamp(1.0 - Math.Max(0.0, absD - 1.5) * 0.18, 0.35, 1.0);
         }
+
+        UpdateNavButtons();
+    }
+
+    private void UpdateNavButtons()
+    {
+        int target = _cards.Count == 0
+            ? 0
+            : Math.Clamp((int)Math.Round(_animating ? _targetPosition : _position), 0, _cards.Count - 1);
+        PrevButton.IsEnabled = target > 0;
+        NextButton.IsEnabled = target < _cards.Count - 1;
     }
 
     private int CenteredIndex => _cards.Count == 0 ? 0 : Math.Clamp((int)Math.Round(_position), 0, _cards.Count - 1);
@@ -216,6 +287,7 @@ public partial class SkinPickerOverlay : UserControl
     {
         if (_cards.Count == 0) return;
         _targetPosition = Math.Clamp(index, 0, _cards.Count - 1);
+        UpdateNavButtons();
         if (!_animating)
         {
             _animating = true;
@@ -236,12 +308,12 @@ public partial class SkinPickerOverlay : UserControl
         if (Math.Abs(diff) < 0.004)
         {
             _position = _targetPosition;
-            UpdateStripLayout();
+            UpdateCarouselLayout();
             StopAnimation();
             return;
         }
         _position += diff * 0.22;
-        UpdateStripLayout();
+        UpdateCarouselLayout();
     }
 
     private void ConfirmSelection()
@@ -254,12 +326,32 @@ public partial class SkinPickerOverlay : UserControl
         callback?.Invoke(skinId);
     }
 
-    // ---- Input handling ----
-
-    private void Stage_SizeChanged(object sender, SizeChangedEventArgs e)
+    private int? HitTestCard(Point stagePoint)
     {
-        if (IsOpen) UpdateStripLayout();
+        int? result = null;
+        double bestZ = double.NegativeInfinity;
+
+        VisualTreeHelper.HitTest(
+            CarouselViewport,
+            null,
+            hit =>
+            {
+                if (hit is RayHitTestResult ray && _visualToIndex.TryGetValue(ray.VisualHit, out int idx))
+                {
+                    if (ray.PointHit.Z > bestZ)
+                    {
+                        bestZ = ray.PointHit.Z;
+                        result = idx;
+                    }
+                }
+                return HitTestResultBehavior.Continue;
+            },
+            new PointHitTestParameters(stagePoint));
+
+        return result;
     }
+
+    // ---- Input handling ----
 
     private void Stage_MouseDown(object sender, MouseButtonEventArgs e)
     {
@@ -291,9 +383,9 @@ public partial class SkinPickerOverlay : UserControl
         _lastMoveX = x;
         _lastMoveTime = now;
 
-        double raw = _dragStartPos - dx / CardSpacing;
+        double raw = _dragStartPos - dx / DragSpacingPx;
         _position = Math.Clamp(raw, -0.35, _cards.Count - 1 + 0.35);
-        UpdateStripLayout();
+        UpdateCarouselLayout();
     }
 
     private void Stage_MouseUp(object sender, MouseButtonEventArgs e)
@@ -311,32 +403,26 @@ public partial class SkinPickerOverlay : UserControl
             return;
         }
 
-        // Plain click: find which card was clicked
-        Point pt = e.GetPosition(Stage);
-        var hit = VisualTreeHelper.HitTest(Stage, pt)?.VisualHit;
-        for (var cur = hit; cur != null; cur = VisualTreeHelper.GetParent(cur))
+        Point pt = e.GetPosition(CarouselViewport);
+        if (HitTestCard(pt) is int clicked)
         {
-            if (cur is Border { Tag: int clicked })
+            int current = CenteredIndex;
+            if (clicked == current)
             {
-                int current = CenteredIndex;
-                if (clicked == current)
+                var now = DateTime.UtcNow;
+                if (_lastClickIndex == clicked && (now - _lastClickTime).TotalMilliseconds < 420)
                 {
-                    var now = DateTime.UtcNow;
-                    if (_lastClickIndex == clicked && (now - _lastClickTime).TotalMilliseconds < 420)
-                    {
-                        ConfirmSelection();
-                        return;
-                    }
-                    _lastClickIndex = clicked;
-                    _lastClickTime = now;
+                    ConfirmSelection();
+                    return;
                 }
-                else
-                {
-                    _lastClickIndex = clicked;
-                    _lastClickTime = DateTime.UtcNow;
-                    AnimateTo(clicked);
-                }
-                break;
+                _lastClickIndex = clicked;
+                _lastClickTime = now;
+            }
+            else
+            {
+                _lastClickIndex = clicked;
+                _lastClickTime = DateTime.UtcNow;
+                AnimateTo(clicked);
             }
         }
     }
@@ -375,7 +461,18 @@ public partial class SkinPickerOverlay : UserControl
     }
 
     private void Select_Click(object sender, RoutedEventArgs e) => ConfirmSelection();
-    private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
+    private void Prev_Click(object sender, RoutedEventArgs e)
+    {
+        if (_cards.Count == 0) return;
+        int baseIdx = _animating ? (int)Math.Round(_targetPosition) : CenteredIndex;
+        AnimateTo(baseIdx - 1);
+    }
+    private void Next_Click(object sender, RoutedEventArgs e)
+    {
+        if (_cards.Count == 0) return;
+        int baseIdx = _animating ? (int)Math.Round(_targetPosition) : CenteredIndex;
+        AnimateTo(baseIdx + 1);
+    }
     private void Backdrop_MouseDown(object sender, MouseButtonEventArgs e) => Close();
     private void Panel_MouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
 
