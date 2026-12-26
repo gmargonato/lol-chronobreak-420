@@ -86,6 +86,7 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            DoesntBreakShields = true, // done below, before the damage
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -118,6 +119,7 @@ namespace Spells
                 {
                     continue;
                 }
+                Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
                 AddBuff(attacker, unit, new Buffs.SoulShackles(damage, stun), 1, 1, 3,
                     BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
@@ -165,6 +167,8 @@ namespace Buffs
         private readonly float maxRatio;
         private float nextTick;
         private int ticks;
+        // Units this pool has already hurt: a spell shield stops one tick of it, not every one.
+        private readonly HashSet<AttackableUnit> struck = new();
         private EffectEmitter? green;
         private EffectEmitter? red;
 
@@ -225,6 +229,7 @@ namespace Buffs
                     missing = System.Math.Clamp((maxHealth - unit.Stats.CurrentHealth) / maxHealth, 0f, 1f);
                 }
                 float damage = (minDamage + (maxDamage - minDamage) * missing + ap * (minRatio + (maxRatio - minRatio) * missing)) * tickInterval;
+                if (struck.Add(unit)) Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
             }
         }
