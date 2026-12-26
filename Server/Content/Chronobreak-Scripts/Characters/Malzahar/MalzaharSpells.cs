@@ -198,7 +198,7 @@ namespace Spells
         {
             CastingBreaksStealth = true,
             ChannelDuration = ChannelSeconds,
-            DoesntBreakShields = false,
+            DoesntBreakShields = true, // broken in ChannelingStart, which has to know whether one blocked it
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
@@ -221,6 +221,12 @@ namespace Spells
             damagePerTick = totalDamage / TotalTicks;
 
             BreakSpellShields(graspedTarget);
+            if (!HasBuff(graspedTarget, "SpellShieldMarker"))
+            {
+                // A spell shield refused the marker and blocks the whole grasp: the next update ends the channel.
+                graspedTarget = null;
+                return;
+            }
             AddBuff(owner, graspedTarget, new Buffs.AlZaharNetherGrasp(),
                 1, 1, ChannelSeconds, BuffAddType.REPLACE_EXISTING, BuffType.SUPPRESSION, 0, true, false, false);
             suppressed = HasBuff(graspedTarget, nameof(Buffs.AlZaharNetherGrasp));
@@ -413,7 +419,7 @@ namespace Buffs
                 AttackableUnit? priority = enemies.FirstOrDefault(u => HasBuff(u, nameof(AlZaharNetherGrasp)))
                     ?? enemies.FirstOrDefault(u => HasBuff(u, nameof(AlZaharMaleficVisions)));
 
-                // Its attack cannot damage a ward, so don't stay stuck on one while other enemies are near.
+                // Don't waste its short life on a ward while other enemies are near.
                 if (priority == null && voidling.TargetUnit != null && ApiFunctionManager.IsWard(voidling.TargetUnit))
                 {
                     priority = enemies.OrderBy(u => DistanceBetweenObjects(voidling, u)).FirstOrDefault();
@@ -515,6 +521,8 @@ namespace Buffs
         private EffectEmitter? zoneFx;
         private float lastTick;
         private int ticks;
+        // Units this zone has already hit: a spell shield stops one tick of it, not every one.
+        private readonly HashSet<AttackableUnit> struck = new();
 
         public AlZaharNullZoneZone(float radius = 240f, float pctPerSec = 0.04f, float monsterCap = 120f)
         {
@@ -568,6 +576,7 @@ namespace Buffs
                 {
                     dmg = Math.Min(dmg, monsterCap);
                 }
+                if (struck.Add(unit)) BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, attacker);
             }
@@ -648,6 +657,7 @@ namespace Buffs
 
             if (nextTarget != null)
             {
+                BreakSpellShields(nextTarget);
                 AddBuff(attacker, nextTarget, new AlZaharMaleficVisions(totalDamage, manaRestore),
                     1, 1, 4.0f, BuffAddType.REPLACE_EXISTING, BuffType.DAMAGE, 0, true, false, false);
             }
