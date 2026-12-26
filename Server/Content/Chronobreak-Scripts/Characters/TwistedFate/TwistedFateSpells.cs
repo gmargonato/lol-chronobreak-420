@@ -5,7 +5,7 @@
 //                 Red: 30/45/60/75/90 + 100% AD + 50% AP AoE & 30-50% 2.5s slow;
 //                 Gold: 15/22.5/30/37.5/45 + 100% AD + 50% AP & 1/1.25/1.5/1.75/2s stun)
 // E: Stacked Deck (+10/15/20/25/30% AS; every 4th AA deals 55/80/105/130/155 + 50% AP bonus magic damage)
-// R: Destiny (reveal all enemy champions 6/8/10s, 180/150/120s CD) + Gate (1.5s channel, 5500 range teleport)
+// R: Destiny (reveal all enemy champions 6/8/10s, 60s CD) + Gate (1.5s channel, 5500 range teleport)
 using System;
 using System.Collections.Generic;
 using System.Linq;
