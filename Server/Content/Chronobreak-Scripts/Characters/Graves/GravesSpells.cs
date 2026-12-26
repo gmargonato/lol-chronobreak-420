@@ -100,6 +100,8 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // The bullets break spell shields, not the cast.
+            DoesntBreakShields = true,
             CastingBreaksStealth = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
@@ -434,15 +436,15 @@ namespace Buffs
             BuffTextureName = "GravesTrueGrit.dds",
         };
 
+        // Runs once for every stack, so each adds only its own share.
         public override void OnUpdateStats()
         {
             int stacks = Math.Clamp(GetBuffCountFromAll(owner, nameof(GravesPassiveGrit)), 1, 10);
             int lvl = Math.Clamp(GetLevel(owner), 1, 18);
             float perStack = lvl >= 13 ? 3f : (lvl >= 7 ? 2f : 1f);
-            float bonus = stacks * perStack;
-            IncFlatArmorMod(owner, bonus);
-            IncFlatSpellBlockMod(owner, bonus);
-            SetBuffToolTipVar(1, bonus);
+            IncFlatArmorMod(owner, perStack);
+            IncFlatSpellBlockMod(owner, perStack);
+            SetBuffToolTipVar(1, stacks * perStack);
         }
     }
 
