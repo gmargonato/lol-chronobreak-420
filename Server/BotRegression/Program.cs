@@ -2,8 +2,9 @@ using System.Reflection;
 using Chronobreak.GameServer.Scripting.CSharp;
 using System.Runtime.CompilerServices;
 
+// Optional: names of test classes to run, so they can run side by side in separate processes.
 foreach (var test in Assembly.GetExecutingAssembly().GetTypes()
-    .Where(t => t.Name.EndsWith("Tests", StringComparison.Ordinal)).OrderBy(t => t.Name))
+    .Where(t => t.Name.EndsWith("Tests", StringComparison.Ordinal) && (args.Length == 0 || args.Contains(t.Name))).OrderBy(t => t.Name))
 {
     Console.WriteLine(test.Name);
     test.GetMethod("Run", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null);

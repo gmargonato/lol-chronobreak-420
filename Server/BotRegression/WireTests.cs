@@ -245,6 +245,8 @@ internal static class WireTests
 
         var volley = WireSim.Learn(ashe, 1);
         Approach(ashe);
+        // Within casting range, so the cast starts at once instead of walking closer first.
+        WireSim.Place(ashe, Spot - new Vector2(600, 0));
         WireSim.MoveTo(ashe, Spot);
         sim.Run(0.2f);
         int start = sim.Log.Count;

@@ -117,6 +117,7 @@ internal static class Smoke
             .Select(Path.GetFileName)
             .Where(n => !n.StartsWith("Asc", StringComparison.Ordinal) && !disabled.Contains(n)
                 && Directory.Exists(Path.Combine(root, "Server/Content/GameClient/DATA/Characters", n)))
+            .Where(name => !name.StartsWith("Sru_", StringComparison.OrdinalIgnoreCase)) // Jungle monsters.
             .Order(StringComparer.Ordinal);
     }
 
