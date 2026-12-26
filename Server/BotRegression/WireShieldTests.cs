@@ -8,16 +8,17 @@ internal static class WireShieldTests
 {
     public static void Run()
     {
-        var sim = new WireSim(("Annie", "BLUE"), ("Sivir", "RED"));
-        var annie = WireSim.Champion("Annie");
+        var sim = new WireSim(("Vladimir", "BLUE"), ("Sivir", "RED"));
+        var vladimir = WireSim.Champion("Vladimir");
         var sivir = WireSim.Champion("Sivir", TeamId.TEAM_CHAOS);
         WireSim.MakeDummy(sivir);
-        WireSim.Place(annie, new Vector2(7400, 7400));
-        WireSim.Place(sivir, annie.Position + new Vector2(300, 300));
+        WireSim.Place(vladimir, new Vector2(7400, 7400));
+        WireSim.Place(sivir, vladimir.Position + new Vector2(300, 300));
         sim.Run(0.2f);
 
-        var disintegrate = WireSim.Learn(annie, 0);
-        var ignite = annie.Spells[(int)SpellSlotType.SummonerSpellSlots];
+        // Vladimir's script never breaks shields itself: only the engine does.
+        var transfusion = WireSim.Learn(vladimir, 0);
+        var ignite = vladimir.Spells[(int)SpellSlotType.SummonerSpellSlots];
 
         float Hit(Spell spell, float seconds)
         {
@@ -37,9 +38,9 @@ internal static class WireShieldTests
 
         Shield();
         That(Shielded(), "Sivir's shield is up");
-        That(Hit(disintegrate, 1.2f) <= 0, "A shield blocks the damage of the spell that breaks it");
+        That(Hit(transfusion, 1.2f) <= 0, "A shield blocks the damage of the spell that breaks it");
         That(!Shielded(), "Blocking a spell uses up the shield");
-        That(Hit(disintegrate, 1.2f) > 50, "The next spell hurts again");
+        That(Hit(transfusion, 1.2f) > 50, "The next spell hurts again");
         Shield();
         That(Hit(ignite, 1.2f) > 0 && Shielded(), "Ignite goes through a shield and leaves it up");
     }
