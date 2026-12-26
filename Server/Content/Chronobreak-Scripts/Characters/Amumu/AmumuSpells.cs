@@ -54,7 +54,8 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (GetStealthed(target) && target is not Champion && !CanSeeTarget(owner, target))
+            // Skillshots fly past wards.
+            if (ApiFunctionManager.IsWard(target) || (GetStealthed(target) && target is not Champion && !CanSeeTarget(owner, target)))
             {
                 return;
             }
@@ -64,14 +65,11 @@ namespace Spells
             int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
             float damage = qData.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * qData.Coefficient;
 
-            float distance = DistanceBetweenObjects(target, attacker);
             Vector3 landPos = GetUnitPosition(target);
 
             SpellEffectCreate(out EffectEmitter beam, out _, "Bandage_beam.troy", default, teamID, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, attacker, "spine", default, target, "R_hand", default, true, false, false, false, false);
-            Move(attacker, landPos, 1350f, 5f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, distance, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
-            AddBuff((ObjAIBase)target, attacker, new Buffs.SadMummyBandageToss(beam), 1, 1, 1f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            AddBuff(attacker, attacker, new Buffs.SadMummyBandageToss(beam, target, landPos), 1, 1, 1f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
 
-            BreakSpellShields(target);
             ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, attacker);
             ApplyStun(attacker, target, 1f);
             SpellEffectCreate(out _, out _, "BandageToss_tar.troy", default, teamID, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, target, "spine", default, target, default, default, true, false, false, false, false);
@@ -213,14 +211,20 @@ namespace Buffs
     public class SadMummyBandageToss : BuffScript
     {
         private readonly EffectEmitter particleID;
+        private readonly AttackableUnit bandaged;
+        private readonly Vector3 landPos;
+        private OwnDash dash;
 
-        public SadMummyBandageToss(EffectEmitter particleID = default)
+        public SadMummyBandageToss(EffectEmitter particleID = default, AttackableUnit bandaged = null, Vector3 landPos = default)
         {
             this.particleID = particleID;
+            this.bandaged = bandaged;
+            this.landPos = landPos;
         }
 
         public override void OnActivate()
         {
+            dash = new OwnDash((ObjAIBase)owner, landPos, 1350f, 5f);
             PlayAnimation("Spell2", 0, owner, true, false, true);
         }
 
@@ -233,17 +237,25 @@ namespace Buffs
             }
         }
 
-        public override void OnMoveEnd()
+        public override void OnUpdateActions()
         {
-            SpellBuffRemoveCurrent(owner);
+            if (!dash.Flying())
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
         }
 
         public override void OnMoveSuccess()
         {
-            if (attacker is Champion)
+            if (!dash.Arrived)
             {
-                IssueOrder(owner, OrderType.AttackTo, default, attacker);
+                return;
             }
+            if (bandaged is Champion)
+            {
+                dash.Attack(bandaged);
+            }
+            SpellBuffRemoveCurrent(owner);
         }
     }
 
@@ -262,7 +274,14 @@ namespace Buffs
 
         public override void OnActivate()
         {
+            // Switching it off is free.
+            SetPARCostInc((ObjAIBase)owner, 1, SpellSlotType.SpellSlots, -1000f, PrimaryAbilityResourceType.MANA);
             DealDespairTick();
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetPARCostInc((ObjAIBase)owner, 1, SpellSlotType.SpellSlots, 0f, PrimaryAbilityResourceType.MANA);
         }
 
         public override void OnUpdateActions()
@@ -325,6 +344,10 @@ namespace Buffs
         public override void OnBeingHit(ObjAIBase attacker, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, HitResult hitResult)
         {
+            if (hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
+            {
+                return;
+            }
             var ai = (ObjAIBase)owner;
             float cooldown = GetSlotSpellCooldownTime(ai, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
             if (cooldown > 0f)
