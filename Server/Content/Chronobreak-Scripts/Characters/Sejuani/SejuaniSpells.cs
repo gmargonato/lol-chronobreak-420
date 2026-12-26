@@ -107,9 +107,8 @@ namespace Spells
 
             FaceDirection(owner, dest);
             SejuaniKit.Fx(owner, "Sejuani_Q_cas.troy", owner);
-            AddBuff(owner, owner, new Buffs.SejuaniArcticAssault(rank), 1, 1, 1.5f,
+            AddBuff(owner, owner, new Buffs.SejuaniArcticAssault(rank, dest), 1, 1, 1.5f,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-            Move(owner, dest, 850f, 0, 0);
         }
     }
 
@@ -152,7 +151,8 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target == null || target.Stats.IsDead)
+            // A dodged or missed attack keeps the empowerment.
+            if (target == null || target.Stats.IsDead || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
             {
                 return;
             }
@@ -189,6 +189,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // Only frosted enemies are hit, so the area itself must not break spell shields.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -398,11 +400,14 @@ namespace Buffs
     public class SejuaniArcticAssault : BuffScript
     {
         readonly int rank;
+        readonly Vector3 destination;
         readonly HashSet<uint> hitUnits = new();
+        OwnDash dash;
 
-        public SejuaniArcticAssault(int rank = 1)
+        public SejuaniArcticAssault(int rank = 1, Vector3 destination = default)
         {
             this.rank = Math.Clamp(rank, 1, 5);
+            this.destination = destination;
         }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -412,9 +417,17 @@ namespace Buffs
             BuffTextureName = "Sejuani_Q.dds",
         };
 
+        public override void OnActivate() => dash = new OwnDash((ObjAIBase)owner, destination, 850f);
+
         public override void OnUpdateActions()
         {
             ObjAIBase ai = (ObjAIBase)owner;
+            bool flying = dash.Flying();
+            if (!flying && !dash.Arrived)
+            {
+                SpellBuffRemoveCurrent(ai);
+                return;
+            }
             var data = ai.Spells.Q.Data;
             float baseDmg = data.Effect1Amount[rank] > 0f ? data.Effect1Amount[rank] : (10f + 30f * rank);
             float maxHpPct = (data.Effect3Amount[rank] > 0f ? data.Effect3Amount[rank] : (2f + 2f * rank)) / 100f;
@@ -449,9 +462,11 @@ namespace Buffs
                     return;
                 }
             }
+            if (!flying)
+            {
+                SpellBuffRemoveCurrent(ai);
+            }
         }
-
-        public override void OnMoveEnd() => SpellBuffRemoveCurrent(owner);
     }
 
     public class SejuaniNorthernWindsEnrage : BuffScript
