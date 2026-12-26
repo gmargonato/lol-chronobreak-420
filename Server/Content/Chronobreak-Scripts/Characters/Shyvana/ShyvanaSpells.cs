@@ -261,7 +261,8 @@ namespace Spells
 
     public class ShyvanaFireballDragonFxMissile : SpellScript
     {
-        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false };
+        // Only a visual: the cone breaks the shields of those it hits.
+        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false, DoesntBreakShields = true };
     }
 
     // ---------------- R: Dragon's Descent ----------------
@@ -318,7 +319,7 @@ namespace Spells
     {
         private const float DashSpeed = 1100f;
 
-        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = true, DoesntBreakShields = true };
+        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false, DoesntBreakShields = true };
 
         public override void SelfExecute()
         {
@@ -485,6 +486,9 @@ namespace Buffs
         {
             BuffName = "ShyvanaTransformLeap",
         };
+
+        // A spell cast in flight would cut the leap short.
+        public override void OnActivate() => SetCanCast(owner, false);
 
         public override bool OnAllowAdd(ObjAIBase attacker, BuffType type, string scriptName, int maxStack, ref float duration)
         {
