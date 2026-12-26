@@ -154,13 +154,13 @@ namespace Spells
                 TeamId.TEAM_UNKNOWN, default, heimer, false, unit, default, default, unit, default, default, true, false, false, false, false);
         }
 
-        private sealed record Grenade(int Rank, bool Upgraded, int RRank, Vector3 Dir, int Bounces, HashSet<uint> AlreadyDamaged);
+        private sealed record Grenade(int Rank, bool Upgraded, int RRank, Vector3 Dir, int Bounces, Dictionary<uint, bool> AlreadyDamaged);
 
         // Grenades in the air, keyed by the invisible unit marking where each one lands.
         private static readonly ConditionalWeakTable<AttackableUnit, Grenade> Grenades = new();
 
         public static void LobGrenade(ObjAIBase heimer, Vector3 from, Vector3 to, int rank, bool upgraded, int rRank,
-            Vector3 dir, int bounces, HashSet<uint> alreadyDamaged)
+            Vector3 dir, int bounces, Dictionary<uint, bool> alreadyDamaged)
         {
             Minion marker = SpawnMinion("HiddenMinion", "TestCube", "idle.lua", to, heimer.Team,
                 false, true, false, true, true, true, 0f, false, true, heimer as Champion);
@@ -192,7 +192,8 @@ namespace Spells
             KillUnit(marker, heimer);
         }
 
-        public static void DetonateGrenade(ObjAIBase heimer, Vector3 pos, int rank, bool upgraded, int rRank, HashSet<uint>? alreadyDamaged = null)
+        /// <param name="alreadyDamaged">Units an earlier bounce hit, and whether a spell shield blocked it.</param>
+        public static void DetonateGrenade(ObjAIBase heimer, Vector3 pos, int rank, bool upgraded, int rRank, Dictionary<uint, bool>? alreadyDamaged = null)
         {
             float ap = GetFlatMagicDamageMod(heimer);
             var eData = heimer.Spells.E.Data;
@@ -218,13 +219,16 @@ namespace Spells
                 {
                     continue;
                 }
-                if (alreadyDamaged == null || alreadyDamaged.Add(unit.NetId))
+                if (alreadyDamaged == null || !alreadyDamaged.TryGetValue(unit.NetId, out bool shielded))
                 {
                     BreakSpellShields(unit);
+                    // A spell shield refuses the marker. It then blocks the later bounces too.
+                    shielded = !HasBuff(unit, "SpellShieldMarker");
+                    if (alreadyDamaged != null) alreadyDamaged[unit.NetId] = shielded;
                     ApplyDamage(heimer, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                         1, 0, 0, false, false, heimer);
                 }
-                if (IsDead(unit))
+                if (shielded || IsDead(unit))
                 {
                     continue;
                 }
@@ -338,6 +342,7 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            DoesntBreakShields = true, // the rockets do when landing
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -371,6 +376,7 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            DoesntBreakShields = true, // the grenade does when landing
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -393,7 +399,7 @@ namespace Spells
 
             bool upgraded = HeimerdingerKit.ConsumeUpgrade(owner, out int rRank);
             HeimerdingerKit.LobGrenade(owner, owner.Position3D, targetPos, rank, upgraded, rRank, dir,
-                upgraded ? 3 : 1, new HashSet<uint>());
+                upgraded ? 3 : 1, new Dictionary<uint, bool>());
         }
     }
 
