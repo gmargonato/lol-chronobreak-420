@@ -300,7 +300,7 @@ namespace CharScripts
         {
             if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss) return;
             Aatrox.Kit.EnterCombat(owner);
-            if (target is BaseTurret or ObjBuilding) return;
+            if (target is BaseTurret or ObjBuilding || ApiFunctionManager.IsWard(target)) return;
             int level = GetSlotSpellLevel(owner, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
             if (level <= 0) return;
             var s = Aatrox.Kit.For(owner);
@@ -351,8 +351,10 @@ namespace Buffs
         };
     }
 
+    // Custom (not 4.20): he can walk while he revives, through units, and nothing can hurt or target him.
     public class AatroxPassiveDeath : BuffScript
     {
+        private bool walking;
         private readonly float totalHeal;
         private readonly float stored;
         private float healed;
@@ -372,8 +374,8 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            Buff.SetStatusEffect(StatusFlags.Targetable | StatusFlags.CanAttack | StatusFlags.CanCast | StatusFlags.CanMove, false);
-            Buff.SetStatusEffect(StatusFlags.Invulnerable, true);
+            Buff.SetStatusEffect(StatusFlags.Targetable | StatusFlags.CanAttack | StatusFlags.CanCast, false);
+            Buff.SetStatusEffect(StatusFlags.Invulnerable | StatusFlags.Ghosted, true);
             owner.StopMovement();
             if (owner is ObjAIBase unit && unit.IsAttacking) unit.CancelAutoAttack(true, true);
             owner.PlayAnimation("Passive_Death", 3f);
@@ -383,7 +385,16 @@ namespace Buffs
         internal static float Progress(float elapsed) =>
             System.Math.Clamp(System.MathF.Floor(elapsed * 2f) / 6f, 0f, 1f);
 
-        public override void OnUpdateActions() => ApplyProgress(Progress(lifeTime));
+        public override void OnUpdateActions()
+        {
+            ApplyProgress(Progress(lifeTime));
+            // The death pose would slide over the ground: from his first step on he runs.
+            if (!walking && !owner.IsPathEnded())
+            {
+                walking = true;
+                owner.UnlockAnimation();
+            }
+        }
 
         private void ApplyProgress(float progress)
         {
