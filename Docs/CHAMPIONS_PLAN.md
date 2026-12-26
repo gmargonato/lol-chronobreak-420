@@ -5,31 +5,50 @@ See [CHAMPIONS_ROADMAP.md](CHAMPIONS_ROADMAP.md) for the work order.
 
 ## Where We Are (2026-12-25)
 
-**Batch 1 is on `sandbox` and built, ready to play-test. It is not on `main` yet.** Work now goes in small batches. Each one is reviewed, tested and delivered before the next starts.
+**Batch 1 is on `main`. Batches 2 to 8 are on `sandbox`, tested headless, waiting for a play-test.** Work goes in small batches. Each one is reviewed, tested and committed to `sandbox` before the next starts. It moves to `main` when you say so.
+
+**Game rule (yours, 2026-12-25): no champion ability has a cooldown above 60 seconds, at any rank, passives included.** It wins over every 4.20 value in this plan. The engine enforces it for Q, W, E and R of all champions (`Spell.MaxAbilityCooldown`), and `WireCooldownTests` checks it. Passives with their own timer are set in their scripts. Cooldown reduction still applies on top. Items and summoner spells are not affected.
+
+**What "tested headless" means:** damage, cooldowns, hits and crashes are checked without the game client. Animations, projectiles and effects are not. Only a play-test can confirm how a champion looks, so no champion counts as done before yours.
 
 | Batch | Contents | State |
 | --- | --- | --- |
-| 1 | Engine, attack and missile fixes; Volibear, Taric, Fiora, Mordekaiser, Caitlyn | On `sandbox`, awaiting play-test |
-| 2 | Spell shield fix; Twisted Fate, Annie, Ashe, Jinx, Kog'Maw, Xerath, Vladimir, Swain, Talon, Zed | Fixes written; review and combine |
-| 3 | Remaining engine fixes; Gangplank, Skarner, Sion, Rammus, Twitch, Nami, Nasus, Ahri, Fizz, Syndra | Fixes written; review and combine |
-| 4 | Riven, Master Yi, Malzahar, Heimerdinger, Karma, Nunu, Udyr, Sivir, Rumble, Morgana | Fixes written; review and combine |
-| 5 | Lux, Malphite, Maokai, Garen, Kennen, Galio, Brand, Anivia, Singed, Graves, Ezreal | Fixes written; review and combine |
-| 6 | Shyvana, LeBlanc, Shaco, Yorick, Orianna, Jarvan IV, Alistar, Wukong, Diana, Nocturne | Fixes written; review and combine |
-| 7 | Jax, Kayle, Leona, Sejuani, Akali, Amumu | Fixes written; review and combine |
-| 8 | Olaf, Draven, Aatrox: list the custom abilities first, change nothing before you confirm | Not started |
-| 9+ | The other 36 enabled champions, about 5 at a time | Not started |
+| 1 | Engine, attack and missile fixes; Volibear, Taric, Fiora, Mordekaiser, Caitlyn | Done, on `main`. Caitlyn play-tested |
+| 2 | 60 second rule; spell shield fix; Twisted Fate, Annie, Ashe, Jinx, Kog'Maw, Xerath, Vladimir, Swain, Talon, Zed | On `sandbox`, awaiting play-test |
+| 3 | Remaining engine fixes; Gangplank, Skarner, Sion, Rammus, Twitch, Nami, Nasus, Ahri, Fizz, Syndra | On `sandbox`, awaiting play-test |
+| 4 | Riven, Master Yi, Malzahar, Heimerdinger, Karma, Nunu, Udyr, Sivir, Rumble, Morgana | On `sandbox`, awaiting play-test |
+| 5 | Lux, Malphite, Maokai, Garen, Kennen, Galio, Brand, Anivia, Singed, Graves, Ezreal | On `sandbox`, awaiting play-test |
+| 6 | Shyvana, LeBlanc, Shaco, Yorick, Orianna, Jarvan IV, Alistar, Wukong, Diana, Nocturne | On `sandbox`, awaiting play-test |
+| 7 | Jax, Kayle, Leona, Sejuani, Akali, Amumu | On `sandbox`, awaiting play-test |
+| 8 | Olaf, Draven, Aatrox, with your custom abilities (see below) | On `sandbox`, awaiting play-test |
+| Next | Your play-test of every champion in order, then the bugs from your notes. Already known: Ezreal Q, Twisted Fate W | Waiting for you |
+| 9+ | The other 36 enabled champions, about 5 at a time, Lee Sin first | Not started |
 
-The fixes for batches 2 to 7 are local Git commits, kept under `refs/wip/` in this repository (not pushed). The 21 champions disabled in the launcher are left alone.
+**Custom abilities you confirmed (2026-12-26), do not "correct" them to 4.20:**
+- Olaf Q: the axe stays on the ground; the recall is free, the axe shakes for 1 second first and deals 50% damage on the way back.
+- Olaf R: lightning on up to 3 enemies, 6 times. Olaf E: lightning with true damage.
+- Aatrox R: minions and jungle camps flee; he grows 25%. Aatrox passive: every 60 seconds, and he can walk, untouchable, while he revives.
+- Draven passive: Wicked Blades is the default.
+
+The 21 champions disabled in the launcher are left alone.
 
 **Shared engine work**
-- [x] On `sandbox`: Phase 0 (0.1 to 0.11), with tests.
-- [x] On `sandbox`: attack and missile fixes. Stops are sent before the attack or cast; missiles start where and when they launch; ten skillshots have their wind-up back; bounces and returning missiles are described correctly.
-- [x] On `sandbox`: crashes when a level 18 champion dies, when Nidalee learns R at level 1, and when attack range has a bonus.
-- [x] On `sandbox`: `Server/ChampionLab`, a headless tool that tests one champion in a scripted scene.
-- [ ] Batch 2: Banshee's Veil and Sivir E use up the shield but still let the damage of many spells through.
-- [ ] Batch 3: ward health, lab turrets, missile speed and empty spell slots (written, not reviewed). Not written: Syndra's cast range, ammo cooldowns, charge release, stale miss/crit results, bounces that ignore allies, charge spells cast twice when pressed again, override attacks stuck at rank 1.
+- [x] On `main`: Phase 0 (0.1 to 0.11), with tests.
+- [x] On `main`: attack and missile fixes. Stops are sent before the attack or cast; missiles start where and when they launch; ten skillshots have their wind-up back; bounces and returning missiles are described correctly.
+- [x] On `main`: crashes when a level 18 champion dies, when Nidalee learns R at level 1, and when attack range has a bonus.
+- [x] On `main`: `Server/ChampionLab`, a headless tool that tests one champion in a scripted scene.
+- [x] On `sandbox`: spell shields (Banshee's Veil, Sivir E, Nocturne W) block the spell that breaks them. Summoner spells and empowered attacks no longer use them up.
+- [x] On `sandbox`: 60 second limit on ability cooldowns.
+- [x] On `sandbox`: each hit has its own crit, miss or dodge; piercing attacks (Twitch R) fly to full range; bouncing attacks skip allies; placed wards lose 1 health per basic attack and nothing to abilities; heat and fury start empty; override attacks get their rank; missiles tell the client their real speed; lab turrets can be damaged.
+- [x] On `sandbox`: stack bonuses no longer grow with the square of the stacks (Graves, Ezreal, Poppy, Volibear, Corki, Evelynn, Cho'Gath). They were far too strong before.
+- [x] On `sandbox`: spells that deal attack damage (Gangplank Q) are blocked by spell shields; dying during a channel still costs its cooldown.
+- [ ] Left alone on purpose: the client's charge release message (Xerath Q, Sion Q) cannot be tested without the client, so check holding and releasing Q in a play-test. A spell queued while its slot is disabled can stop a dash (`ObjAIBase.cs`, next to the walking code you tuned). `Move` ignores the ideal distance, so some old knockbacks may push too far. Bonus maximum health gives no current health. Casting a spell during your own dash stops it short; Shyvana R, LeBlanc W and Jarvan IV R therefore refuse casts until they land.
 
 **Batch 1 test results:** the regression suite passes (794 checks). Smoke tests of all 101 enabled champions ran without exceptions, before the recall planner commit was added; 12 were repeated after it. The 10-bot matches also ran without exceptions, up to about 4.5 minutes of game time. Nothing was checked in the game client.
+
+**Batch 2 test results:** the regression suite passes, also together with the Lee Sin and buff changes on `sandbox`. All 101 enabled champions ran headless without exceptions or stuck states. Nothing was checked in the game client. The play-test points are under each champion ("Play-test").
+
+**Batches 3 to 8 test results:** the same checks as batch 2, all passed.
 
 **Play-test for batch 1**
 - [ ] Ranged and melee attacks after walking in, and while kiting: the champion stops before the attack animation starts.
@@ -43,19 +62,19 @@ The fixes for batches 2 to 7 are local Git commits, kept under `refs/wip/` in th
 
 **Decisions for you**
 - [ ] Olaf, Draven and Aatrox: not changed. The list of your custom behaviour was not produced yet.
-- [ ] Twisted Fate R cooldown: was 60 s at every rank, now 180/150/120 s. Was 60 s your choice?
+- [x] Twisted Fate R cooldown: stays 60 s (60 second rule).
 - [ ] Fiora R bonus AD ratio: 0.75 kept. This plan says 0.9; Riot's 4.20 data says 1.2.
 - [ ] Mordekaiser Q: uses total AD; Riot's 4.20 data says bonus AD. The damaging aura on his R ghost was removed.
 - [ ] Morgana R: tether break range 625 kept. This plan says 1050.
 - [ ] Nasus: the bots' automatic last-hit Q was kept as custom.
-- [ ] Skillshots such as Ezreal Q now stop the caster for about 0.25 s, as their wind-up requires. On `sandbox` in batch 1.
+- [ ] Skillshots such as Ezreal Q now stop the caster for about 0.25 s, as their wind-up requires. On `main` since batch 1.
 
 ## Context & Legend
 
 On 2026-12-23, all 101 previously existing/legacy champions (Groups 1–7) were consolidated/rewritten into `Server/Content/Chronobreak-Scripts/Characters/` so they compile cleanly with zero `CBProject-Converted` primary-spell fallbacks, while the 21 post-Sejuani champions (Group 8) were left untouched and disabled in `Launcher/ChampionCatalog.cs`. Compiling cleanly is only the baseline — this cold audit read all **101 champion folders (~64,400 lines of C#)** plus `GameClient/DATA` `.ini` files, `fontconfig_en_US.txt`, `ContentCache.json`, and core `GameServerLib` helpers to expose real bugs, missing mechanics, VFX gaps, and cross-cutting engine traps.
 
 > [!NOTE] **Checkbox legend**
-> - **Champion heading** (`### [ ] Name`): `[x]` only when the fix is on `sandbox` or `main` and checked in the game client. None qualifies yet: batch 1 is waiting for its play-test.
+> - **Champion heading** (`### [ ] Name`): `[x]` only when the fix is on `sandbox` or `main` and checked in the game client. So far: Caitlyn.
 > - **Ability** (Passive / Q / W / E / R): `[x]` means fixed or found correct by the 12-25 work. For champions not worked on, it means the 12-24 audit found the code clean.
 > - **Pending To-Do:** `[x]` means done, or shown to be unnecessary. These were matched from each champion's work record, not re-checked one by one.
 > - The bug text under each ability is the original audit and describes the code before the fixes. The **Progress** lines are newer.
@@ -136,108 +155,108 @@ If picking the worst confirmed bugs first before going alphabetically:
 
 | Done | Champion | ID | Audit status (12-24) | Progress (12-25) | Abilities `[x]`/`total` | Open To-Dos |
 | :---: | --- | --- | --- | --- | :---: | ---: |
-| [ ] | [Aatrox](#aatrox-aatrox) | `Aatrox` | Solid baseline | Not started | 3/5 | 4 |
-| [ ] | [Ahri](#ahri-ahri) | `Ahri` | Needs fixes | Fixed; review not finished | 5/5 | 2 |
-| [ ] | [Akali](#akali-akali) | `Akali` | Needs fixes | Fixed; not reviewed | 5/5 | 0 |
-| [ ] | [Alistar](#alistar-alistar) | `Alistar` | Needs fixes | Fixed; not reviewed | 5/5 | 0 |
-| [ ] | [Amumu](#amumu-amumu) | `Amumu` | Needs fixes | Checked, no change needed; not reviewed | 5/5 | 0 |
-| [ ] | [Anivia](#anivia-anivia) | `Anivia` | Needs fixes | Fixed; not reviewed, to-dos not matched | 2/5 | 4 |
-| [ ] | [Annie](#annie-annie) | `Annie` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 0 |
-| [ ] | [Ashe](#ashe-ashe) | `Ashe` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 0 |
+| [ ] | [Aatrox](#aatrox-aatrox) | `Aatrox` | Solid baseline | On sandbox, awaiting play-test | 3/5 | 4 |
+| [ ] | [Ahri](#ahri-ahri) | `Ahri` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 2 |
+| [ ] | [Akali](#akali-akali) | `Akali` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Alistar](#alistar-alistar) | `Alistar` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Amumu](#amumu-amumu) | `Amumu` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Anivia](#anivia-anivia) | `Anivia` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
+| [ ] | [Annie](#annie-annie) | `Annie` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Ashe](#ashe-ashe) | `Ashe` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 0 |
 | [ ] | [Azir](#azir-azir) | `Azir` | Solid baseline | Started, not finished | 0/5 | 5 |
 | [ ] | [Blitzcrank](#blitzcrank-blitzcrank) | `Blitzcrank` | Solid baseline | Started, not finished | 2/5 | 4 |
-| [ ] | [Brand](#brand-brand) | `Brand` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
+| [ ] | [Brand](#brand-brand) | `Brand` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
 | [ ] | [Braum](#braum-braum) | `Braum` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
-| [ ] | [Caitlyn](#caitlyn-caitlyn) | `Caitlyn` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 0 |
+| [x] | [Caitlyn](#caitlyn-caitlyn) | `Caitlyn` | Major gaps / critical bugs | On main, play-tested | 5/5 | 0 |
 | [ ] | [Cassiopeia](#cassiopeia-cassiopeia) | `Cassiopeia` | Solid baseline | Not started | 2/5 | 3 |
 | [ ] | [Cho'Gath](#chogath-chogath) | `Chogath` | Solid baseline | Not started | 1/5 | 4 |
 | [ ] | [Corki](#corki-corki) | `Corki` | Needs fixes | Not started | 1/5 | 5 |
 | [ ] | [Darius](#darius-darius) | `Darius` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
-| [ ] | [Diana](#diana-diana) | `Diana` | Needs fixes | Fixed; not reviewed | 5/5 | 2 |
+| [ ] | [Diana](#diana-diana) | `Diana` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 2 |
 | [ ] | [Dr. Mundo](#dr-mundo-drmundo) | `DrMundo` | Solid baseline | Not started | 2/5 | 3 |
-| [ ] | [Draven](#draven-draven) | `Draven` | Solid baseline | Started, not finished | 1/5 | 3 |
+| [ ] | [Draven](#draven-draven) | `Draven` | Solid baseline | On sandbox, awaiting play-test | 1/5 | 3 |
 | [ ] | [Elise](#elise-elise) | `Elise` | Unimplemented (Group 8) | Out of scope (disabled) | 0/6 | 5 |
 | [ ] | [Evelynn](#evelynn-evelynn) | `Evelynn` | Needs fixes | Not started | 1/5 | 5 |
-| [ ] | [Ezreal](#ezreal-ezreal) | `Ezreal` | Needs fixes | Fixed; not reviewed, to-dos not matched | 1/5 | 5 |
+| [ ] | [Ezreal](#ezreal-ezreal) | `Ezreal` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
 | [ ] | [Fiddlesticks](#fiddlesticks-fiddlesticks) | `FiddleSticks` | Needs fixes | Not started | 1/5 | 4 |
-| [ ] | [Fiora](#fiora-fiora) | `Fiora` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 1 |
-| [ ] | [Fizz](#fizz-fizz) | `Fizz` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
-| [ ] | [Galio](#galio-galio) | `Galio` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
-| [ ] | [Gangplank](#gangplank-gangplank) | `Gangplank` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 0 |
-| [ ] | [Garen](#garen-garen) | `Garen` | Needs fixes | Fixed; review not finished | 5/5 | 2 |
+| [ ] | [Fiora](#fiora-fiora) | `Fiora` | Major gaps / critical bugs | On main, awaiting play-test | 5/5 | 1 |
+| [ ] | [Fizz](#fizz-fizz) | `Fizz` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
+| [ ] | [Galio](#galio-galio) | `Galio` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
+| [ ] | [Gangplank](#gangplank-gangplank) | `Gangplank` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Garen](#garen-garen) | `Garen` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 2 |
 | [ ] | [Gnar](#gnar-gnar) | `Gnar` | Unimplemented (Group 8) | Out of scope (disabled) | 0/6 | 5 |
 | [ ] | [Gragas](#gragas-gragas) | `Gragas` | Needs fixes | Started, not finished | 0/5 | 5 |
-| [ ] | [Graves](#graves-graves) | `Graves` | Needs fixes | Fixed; not reviewed, to-dos not matched | 1/5 | 4 |
+| [ ] | [Graves](#graves-graves) | `Graves` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
 | [ ] | [Hecarim](#hecarim-hecarim) | `Hecarim` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
-| [ ] | [Heimerdinger](#heimerdinger-heimerdinger) | `Heimerdinger` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 1 |
+| [ ] | [Heimerdinger](#heimerdinger-heimerdinger) | `Heimerdinger` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 1 |
 | [ ] | [Irelia](#irelia-irelia) | `Irelia` | Needs fixes | Not started | 2/5 | 4 |
 | [ ] | [Janna](#janna-janna) | `Janna` | Solid baseline | Not started | 2/5 | 5 |
-| [ ] | [Jarvan IV](#jarvan-iv-jarvaniv) | `JarvanIV` | Needs fixes | Fixed; not reviewed | 5/5 | 0 |
-| [ ] | [Jax](#jax-jax) | `Jax` | Needs fixes | Fixed; not reviewed | 5/5 | 1 |
+| [ ] | [Jarvan IV](#jarvan-iv-jarvaniv) | `JarvanIV` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Jax](#jax-jax) | `Jax` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
 | [ ] | [Jayce](#jayce-jayce) | `Jayce` | Unimplemented (Group 8) | Out of scope (disabled) | 0/6 | 5 |
-| [ ] | [Jinx](#jinx-jinx) | `Jinx` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 0 |
+| [ ] | [Jinx](#jinx-jinx) | `Jinx` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 0 |
 | [ ] | [Kalista](#kalista-kalista) | `Kalista` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 4 |
-| [ ] | [Karma](#karma-karma) | `Karma` | Needs fixes | Fixed; review not finished | 5/5 | 0 |
+| [ ] | [Karma](#karma-karma) | `Karma` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
 | [ ] | [Karthus](#karthus-karthus) | `Karthus` | Solid baseline | Not started | 1/5 | 4 |
 | [ ] | [Kassadin](#kassadin-kassadin) | `Kassadin` | Solid baseline | Not started | 1/5 | 4 |
 | [ ] | [Katarina](#katarina-katarina) | `Katarina` | Needs fixes | Not started | 0/5 | 3 |
-| [ ] | [Kayle](#kayle-kayle) | `Kayle` | Needs fixes | Fixed; not reviewed | 5/5 | 0 |
-| [ ] | [Kennen](#kennen-kennen) | `Kennen` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
+| [ ] | [Kayle](#kayle-kayle) | `Kayle` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Kennen](#kennen-kennen) | `Kennen` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
 | [ ] | [Kha'Zix](#khazix-khazix) | `Khazix` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
-| [ ] | [Kog'Maw](#kogmaw-kogmaw) | `KogMaw` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 1 |
-| [ ] | [LeBlanc](#leblanc-leblanc) | `Leblanc` | Needs fixes | Fixed; not reviewed | 5/5 | 0 |
+| [ ] | [Kog'Maw](#kogmaw-kogmaw) | `KogMaw` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 1 |
+| [ ] | [LeBlanc](#leblanc-leblanc) | `Leblanc` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
 | [ ] | [Lee Sin](#lee-sin-leesin) | `LeeSin` | Needs fixes | Not started | 1/5 | 6 |
-| [ ] | [Leona](#leona-leona) | `Leona` | Needs fixes | Fixed; not reviewed | 4/5 | 1 |
+| [ ] | [Leona](#leona-leona) | `Leona` | Needs fixes | On sandbox, awaiting play-test | 4/5 | 1 |
 | [ ] | [Lissandra](#lissandra-lissandra) | `Lissandra` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
 | [ ] | [Lucian](#lucian-lucian) | `Lucian` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
 | [ ] | [Lulu](#lulu-lulu) | `Lulu` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
-| [ ] | [Lux](#lux-lux) | `Lux` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 1 |
-| [ ] | [Malphite](#malphite-malphite) | `Malphite` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 0 |
-| [ ] | [Malzahar](#malzahar-malzahar) | `Malzahar` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 0 |
-| [ ] | [Maokai](#maokai-maokai) | `Maokai` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 0 |
-| [ ] | [Master Yi](#master-yi-masteryi) | `MasterYi` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
+| [ ] | [Lux](#lux-lux) | `Lux` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 1 |
+| [ ] | [Malphite](#malphite-malphite) | `Malphite` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Malzahar](#malzahar-malzahar) | `Malzahar` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Maokai](#maokai-maokai) | `Maokai` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Master Yi](#master-yi-masteryi) | `MasterYi` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
 | [ ] | [Miss Fortune](#miss-fortune-missfortune) | `MissFortune` | Solid baseline | Not started | 1/5 | 3 |
-| [ ] | [Mordekaiser](#mordekaiser-mordekaiser) | `Mordekaiser` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 1 |
-| [ ] | [Morgana](#morgana-morgana) | `Morgana` | Needs fixes | Fixed; review not finished | 5/5 | 2 |
-| [ ] | [Nami](#nami-nami) | `Nami` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
-| [ ] | [Nasus](#nasus-nasus) | `Nasus` | Needs fixes | Fixed; review not finished | 5/5 | 0 |
+| [ ] | [Mordekaiser](#mordekaiser-mordekaiser) | `Mordekaiser` | Major gaps / critical bugs | On main, awaiting play-test | 5/5 | 1 |
+| [ ] | [Morgana](#morgana-morgana) | `Morgana` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 2 |
+| [ ] | [Nami](#nami-nami) | `Nami` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
+| [ ] | [Nasus](#nasus-nasus) | `Nasus` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
 | [ ] | [Nautilus](#nautilus-nautilus) | `Nautilus` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
 | [ ] | [Nidalee](#nidalee-nidalee) | `Nidalee` | Needs fixes | Not started | 1/8 | 6 |
-| [ ] | [Nocturne](#nocturne-nocturne) | `Nocturne` | Needs fixes | Fixed; not reviewed | 5/5 | 0 |
-| [ ] | [Nunu](#nunu-nunu) | `Nunu` | Needs fixes | Fixed; review not finished | 5/5 | 0 |
-| [ ] | [Olaf](#olaf-olaf) | `Olaf` | Solid baseline | Not started | 3/5 | 3 |
-| [ ] | [Orianna](#orianna-orianna) | `Orianna` | Needs fixes | Fixed; not reviewed | 5/5 | 1 |
+| [ ] | [Nocturne](#nocturne-nocturne) | `Nocturne` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Nunu](#nunu-nunu) | `Nunu` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Olaf](#olaf-olaf) | `Olaf` | Solid baseline | On sandbox, awaiting play-test | 3/5 | 3 |
+| [ ] | [Orianna](#orianna-orianna) | `Orianna` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
 | [ ] | [Pantheon](#pantheon-pantheon) | `Pantheon` | Needs fixes | Not started | 2/5 | 5 |
 | [ ] | [Poppy](#poppy-poppy) | `Poppy` | Solid baseline | Not started | 2/5 | 3 |
 | [ ] | [Quinn](#quinn-quinn) | `Quinn` | Unimplemented (Group 8) | Out of scope (disabled) | 0/6 | 5 |
-| [ ] | [Rammus](#rammus-rammus) | `Rammus` | Needs fixes | Fixed; review not finished | 5/5 | 0 |
+| [ ] | [Rammus](#rammus-rammus) | `Rammus` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
 | [ ] | [Renekton](#renekton-renekton) | `Renekton` | Needs fixes | Not started | 1/5 | 5 |
 | [ ] | [Rengar](#rengar-rengar) | `Rengar` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
-| [ ] | [Riven](#riven-riven) | `Riven` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
-| [ ] | [Rumble](#rumble-rumble) | `Rumble` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
+| [ ] | [Riven](#riven-riven) | `Riven` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
+| [ ] | [Rumble](#rumble-rumble) | `Rumble` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
 | [ ] | [Ryze](#ryze-ryze) | `Ryze` | Solid baseline | Not started | 1/5 | 2 |
-| [ ] | [Sejuani](#sejuani-sejuani) | `Sejuani` | Needs fixes | Fixed; not reviewed | 4/5 | 0 |
-| [ ] | [Shaco](#shaco-shaco) | `Shaco` | Needs fixes | Fixed; not reviewed | 5/5 | 0 |
+| [ ] | [Sejuani](#sejuani-sejuani) | `Sejuani` | Needs fixes | On sandbox, awaiting play-test | 4/5 | 0 |
+| [ ] | [Shaco](#shaco-shaco) | `Shaco` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
 | [ ] | [Shen](#shen-shen) | `Shen` | Solid baseline | Not started | 5/5 | 3 |
-| [ ] | [Shyvana](#shyvana-shyvana) | `Shyvana` | Needs fixes | Fixed; not reviewed | 5/5 | 2 |
-| [ ] | [Singed](#singed-singed) | `Singed` | Needs fixes | Fixed; not reviewed, to-dos not matched | 3/5 | 4 |
-| [ ] | [Sion](#sion-sion) | `Sion` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
-| [ ] | [Sivir](#sivir-sivir) | `Sivir` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
-| [ ] | [Skarner](#skarner-skarner) | `Skarner` | Needs fixes | Fixed; review not finished | 5/5 | 0 |
+| [ ] | [Shyvana](#shyvana-shyvana) | `Shyvana` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 2 |
+| [ ] | [Singed](#singed-singed) | `Singed` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Sion](#sion-sion) | `Sion` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
+| [ ] | [Sivir](#sivir-sivir) | `Sivir` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
+| [ ] | [Skarner](#skarner-skarner) | `Skarner` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
 | [ ] | [Sona](#sona-sona) | `Sona` | Needs fixes | Not started | 1/5 | 3 |
 | [ ] | [Soraka](#soraka-soraka) | `Soraka` | Solid baseline | Not started | 1/5 | 2 |
-| [ ] | [Swain](#swain-swain) | `Swain` | Needs fixes | Fixed; review not finished | 5/5 | 0 |
-| [ ] | [Syndra](#syndra-syndra) | `Syndra` | Needs fixes | Fixed; review not finished | 5/5 | 2 |
-| [ ] | [Talon](#talon-talon) | `Talon` | Needs fixes | Fixed; review not finished | 5/5 | 0 |
-| [ ] | [Taric](#taric-taric) | `Taric` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Swain](#swain-swain) | `Swain` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Syndra](#syndra-syndra) | `Syndra` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 2 |
+| [ ] | [Talon](#talon-talon) | `Talon` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Taric](#taric-taric) | `Taric` | Needs fixes | On main, awaiting play-test | 5/5 | 0 |
 | [ ] | [Teemo](#teemo-teemo) | `Teemo` | Needs fixes | Not started | 2/5 | 5 |
 | [ ] | [Thresh](#thresh-thresh) | `Thresh` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
 | [ ] | [Tristana](#tristana-tristana) | `Tristana` | Solid baseline | Not started | 4/5 | 4 |
 | [ ] | [Trundle](#trundle-trundle) | `Trundle` | Needs fixes | Not started | 1/5 | 5 |
 | [ ] | [Tryndamere](#tryndamere-tryndamere) | `Tryndamere` | Solid baseline | Not started | 3/5 | 3 |
-| [ ] | [Twisted Fate](#twisted-fate-twistedfate) | `TwistedFate` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
-| [ ] | [Twitch](#twitch-twitch) | `Twitch` | Needs fixes | Fixed; review not finished | 5/5 | 0 |
-| [ ] | [Udyr](#udyr-udyr) | `Udyr` | Needs fixes | Fixed; review not finished | 5/5 | 0 |
+| [ ] | [Twisted Fate](#twisted-fate-twistedfate) | `TwistedFate` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
+| [ ] | [Twitch](#twitch-twitch) | `Twitch` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Udyr](#udyr-udyr) | `Udyr` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
 | [ ] | [Urgot](#urgot-urgot) | `Urgot` | Solid baseline | Not started | 3/5 | 3 |
 | [ ] | [Varus](#varus-varus) | `Varus` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
 | [ ] | [Vayne](#vayne-vayne) | `Vayne` | Needs fixes | Not started | 2/5 | 4 |
@@ -245,16 +264,16 @@ If picking the worst confirmed bugs first before going alphabetically:
 | [ ] | [Vel'Koz](#velkoz-velkoz) | `Velkoz` | Needs fixes | Not started | 0/5 | 6 |
 | [ ] | [Vi](#vi-vi) | `Vi` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
 | [ ] | [Viktor](#viktor-viktor) | `Viktor` | Needs fixes | Not started | 1/5 | 6 |
-| [ ] | [Vladimir](#vladimir-vladimir) | `Vladimir` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 0 |
-| [ ] | [Volibear](#volibear-volibear) | `Volibear` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Vladimir](#vladimir-vladimir) | `Vladimir` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 0 |
+| [ ] | [Volibear](#volibear-volibear) | `Volibear` | Needs fixes | On main, awaiting play-test | 5/5 | 0 |
 | [ ] | [Warwick](#warwick-warwick) | `Warwick` | Needs fixes | Not started | 1/5 | 6 |
-| [ ] | [Wukong](#wukong-monkeyking) | `MonkeyKing` | Needs fixes | Fixed; not reviewed | 5/5 | 2 |
-| [ ] | [Xerath](#xerath-xerath) | `Xerath` | Major gaps / critical bugs | Fixed; review not finished | 5/5 | 0 |
+| [ ] | [Wukong](#wukong-monkeyking) | `MonkeyKing` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 2 |
+| [ ] | [Xerath](#xerath-xerath) | `Xerath` | Major gaps / critical bugs | On sandbox, awaiting play-test | 5/5 | 0 |
 | [ ] | [Xin Zhao](#xin-zhao-xinzhao) | `XinZhao` | Solid baseline | Not started | 1/5 | 4 |
 | [ ] | [Yasuo](#yasuo-yasuo) | `Yasuo` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 4 |
-| [ ] | [Yorick](#yorick-yorick) | `Yorick` | Needs fixes | Fixed; not reviewed | 5/5 | 0 |
+| [ ] | [Yorick](#yorick-yorick) | `Yorick` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 0 |
 | [ ] | [Zac](#zac-zac) | `Zac` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
-| [ ] | [Zed](#zed-zed) | `Zed` | Needs fixes | Fixed; review not finished | 5/5 | 1 |
+| [ ] | [Zed](#zed-zed) | `Zed` | Needs fixes | On sandbox, awaiting play-test | 5/5 | 1 |
 | [ ] | [Ziggs](#ziggs-ziggs) | `Ziggs` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
 | [ ] | [Zilean](#zilean-zilean) | `Zilean` | Solid baseline | Not started | 3/5 | 4 |
 | [ ] | [Zyra](#zyra-zyra) | `Zyra` | Unimplemented (Group 8) | Out of scope (disabled) | 0/5 | 5 |
@@ -268,7 +287,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 2 files, ~920 lines (`Characters/Aatrox`)
 - **Overview:** Patch 4.20 Blood Well, Q dash/knockup, W toggle/3rd-hit proc, E converging blades, and R attack-range/AS buff are genuinely implemented using `ConditionalWeakTable` (clean per-unit state). Main issues are two deliberate modern/custom behaviors in R, unconditional CC clearing on Q knockup deactivate, and missing ward guard on W.
 - **Status:** Solid baseline (minor bugs & custom deviations)
-- **Progress (2026-12-25): Not started.**
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 8).** Tested headless; no separate review. Commits: `1e3c93b1`.
+  - Play-test: (1) Die with the passive ready and walk: smooth movement with the running animation, through minions, until he is back; (2) While reviving nothing can target or hurt him, and he cannot attack or cast; (3) R on Sivir with her shield up: no damage.
 - [x] **Passive — Blood Well (`AatroxPassive` / `CharScriptAatrox.cs`):** Stores self-paid HP costs, decays 2%/s after 5s, grants 30–55% max AS scaled by fill, and revives over 3s (225s flat CD, `CharScriptAatrox.cs:26-44, 250-290`). Note: `OnTakeDamage` checks `CurrentHealth <= 0 && source != INTERNALRAW` (`CharScriptAatrox.cs:270-273`), and `AatroxPassiveDeath` applies progress in discrete 0.5s steps (`CharScriptAatrox.cs:397-417`).
 - [ ] **Q — Dark Flight (`AatroxQ`):** 70–250 (+0.6 bonus AD), 10% current HP cost, 285 damage radius, 150 knockup radius for 1s (`AatroxSpells.cs:12-98`). **Bug:** `AatroxQKnockup.OnDeactivate` unconditionally sets `SetCanAttack/Cast/Move(true)` (`AatroxSpells.cs:401-406`), which can prematurely clear overlapping CC.
 - [ ] **W — Blood Thirst / Blood Price (`AatroxW` / `AatroxW2`):** Heal 20–40 (+0.25 bonus AD, tripled below 50% HP) / damage 60–200 (+1.0 bonus AD) with HP cost 15–50 (+0.25 bonus AD) in `CharScriptAatrox.cs:294-339`. **Bug:** `OnHitUnit` skips `BaseTurret`/`ObjBuilding` (`CharScriptAatrox.cs:316`) but is **missing an `IsWard` guard** (procs/stacks on wards). `Toggle` delays `SetSpell(nextSpell, 1, true, networkOld: true)` by `0.05s` (`AatroxSpells.cs:115-123`) — verify `AatroxW2.ini` exists in client data.
@@ -288,8 +308,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~834 lines (`Characters/Ahri/AhriSpells.cs`)
 - **Overview:** Patch 4.20 kit including Charm +20% damage amplification and Essence Theft heal is implemented, **but** Q return-on-death is completely broken (null `TargetUnit` on `SpellTargetMissile`), static dictionaries leak/overwrite overlapping casts, Charm double-slows via `Move` speed, and Fox-Fire lacks orbiting visuals and uses a shortened range.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `e2fb53e8`.
-  - Still open: W orbiting fox-fire visual (AhriFoxFireMissile is a circle missile needing engine orbit support); per-cast contexts still static dictionaries keyed by NetId: overlap only possible without cooldowns.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 3).** Reviewed. Commits: `5f618d0b`, `a3c1cd7f`.
+  - Play-test: (1) R three times in a row; (2) E an enemy: they walk to you and stop when it ends; (3) Q: damage on the way out and back.
   - Check in the game client: Charm walk; orb return to corpse after death.
   - Audit claims below that testing or code reading disproved: AhriOrbReturnDead does not fail with null TargetUnit (TargettingType=7 line missile); it flew but dealt no pierce damage.
 - [x] **Passive — Essence Theft (`AhriPassive` / `AhriKit`):** Gains up to 3 stacks/spell, heals `2 + level + 0.09 AP` per hit at 9 stacks (`AhriSpells.cs:42-81`). **Bugs:** missing `IsWard` guard in `OnSpellHitTarget` (`AhriSpells.cs:50`); `BeginSpellCast` consumes `AhriSoulCrusher` on W cast even if 0 fox-fires ever hit (`AhriSpells.cs:339`).
@@ -311,8 +331,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~588 lines (`Characters/Akali/AkaliSpells.cs`)
 - **Overview:** Patch 4.20 Twin Disciplines, Mark of the Assassin, Twilight Shroud, Crescent Slash (procs Q mark), and buff-based Shadow Dance charges are implemented and match `.ini` values. Notable bugs: shroud dies with Akali, R skips spell shields (`DoesntBreakShields = true`), R timer ignores death/interruption, and missing building/ward guards.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `f31cee0f`.
-  - Still open: E mark proc uses current Q rank/AP rather than the values at throw time (unclear which 4.20 did).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 7).** Reviewed. Commits: `f70a82ee`, `c0ab3f25`.
+  - Still open: E uses the current Q rank and AP for the mark, not those of the throw; 4.20 rule not confirmed.
+  - Play-test: (1) Press R and then E or Q at once: the dash must finish and both damages must land; (2) Look at the R dash animation and trail; (3) Press R and click away while flying: she must walk away and not attack.
   - Check in the game client: shroud visuals after Akali dies; R dash animation.
   - Audit claims below that testing or code reading disproved: DoesntBreakShields is not read by the engine; W cast beyond 700 is walked into range by the engine, no clamp needed; W stealth OnDeactivate clobbering: fixed in engine already.
 - [x] **Passive — Twin Disciplines (`AkaliTwinDisciplines`):** Bonus magic on-hit `6% + AP/600` and spell vamp `6% + bonusAD/600` (`AkaliSpells.cs:422-503`; `GetFlatPhysicalDamageMod` verified = bonus AD). **Bug:** `AkaliTwinAp.OnHitUnit` skips `BaseTurret` (`AkaliSpells.cs:482`) but is **missing `ObjBuilding` and `IsWard` guards**.
@@ -334,8 +355,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~400 lines (`Characters/Alistar/AlistarSpells.cs`)
 - **Overview:** Patch 4.20 Q/W/E/R/Trample numbers match `.ini` data closely (`PhysicalReduction`/`MagicalReduction` verified working in `AttackableUnit.cs:890-914`). Main real bugs: E cooldown reduction only triggers on Alistar's own kills/assists (not any nearby enemy death), Headbutt+Pulverize combo breaks because Headbutt dashes to stale cast pos and overwrites Q knockup, and CC deactivation resets flags unconditionally.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `85472405`.
-  - Still open: a stun during Headbutt does not stop the charge (same before; engine forced movement).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 6).** Reviewed. Commits: `6c486b39`, `524db385`.
+  - Play-test: (1) W then Q quickly and slowly: both must hit every time; (2) Press E while charging: the headbutt must still land.
   - Check in the game client: Headbutt-Pulverize combo timing and animations; Headbutt re-aim when target blinks.
   - Audit claims below that testing or code reading disproved: CC flag clobbering (already fixed in engine).
 - [x] **Passive — Trample (`ColossalStrength` / `AlistarTrample`):** `7 + (level-1) + 0.1 AP` magic DPS for 3s on spell cast, 2x to non-champion/non-turret units (`AlistarSpells.cs:268-347`). **Bugs:** missing `IsWard` guard (doubles damage onto wards); `AlistarTrample.OnDeactivate` unconditionally calls `SetGhosted(false)` (`AlistarSpells.cs:295`).
@@ -357,7 +378,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~403 lines (`Characters/Amumu/AmumuSpells.cs`)
 - **Overview:** Patch 4.20 kit numbers match `.ini` data closely (`GetMaxHealth` ignores unused `PARType` arg, `IncFlatPhysicalReduction` verified working in `AttackableUnit.cs:914`). Real bugs: Tantrum CD refund procs on ALL damage sources instead of basic attacks only, Bandage Toss `CanCast` omits `GetCanCast`, Despair gives a free initial tick, and missing ward guards.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Checked, no change needed; not reviewed.** Not on `sandbox` or `main` yet.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 7).** Reviewed. Commits: `ab2df86b`.
+  - Still open: Two Amumus stack Cursed Touch on one target; 4.20 rule not confirmed.
+  - Play-test: (1) Hit a champion with Q and press R while flying: he must arrive and the R must hit; (2) Switch W on and off: only switching on and each second cost mana; (3) Throw Q over a ward at a champion.
   - Check in the game client: Q beam and dash animation.
   - Audit claims below that testing or code reading disproved: Tantrum refund and Cursed Touch: engine raises OnBeingHit/OnHitUnit only for attacks (spell hit gave no refund); BandageToss CanCast: silenced cast is refused by the engine; Despair free tick: activation is charged mana by the cast; ward guards: wards take 0 spell damage; R SetCanMove clobbering fixed in engine; DoesntBreakShields is not read by the engine.
 - [x] **Passive — Cursed Touch (`CursedTouchMarker` / `CursedTouch`):** -15/-20/-25 MR at levels 1/7/13 for 3s (`AmumuSpells.cs:167-205, 369-388`). **Bug:** `OnHitUnit` lacks `damageSource == DAMAGE_SOURCE_ATTACK` and `IsWard` guards (`AmumuSpells.cs:378-387`).
@@ -379,17 +402,19 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~767 lines (`Characters/Anivia/AniviaSpells.cs`)
 - **Overview:** Full Patch 4.20 kit numbers match `.ini` data. **However**, both Q and R recast UX rely on `SetTargetingType(...)`, which is verified to be an **empty stub** in `GameServerLib` (`Functions.cs:1280`), plus Q detonation lacks building/ward guards, W sets `SetNoRender(true)` on ice blocks, and egg/Q stun clear CC flags unconditionally.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed, to-dos not matched.** Not on `sandbox` or `main` yet. Commit: `4ae46dd7`. Q no longer detonates twice, Q/R recasts are free, a shield no longer triggers the egg. The boxes below were left as the audit had them, because this champion has no written result record.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 5).** Reviewed. Commits: `f1c4177d`, `3cdf8d8c`.
+  - Still open: Visibility of the ice wall needs the client.
+  - Play-test: (1) Passive: die twice within 60 s: egg first, real death second; the egg is ready again 60 s after she hatches; (2) W: the ice wall is visible and blocks the way; (3) R: press again to stop; a silence stops it too.
 - [x] **Passive — Rebirth (`RebirthReady` / `Rebirth` / `RebirthCooldown`):** Egg form for 6s with -40/-25/-10/+5/+20 armor/MR, 240s CD (`AniviaSpells.cs:19-31, 306-440`). `Rebirth.OnDeactivate` unconditionally calls `SetCanAttack/Cast/Move(true)` and `PopAllCharacterData(owner)` (`AniviaSpells.cs:397-401`).
-- [ ] **Q — Flash Frost (`FlashFrost`):** 60–180 (+0.5 AP) pass-through + detonation, 20% slow, 1s stun (`AniviaSpells.cs:63-130, 463-556`). **Bugs:** (1) `SetTargetingType` recast switch is an **empty stub** (`AniviaSpells.cs:484, 520`, `Functions.cs:1280`); (2) `Detonate` is **missing building and `IsWard` guards** (`AniviaSpells.cs:546-553`) unlike `FlashFrostSpell.TargetExecute`; (3) recasting before `OnLaunchMissile` skips detonation and puts Q on full CD (`AniviaSpells.cs:518-534`).
-- [ ] **W — Crystallize (`Crystallize`):** 4–8 segments (400–800 wide) for 5s, pushes nearby units out (`AniviaSpells.cs:134-179, 559-626`). **Verify:** `Crystallize.OnActivate` sets `SetNoRender(owner, true)` (`AniviaSpells.cs:569`) — check if wall model is invisible in client.
+- [x] **Q — Flash Frost (`FlashFrost`):** 60–180 (+0.5 AP) pass-through + detonation, 20% slow, 1s stun (`AniviaSpells.cs:63-130, 463-556`). **Bugs:** (1) `SetTargetingType` recast switch is an **empty stub** (`AniviaSpells.cs:484, 520`, `Functions.cs:1280`); (2) `Detonate` is **missing building and `IsWard` guards** (`AniviaSpells.cs:546-553`) unlike `FlashFrostSpell.TargetExecute`; (3) recasting before `OnLaunchMissile` skips detonation and puts Q on full CD (`AniviaSpells.cs:518-534`).
+- [x] **W — Crystallize (`Crystallize`):** 4–8 segments (400–800 wide) for 5s, pushes nearby units out (`AniviaSpells.cs:134-179, 559-626`). **Verify:** `Crystallize.OnActivate` sets `SetNoRender(owner, true)` (`AniviaSpells.cs:569`) — check if wall model is invisible in client.
 - [x] **E — Frostbite (`Frostbite`):** 55–175 (+0.5 AP), 2x vs Chilled (`AniviaSpells.cs:183-209`). Clean, matches Patch 4.20.
-- [ ] **R — Glacial Storm (`GlacialStorm`):** 80–160 (+0.25 AP) DPS, 40–60 mana/s, 20% MS/AS slow, cancels if silenced/out of mana/>=1200 range (`AniviaSpells.cs:213-253, 643-747`). **Bugs:** `SetTargetingType` is an **empty stub** (`AniviaSpells.cs:666, 682`); missing `IsWard` guard; redundant Chilled buff re-add every `0.25s` and `0.5s` (`AniviaSpells.cs:701-743`).
+- [x] **R — Glacial Storm (`GlacialStorm`):** 80–160 (+0.25 AP) DPS, 40–60 mana/s, 20% MS/AS slow, cancels if silenced/out of mana/>=1200 range (`AniviaSpells.cs:213-253, 643-747`). **Bugs:** `SetTargetingType` is an **empty stub** (`AniviaSpells.cs:666, 682`); missing `IsWard` guard; redundant Chilled buff re-add every `0.25s` and `0.5s` (`AniviaSpells.cs:701-743`).
 - **Extras / Cross-Cutting:** Uses `ConditionalWeakTable` for orb tracking (clean). Legacy `CBProject-Converted/Characters/Anivia/Scripts/CharScriptAnivia.cs` still exists.
 - **Pending To-Do:**
-  - [ ] Fix/implement `SetTargetingType` in engine or use `SetSpell` swap for Q/R recast (`AniviaSpells.cs:484, 520, 666, 682`, `Functions.cs:1280`).
-  - [ ] Add building and `IsWard` guards to `FlashFrost.Detonate` (`AniviaSpells.cs:546-553`) and `IsWard` guard to `GlacialStorm`.
-  - [ ] Guard instant Q recast before `OnLaunchMissile` (`AniviaSpells.cs:518-534`).
+  - [x] Fix/implement `SetTargetingType` in engine or use `SetSpell` swap for Q/R recast (`AniviaSpells.cs:484, 520, 666, 682`, `Functions.cs:1280`).
+  - [x] Add building and `IsWard` guards to `FlashFrost.Detonate` (`AniviaSpells.cs:546-553`) and `IsWard` guard to `GlacialStorm`.
+  - [x] Guard instant Q recast before `OnLaunchMissile` (`AniviaSpells.cs:518-534`).
   - [ ] Verify W ice wall visibility with `SetNoRender(owner, true)` in game client (`AniviaSpells.cs:569`).
 
 ---
@@ -399,8 +424,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 7 files, ~532 lines (`Characters/Annie`)
 - **Overview:** Numbers were corrected vs `CBProject-Converted` to match Patch 4.20 `.ini` values, **but there are three severe bugs**: (1) **`InfernalGuardianBurning.OnUpdateStats` calls `IncMaxHealth(..., true)` every stat tick**, regenerating rank 2/3 Tibbers by +900/+1800 HP continuously; (2) **Q/W/R stun-consuming casts immediately grant 1 Pyromania stack**, reducing subsequent stun cadence from 4 spells to 3; (3) **Tibbers basic attacks still fall back to `CBProject-Converted/Spells/AnnieTibbersBasicAttack.cs`** (wrong damage type/source and breaks with duplicate Annies).
 - **Status:** Has major gaps (critical Tibbers HP regen + passive cadence bugs)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `86933eed`, `da766305`.
-  - Still open: SpawnPet ignores healthBonus/damageBonus (engine TODO); Annie applies both in her own buff.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 2).** Reviewed. Commits: `31833e08`, `77153010`, `e568400e`.
+  - Still open: Tibbers dies with Annie: left as it was, not checked against 4.20.
+  - Play-test: (1) Cast 4 spells, then Q, W or R: it stuns, and the counter starts again from zero; (2) Summon Tibbers: he loses health when hit and does not heal back to full; (3) Press R again to send Tibbers to another target.
   - Check in the game client: Tibbers health bar and attack animation; stun-ready particle.
   - Audit claims below that testing or code reading disproved: charVars.SpellWillStun sharing between W and R caused no observed fault (casts are sequential); replaced anyway as roadmap asked.
 - [x] **Passive — Pyromania (`AnniePassive.cs`, `CharScriptAnnie.cs`):** Level-scaled stun 1.25/1.50/1.75s (1–5/6–10/11–18), 4 stacks (`BuffManager.AddStack` verified to invoke `OnActivate` on stack 4). **Bug:** `AnnieQ.cs:35`, `AnnieW.cs:31`, and `AnnieR.cs:78` unconditionally add a `Pyromania` stack even on the cast that **consumes** `Pyromania_particle` (real Patch 4.20 leaves Annie at 0 stacks).
@@ -422,8 +448,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~512 lines (`Characters/Ashe/AsheSpells.cs`)
 - **Overview:** Patch 4.20 Focus/Q/W/E/R structure is implemented, **but has a severe damage bug on Q**: `FrostArrow` passes `GetTotalAttackDamage(owner)` **and** `physicalDamageRatio: 1` to `ApplyDamage`, **double-counting all Bonus AD** on every Frost Shot basic attack. Also has a static hit-set dictionary leak and wastes Focus on non-crittable targets.
 - **Status:** Has major gaps (Q double-AD bug)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `b7648e18`.
-  - Still open: Frost Shot attack launched with too little mana still slows once before the toggle drops.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 2).** Reviewed. Commits: `94cbe27b`, `e568400e`.
+  - Still open: A Frost Shot fired with too little mana still slows once.
+  - Play-test: (1) Toggle Q and attack: targets are slowed and mana drops per attack; (2) Volley into a group: each enemy is hit once; (3) Long-range R: longer stun the farther it flies.
   - Check in the game client: Volley wind-up and arrows; Hawkshot reveal and range clamp.
   - Audit claims below that testing or code reading disproved: Volley arrows are not 1000 long: they travel 1200 (ini CastRange); shared VolleyHits / instance fields cause no observable fault at these cooldowns; Volley and Arrow wind-ups already play (0.25s).
 - [x] **Passive — Focus (`Focus` / `AsheCritChanceReady`):** 4–8 stacks/s after 3s without attacking (`AsheSpells.cs:256-318`). **Bug:** `AsheCritChanceReady.OnHitUnit` consumes the guaranteed crit on **any** attack hit (including turrets/inhibitors/wards that cannot crit, `AsheSpells.cs:309-317`).
@@ -486,8 +513,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~458 lines (`Characters/Brand/BrandSpells.cs`)
 - **Overview:** Patch 4.20 numbers and Blaze combo effects (Q stun, W +25%, E spread, R champion bounce priority) match `.ini` data. Main bugs: Blaze DoT loses its 4th tick (6% instead of 8% max HP), static `WildfireBounces` dictionary leaks/collides on overlapping R casts, and missing ward/building guards on E spread and R bounces.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `f5551362`.
-  - Still open: static WildfireBounces dictionary kept (one int per Brand; R cooldown prevents overlap); BrandScorchAttack empty stub left.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 5).** Reviewed. Commits: `ec36ea27`.
+  - Still open: Q broken by crowd control costs its mana and cooldown, like Ezreal Q and Anivia Q.
+  - Play-test: (1) Q on a burning target stuns; (2) Burn: four ticks after one spell; (3) R: the fireball jumps between nearby enemies.
   - Check in the game client: Blaze mark fx; Q fireball passing a ward.
   - Audit claims below that testing or code reading disproved: no missing Targetable guard: area queries already skip untargetable units; Conflagration spread does not reach buildings.
 - [x] **Passive — Blaze (`BrandAblaze`):** 2% max HP/s for 4s (`BrandSpells.cs:318-358`). **Bug:** uses `ExecutePeriodically(1f, ref tickTimer, false)` with `4f` duration (`BrandSpells.cs:348`), so the final tick at `t=4.0s` can be skipped on expiration (only dealing 6% instead of 8%).
@@ -525,12 +553,12 @@ If picking the worst confirmed bugs first before going alphabetically:
 
 ---
 
-### [ ] Caitlyn (`Caitlyn`)
+### [x] Caitlyn (`Caitlyn`)
 
 - **Files:** 1 file, ~697 lines (`Characters/Caitlyn/CaitlynSpells.cs`)
 - **Overview:** Patch 4.20 kit numbers match `.ini` data closely. **One major mechanical gap:** R (`CaitlynAceintheHoleMissile`) **cannot be intercepted/body-blocked by intervening enemy champions** despite the code comment claiming it is, because it uses `SpellTargetMissile` (`TargettingType=1`, `LineMissileTrackUnits=1`). Also: static `PeacemakerHitCount` leak, W DoT can skip its 3rd tick, and Headshot can be wasted on wards.
 - **Status:** Has major gaps (R cannot be body-blocked)
-- **Progress (2026-12-25): On sandbox, awaiting play-test.** Commits: `882fde28`.
+- **Progress (2026-12-25): On `main`, play-tested.** Commits: `882fde28`.
   - Check in the game client: An intercepted R bullet disappears on the interceptor; R laser and target indicators; Headshot indicator.
   - Audit claims below that testing or code reading disproved: The trap DoT does deal all 3 ticks; The trap debuff's SetCanMove(true) no longer clobbers other CC since the engine fix.
 - [x] **Passive — Headshot (`CaitlynHeadshotpassive` / `CaitlynHeadshot` / `CaitlynHeadshotMissile`):** Every 8th/7th/6th AA (lv 1/7/13, 2 stacks in brush), 150% vs champions / 250% vs minions (`CaitlynSpells.cs:26-34, 319-409, 650-696`). **Bugs:** `OnHitUnit` lacks `HIT_Miss` and `IsWard` guards (`CaitlynSpells.cs:671-675`); `CaitlynHeadshot.OnPreAttack` skips buildings but **missing `IsWard` guard** (`CaitlynSpells.cs:403`).
@@ -634,8 +662,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~464 lines (`Characters/Diana`)
 - **Overview:** Core Q-W-E-R loop and Moonsilver Blade passive work, with accurate base numbers from 4.20 `.ini`. Suffers from 5 static mutable collections that leak across matches, incorrect W shield refresh math, missing vision on Q/E, and missing death/building/ward guards.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `7015fade`, `cebfcec4`.
-  - Still open: no cleave/3rd-hit-ready particle; epic monsters are pulled by Moonfall like others; static per-owner dictionaries kept (keyed by NetId, harmless).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 6).** Reviewed. Commits: `4e2a83b9`, `83d9a3cf`, `f578e7ef`.
+  - Still open: Q during the R dash stops the dash early (engine), the R damage still lands; User's change kept: W orbs are cast with Diana herself as the target.
+  - Play-test: (1) Q, E and R on Sivir with her shield up: no damage, no Moonlight, no pull; (2) W: three orbs circle her and the shield appears as before.
   - Check in the game client: crescent shape and side (120 degree arc is a chosen value); Moonfall visual and animation; orbs orbiting Diana.
   - Audit claims below that testing or code reading disproved: audit missed that Q never reached the cursor and E did nothing at all.
 - [x] **Passive — Moonsilver Blade (`DianaPassive`):** +20% AS; 3rd hit within 3.5s cleaves `20..250 + 0.8 AP` magic dmg. **Bugs:** `CharScriptDiana.OnHitUnit` (`DianaSpells.cs:428`) only skips `BaseTurret` — misses `ObjBuilding` (inhibitors/nexus) and `IsWard` on both primary hit and cleave AoE. No cleave/3rd-hit-ready particle FX.
@@ -677,7 +706,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 5 files, ~891 lines (`Characters/Draven`: `DravenDot.cs`, `DravenDoubleShot.cs`, `DravenFury.cs`, `DravenSpinning.cs`, `DravenUltimate.cs`)
 - **Overview:** One of the cleanest scripts in the repo: uses `ConditionalWeakTable` (`AxeStates.For`), handles both `Wicked Blades` (config flag) and `Adoration`, tracks dual axes per hand, and guards wards/structures on Q and passive. Remaining issues are minor mechanical polish, additive slow math, and `Info` log spam on every cast.
 - **Status:** Solid baseline
-- **Progress (2026-12-25): Started, not finished.** Only an uncommitted, untested first edit exists.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 8).** Tested headless; no separate review. Commits: `91465f8f`.
+  - Still open: R turns around at once on a champion instead of slowing down first.
+  - Play-test: (1) R through a ward: it flies on without an effect on the ward; (2) Wicked Blades bleed shows and ticks once a second.
 - [ ] **Passive — Wicked Blades / League of Draven (`DravenDot` / `DravenAxeController`):** Dual implementation gated by `Game.Config.UseWickedBlades` (`DravenDot.cs:51`). Wicked Blades uses a mathematically clean `BleedPool` (`30 + 4*level` over 4s, skips expiry-frame cashout bug). Adoration grants `+50 + 2*stacks` on champ kill, halves on death, +1 on minion kill/axe catch. Matches 4.20.
 - [x] **Q — Spinning Axe (`DravenSpinning`):** `0.45..0.85` total AD, dual-hand animations, proper turret refresh without consuming axe, proper `IsWard` guard, `LeftReturnSlot = 11` workaround for item/ward extra-slot collision (`DravenSpinning.cs:33`). Fixed in `54529bab`: `ContentManager.FindCharacterFile` case-sensitivity fix restored `DravenBasicAttack` lookup, and the old bot-only auto-catch mode was removed.
 - [ ] **W — Blood Rush (`DravenFury`):** `20/25/30/35/40%` AS for 3s, `40/45/50/55/60%` decaying MS for 1.5s, ghosted. Resets on real axe catch. Minor: `Buff.SetStatusEffect(StatusFlags.Ghosted, true)` is not explicitly cleared in `OnDeactivate` (verify engine auto-clear).
@@ -740,19 +771,22 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~323 lines (`Characters/Ezreal`)
 - **Overview:** Compact implementation of Q/W/E/R + Rising Spell Force. Core damage formulas match 4.20 `.ini`, but has several real bugs: shared instance fields corrupted by overlapping casts, missing 1s channel on R, passive stack limited to 1 per cast on W/R, missing ward/building guards, and missing E VFX.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed, to-dos not matched.** Not on `sandbox` or `main` yet. Commit: `bd726f6f`. Skillshots ignore wards, W/R give one passive stack per unit hit. The boxes below were left as the audit had them, because this champion has no written result record.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 5).** Reviewed. Commits: `39ed2533`, `af6499c7`.
+  - **Bug found in your play-test (2026-12-26), open:** Q plays the cast animation twice and shows two projectiles. Fix after batch 8.
+  - Still open: Hit counters are kept per spell, not per missile; harmless because shots cannot overlap.
+  - Play-test: (1) Passive: attack speed rises by 10% per spell hit, up to 50%; (2) Q hits lower the other cooldowns; (3) E into a wall: he ends on open ground and the bolt hits someone.
 - [x] **Passive — Rising Spell Force (`EzrealRisingSpellForce`):** +10% AS per stack, max 5, 6s. Accurate stat bonus.
 - [ ] **Q — Mystic Shot (`EzrealMysticShot` / `EzrealMysticShotMissile` / `EzrealMysticShotPulseMissile`):** `35/55/75/95/115 + 1.1 total AD + 0.4 AP`, on-hit physical dmg, -1s CD on all 4 slots. **Bugs:** Instance field `bool reduced;` (`EzrealSpells.cs:59`) is reset in `SelfExecute()` on a shared `SpellScript` instance — casting Q before the previous missile lands resets `reduced` for the first missile; no `IsWard`/`BaseTurret`/`ObjBuilding` guard (hits, refunds CD, and grants passive stack on structures/wards).
-- [ ] **W — Essence Flux (`EzrealEssenceFlux` / `EzrealEssenceFluxMissile`):** `70/115/160/205/250 + 0.8 AP` to enemy champs, `20/25/30/35/40%` AS 5s to ally champs. **Bugs:** Shared instance field `bool stacked;` (`EzrealSpells.cs:120`) caps passive gain to 1 stack per cast (in 4.20, grants 1 stack per champion hit); stale comment ("slowed in attack speed") and dead unused class `Buffs.EzrealEssenceFluxMissile` (`EzrealSpells.cs:298`) — note 4.20 correctly removed the enemy AS slow.
-- [ ] **E — Arcane Shift (`EzrealArcaneShift` / `EzrealArcaneShiftMissile`):** 475 blink + homing bolt (`75/125/175/225/275 + 0.75 AP`) within `750f`. **Bugs:** Targets enemy **wards** (no `IsWard` guard); `TeleportToPosition` (`EzrealSpells.cs:172`) has no wall/walkability check; no blink/impact VFX.
-- [ ] **R — Trueshot Barrage (`EzrealTrueshotBarrage`):** `350/500/650 + 1.0 bonus AD + 0.9 AP`, -10% per hit down to 30%. **Major bugs:** **Missing 1.0s channel/cast windup** (`MetaData` has no `ChannelDuration = 1f` and `.ini` has `ChannelDuration=0`); shared instance fields `int hits; bool stacked;` (`EzrealSpells.cs:221-222`) get wiped mid-flight if R is recast before the first barrage leaves the map; caps passive gain to 1 stack instead of 1 per enemy hit; no `IsWard` guard (wards trigger falloff).
+- [x] **W — Essence Flux (`EzrealEssenceFlux` / `EzrealEssenceFluxMissile`):** `70/115/160/205/250 + 0.8 AP` to enemy champs, `20/25/30/35/40%` AS 5s to ally champs. **Bugs:** Shared instance field `bool stacked;` (`EzrealSpells.cs:120`) caps passive gain to 1 stack per cast (in 4.20, grants 1 stack per champion hit); stale comment ("slowed in attack speed") and dead unused class `Buffs.EzrealEssenceFluxMissile` (`EzrealSpells.cs:298`) — note 4.20 correctly removed the enemy AS slow.
+- [x] **E — Arcane Shift (`EzrealArcaneShift` / `EzrealArcaneShiftMissile`):** 475 blink + homing bolt (`75/125/175/225/275 + 0.75 AP`) within `750f`. **Bugs:** Targets enemy **wards** (no `IsWard` guard); `TeleportToPosition` (`EzrealSpells.cs:172`) has no wall/walkability check; no blink/impact VFX.
+- [x] **R — Trueshot Barrage (`EzrealTrueshotBarrage`):** `350/500/650 + 1.0 bonus AD + 0.9 AP`, -10% per hit down to 30%. **Major bugs:** **Missing 1.0s channel/cast windup** (`MetaData` has no `ChannelDuration = 1f` and `.ini` has `ChannelDuration=0`); shared instance fields `int hits; bool stacked;` (`EzrealSpells.cs:221-222`) get wiped mid-flight if R is recast before the first barrage leaves the map; caps passive gain to 1 stack instead of 1 per enemy hit; no `IsWard` guard (wards trigger falloff).
 - **Extras / Cross-Cutting:** No static mutable dicts, clean local `EzrealMysticShotPulseMissile` override.
 - **Pending To-Do:**
   - [ ] Track `reduced`/`stacked`/`hits` per `SpellMissile` (e.g. `ConditionalWeakTable<SpellMissile, ...>`) instead of shared fields (`EzrealSpells.cs:59,120,221-222`).
-  - [ ] Add 1.0s channel windup to `EzrealTrueshotBarrage`.
-  - [ ] Grant passive stacks per unit/champ hit on W and R (matching 4.20 tooltip).
-  - [ ] Add `IsWard` (and structure) guards to Q, E target selection, and R.
-  - [ ] Add walkability check and VFX to `EzrealArcaneShift`; remove dead `Buffs.EzrealEssenceFluxMissile` (`EzrealSpells.cs:298`) and fix stale W comment.
+  - [x] Add 1.0s channel windup to `EzrealTrueshotBarrage`.
+  - [x] Grant passive stacks per unit/champ hit on W and R (matching 4.20 tooltip).
+  - [x] Add `IsWard` (and structure) guards to Q, E target selection, and R.
+  - [x] Add walkability check and VFX to `EzrealArcaneShift`; remove dead `Buffs.EzrealEssenceFluxMissile` (`EzrealSpells.cs:298`) and fix stale W comment.
 
 ---
 
@@ -781,7 +815,7 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~688 lines (`Characters/Fiora`)
 - **Overview:** Full pre-rework Patch 4.20 kit is wired, **but** has several severe gameplay bugs: `StruckDanceTargets` is a global static `HashSet` colliding between two Fioras, R aborts immediately if `_primary` dies, R bonus AD ratio is 0.75 (from `.ini`) instead of 4.20's 0.9, `FioraBasicAttack2` drops all bonus AD, `FioraFlurryDummy` doesn't multiply MS by stacks, and Riposte parries caster minions and turrets.
 - **Status:** Has major gaps / bugs
-- **Progress (2026-12-25): On sandbox, awaiting play-test.** Commits: `28cf6406`, `c0f5e212`.
+- **Progress (2026-12-25): On `main`, awaiting play-test.** Commits: `28cf6406`, `c0f5e212`.
   - Still open: R bonus AD ratio kept at 0.75 (FioraDance.ini); 4.20 Data Dragon says 1.2 and the plan says 0.9: needs a decision; Q dash can miss a target that moves more than 125 while dashing; No permanent passive icon buff; E stacks are granted on attack launch / Lunge cast rather than on hit; R ends early when the primary target turns untargetable and no other enemy champion is within 400 (e.g. two Fioras ulting each other); 4.20 behaviour unconfirmed.
   - Check in the game client: R strike animations and Fiora_Dance_tar particle; R teleports between targets.
   - Audit claims below that testing or code reading disproved: FioraBasicAttack2 keeps bonus AD (same 249.3 raw as the normal attack); FioraFlurryDummy already scales with stacks (350 > 402.5 > 447 move speed); Passive stacks already heal once per stack.
@@ -811,8 +845,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~747 lines (`Characters/Fizz`)
 - **Overview:** Complete Patch 4.20 kit (note: 20% R dmg amp was Patch 5.2, so correctly omitted). Real bugs: E grants invulnerability instead of untargetability only (blocks DoTs/Ignite), E2 immediately removes untargetability and starts CD before landing, W DoT misses 6th tick, R fish on ground/champ detonates immediately on death/cleanse, and shared `attached` field on R missile.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `c926fe3c`.
-  - Still open: R missile attached flag still on the SpellScript (no overlap possible with its cooldown); unused FizzSeastoneActive.BonusOnHit property.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 3).** Reviewed. Commits: `3b4870a6`, `6ec4f629`.
+  - Play-test: (1) Q through an enemy; (2) E, then E again to hop; (3) R onto an enemy and onto empty ground.
   - Check in the game client: E: no walking while on the trident, hop animation; R fish on ground after cleanse or death.
 - [x] **Passive — Nimble Fighter (`FizzPassive`):** Ghosted + `4/6/8/10/12/14` flat physical AA reduction (levels 1/4/7/10/13/16). Accurate.
 - [x] **Q — Urchin Strike (`FizzPiercingStrike`):** 550 fixed dash through target, `total AD` (triggers on-hit) + `10/40/70/100/130 + 0.6 AP`. **Bugs:** Applies damage immediately on cast before dash reaches target; no `BreakSpellShields` or `IsWard` guard.
@@ -833,8 +867,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~604 lines (`Characters/Galio`)
 - **Overview:** Patch 4.20 numbers match `.ini` (with Q radius padded 200 -> 230). Real bugs center on E (`RighteousGust`) spawning an unthrottled flood of non-invulnerable `TestCube` minions, relying on `GetChampionBySkinName` and dummy `OnSpellHit` (with no `TargetExecute` on the missile!), plus W/R ward and taunt-duration edge cases.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `8f3b64e2`.
-  - Still open: P AP trails MR by one tick (left); R hit count counts shielded hits (Riot's script does the same); R detonates when Galio dies mid-channel (Riot's script does the same; unverified for 4.20).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 5).** Reviewed. Commits: `a53871d8`.
+  - Still open: R: a spell shield blocks the taunt, not the final blast; Dying during R leaves R without a cooldown (engine, every channelled spell).
+  - Play-test: (1) E: the wind path appears after the gust and speeds up allies; (2) R: enemies are taunted and freed when the statue ends or is interrupted; (3) W on an ally, who then takes damage: Galio heals.
   - Check in the game client: E tunnel particles with fewer trail nodes; R statue animation and taunt indicators.
   - Audit claims below that testing or code reading disproved: Q radius 230 is Riot's script value; Q ward gets no damage or slow without a guard; E was not merely unthrottled: it fired no missile at all.
 - [x] **Passive — Runic Skin (`GalioRunicSkin`):** 50% total MR -> AP. Minor: `totalMr` is refreshed in `OnUpdateActions()` (`GalioSpells.cs:188,200`), lagging 1 tick behind MR changes in `OnUpdateStats()`.
@@ -860,8 +895,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~520 lines (`Characters/Gangplank`)
 - **Overview:** Complete pre-rework Patch 4.20 kit. **One critical bug:** `Parley` crits deal **4.0x damage (4.5x with IE)** instead of 2.0x (2.5x) because `GetFlatCritDamageMod` returns `CriticalDamage.Total` (`2.0`), not bonus. Other bugs: instant extra passive tick, missing ward/structure guards, and unthrottled dummy-minion churn on R.
 - **Status:** Needs fixes (1 critical dmg bug)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `8d0e0119`.
-  - Still open: Plundered-gold tooltip value compiled only.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 3).** Reviewed. Commits: `a2151a81`, `b82a1883`.
+  - Play-test: (1) Q a minion for the last hit and gold; (2) Drop R on a fight, including on an enemy with a spell shield; (3) Get stunned, then press W: it frees and heals you.
   - Check in the game client: Q tooltip gold total; R vision, indicator and cannonball visuals.
   - Audit claims below that testing or code reading disproved: P has no extra free tick: it deals exactly 3 ticks; executeImmediately false would lose one; Q crit was 8x, not 4x.
 - [x] **Passive — Grog-Soaked Blade (`Scurvy` / `ScurvyStrike`):** `3 + level` magic dmg/s + 7% slow/stack, 3 stacks, 3s. **Bugs:** `ExecutePeriodically(1f, ref lastTimeExecuted, true)` (`GangplankSpells.cs:248`) fires an **instant tick on hit** (+1 extra free tick); uses `DAMAGE_SOURCE_PROC` instead of `DAMAGE_SOURCE_PERIODIC`; no `IsWard` guard.
@@ -883,8 +918,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 5 files, ~899 lines (`Characters/Garen`: `GarenPassive.cs`, `GarenQ.cs`, `GarenW.cs`, `GarenE.cs`, `GarenR.cs`)
 - **Overview:** Patch 4.20 reworked Perseverance and Courage passive match tooltip values closely, and base numbers across Q/W/E/R are accurate. Real bugs: E skips its 6th tick (~17% lost dmg), E starts CD on *end* contradicting its own comment, E crits multiply *base + AD* instead of AD ratio only (verify 4.20), E is slowed by wards, `GarenWPassive` reads combined `Armor.Total`/`MagicResist.Total` (feedback/order risk), `GarenQSilence` unconditionally clears overlapping silences, and `Info` log spam on every cast.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `2375758a`.
-  - Still open: W passive computes bonus armor as total minus level base (verified stable, no TotalBonus in engine); GarenRPreCast duplicate and RVOMarker stub left.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 5).** Reviewed. Commits: `bac356de`, `3ae1243f`.
+  - Still open: E ignores spell shields, as in the Riot script.
+  - Play-test: (1) Q: the empowered hit does more damage per rank and silences; (2) E: six spins, can be cancelled, and he can attack again right after.
   - Check in the game client: E spin animation, crit formula against memory of 4.20; Q sword glow.
   - Audit claims below that testing or code reading disproved: E cooldown at spin end matches Riot's script (only the comment was wrong); W passive does not self-compound; IsEpicMonster works for SR dragon and baron; GarenQSilence clobbering already fixed in engine.
 - [x] **Passive — Perseverance (`GarenPassive` / `GarenPassiveHeal` / `GarenPassiveCooldown`):** Exact post-4.15/4.20 scaling (`9s/0.4%`, `6s/0.8%`, `4s/2.0%`), lane minions never break, non-epic monsters don't break at 11+. Minor: `IsEpicMonster` (`GarenPassive.cs:73`) uses fragile substring matching on `Model`; `APBonusDamageToTowers` and `GarenRunCycleManager` intentionally omitted (documented).
@@ -966,27 +1002,29 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~596 lines (`Characters/Graves/GravesSpells.cs`)
 - **Overview:** Patch 4.20 pre-rework kit with True Grit stacks, 3-bullet Buckshot missile cone, timer-simulated Smoke Screen, Quickdraw dash + AS + AA CD refund, and Collateral Damage shell + cone explosion. Contains real bugs in Collateral Damage minion piercing, Smoke Screen missile/stacking/nearsight cleanup, Buckshot hit tracking overwrite, and True Grit trigger ordering.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed, to-dos not matched.** Not on `sandbox` or `main` yet. Commit: `34a392e1`. Smoke Screen has a real canister, one cloud per cast and its full range; spell shields work. The boxes below were left as the audit had them, because this champion has no written result record.
-- [ ] **Passive — True Grit (`GravesPassive` / `GravesPassiveGrit`, `CharScriptGraves`):** +1/2/3 Armor & MR per stack (lv 1/7/13), max 10 stacks, 3s dur, 1 stack/s (`GravesSpells.cs:388-421, 535-595`). **Bug:** `CharScriptGraves.OnHitUnit` (`GravesSpells.cs:561`) calls `GrantTrueGritStack()` **before** the `HIT_Dodge`/`HIT_Miss` guard (`GravesSpells.cs:568`), and regardless of `damageSource`, wards, or buildings.
-- [ ] **Q — Buckshot (`GravesClusterShot` / `GravesClusterShotAttack`):** Fires 3 `ExtraSpell5` missiles (`-17°, 0°, 17°`), 60-200 + 0.8 BonusAD, 40% multi-hit (`GravesSpells.cs:93-176`); matches `GravesClusterShot.ini`. **Bugs:**
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 5).** Reviewed. Commits: `23dce0f5`, `e2c29ee1`.
+  - Still open: R data is kept per Graves, not per shot; harmless because shots cannot overlap; R goes through minions and stops at the first champion, as in the Riot script; the plan says otherwise.
+  - Play-test: (1) W: the canister flies and leaves a smoke cloud; (2) R: shell stops at the first champion and the cone behind is hit; (3) Passive: armor rises slowly in a fight, up to +30.
+- [x] **Passive — True Grit (`GravesPassive` / `GravesPassiveGrit`, `CharScriptGraves`):** +1/2/3 Armor & MR per stack (lv 1/7/13), max 10 stacks, 3s dur, 1 stack/s (`GravesSpells.cs:388-421, 535-595`). **Bug:** `CharScriptGraves.OnHitUnit` (`GravesSpells.cs:561`) calls `GrantTrueGritStack()` **before** the `HIT_Dodge`/`HIT_Miss` guard (`GravesSpells.cs:568`), and regardless of `damageSource`, wards, or buildings.
+- [x] **Q — Buckshot (`GravesClusterShot` / `GravesClusterShotAttack`):** Fires 3 `ExtraSpell5` missiles (`-17°, 0°, 17°`), 60-200 + 0.8 BonusAD, 40% multi-hit (`GravesSpells.cs:93-176`); matches `GravesClusterShot.ini`. **Bugs:**
   - `GravesKit.BuckshotHits` (`GravesSpells.cs:21, 108`) is overwritten per `owner.NetId` on each cast; overlapping casts reset the earlier cast's hit map, allowing 100% repeat damage.
   - `GravesClusterShotAttack.TargetExecute` (`GravesSpells.cs:152-175`) omits `BreakSpellShields(target)` and ward filtering (`IsWard`).
-- [ ] **W — Smoke Screen (`GravesSmokeGrenade` / `GravesSmokeGrenadeBoom` / `GravesSmokeGrenadeSlow`):** 60-260 + 0.6 AP, 15-35% slow, 4s nearsight (`GravesSpells.cs:186-247, 423-504`). **Bugs:**
+- [x] **W — Smoke Screen (`GravesSmokeGrenade` / `GravesSmokeGrenadeBoom` / `GravesSmokeGrenadeSlow`):** 60-260 + 0.6 AP, 15-35% slow, 4s nearsight (`GravesSpells.cs:186-247, 423-504`). **Bugs:**
   - Uses a fake `CreateTimer` with **no flying projectile**; `GravesSmokeGrenadeBoom` (ExtraSpell4) is an empty stub (`GravesSpells.cs:240-247`).
   - Clamps range to `900f` (`GravesSpells.cs:204`), while `GravesSmokeGrenade.ini` has `CastRange1..5=950` (scalar `CastRange=900`).
   - Cloud buff `GravesSmokeGrenadeBoom` is placed on `owner` with `BuffAddType.REPLACE_EXISTING` (`GravesSpells.cs:232-233`), so casting a second cloud destroys the first, and Graves dying clears the cloud.
   - `GravesSmokeGrenadeSlow.OnDeactivate` (`GravesSpells.cs:500`) unconditionally calls `SetNearSight(owner, false)`, clearing unrelated nearsight debuffs.
   - Explosion loop omits `BreakSpellShields` and `IsWard` filtering (`GravesSpells.cs:222-230`).
 - [x] **E — Quickdraw (`GravesMove` / `GravesMoveSteroid`):** 425 dash, 30-70% AS for 4s, -1s CD per AA (`GravesSpells.cs:249-275, 506-522, 572-580`); matches `GravesMove.ini`. **Minor:** No cast VFX emitted; `CharScriptGraves.OnHitUnit` refunds CD on wards (excludes buildings).
-- [ ] **R — Collateral Damage (`GravesChargeShot` / `GravesChargeShotShot`):** Fires `ExtraSpell1`, 250-550 + 1.5 BonusAD primary, 200-440 + 1.2 BonusAD 60° cone (`GravesSpells.cs:277-367`); matches `GravesChargeShot.ini`. **Bugs:**
+- [x] **R — Collateral Damage (`GravesChargeShot` / `GravesChargeShotShot`):** Fires `ExtraSpell1`, 250-550 + 1.5 BonusAD primary, 200-440 + 1.2 BonusAD 60° cone (`GravesSpells.cs:277-367`); matches `GravesChargeShot.ini`. **Bugs:**
   - `TargetExecute` (`GravesSpells.cs:320-344`) only stops/explodes on `Champion` — it deals full primary damage to **every minion** it passes through instead of stopping/only damaging the first enemy hit as stated in the 4.20 tooltip.
   - Omits `BreakSpellShields` and `IsWard` filtering in both `TargetExecute` and `ExplodeCollateralDamage`.
   - `GravesKit.ChargeDir` / `ChargeExploded` (`GravesSpells.cs:22-23`) are keyed by `owner.NetId` (no cleanup, unsafe on overlapping casts).
 - **Extras / Cross-Cutting:** Placeholder/stub comments at `GravesSpells.cs:86, 178, 369` (`GravesPassive`, `GravesClusterShotSoundMissile`, `GravesPassiveShotAttack`, `GravesChargeShotXplode`, `GravesChargeShotFxMissile`, `GravesChargeShotFxMissile2`). Static dicts `BuckshotHits`, `ChargeDir`, `ChargeExploded` never clear.
 - **Pending To-Do:**
-  - [ ] Move `GrantTrueGritStack()` after attack/dodge/miss guards (`GravesSpells.cs:561-570`).
-  - [ ] Fix `GravesChargeShotShot.TargetExecute` so primary damage applies only to the first enemy hit (not every minion pierced) and add `BreakSpellShields`/ward checks (`GravesSpells.cs:320-344, 62-80`).
-  - [ ] Replace `GravesSmokeGrenade` timer with real missile VFX, fix range clamp to 950, host cloud on a hidden marker instead of `owner`, and avoid clobbering unrelated nearsight (`GravesSpells.cs:204-234, 500`).
+  - [x] Move `GrantTrueGritStack()` after attack/dodge/miss guards (`GravesSpells.cs:561-570`).
+  - [x] Fix `GravesChargeShotShot.TargetExecute` so primary damage applies only to the first enemy hit (not every minion pierced) and add `BreakSpellShields`/ward checks (`GravesSpells.cs:320-344, 62-80`).
+  - [x] Replace `GravesSmokeGrenade` timer with real missile VFX, fix range clamp to 950, host cloud on a hidden marker instead of `owner`, and avoid clobbering unrelated nearsight (`GravesSpells.cs:204-234, 500`).
   - [ ] Key `BuckshotHits`/`ChargeDir`/`ChargeExploded` per missile/cast instead of `owner.NetId` and clean up on end (`GravesSpells.cs:21-23`).
 
 ---
@@ -1018,8 +1056,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~1026 lines (`Characters/Heimerdinger/HeimerdingerSpells.cs`)
 - **Overview:** Patch 3.13-rework kit with Repair Bots passive, 3-charge Turret Kits + normal/Apex turret AI + beams, 5-rocket W / 4-wave R-W, E stun/slow + 3-bounce R-E, and R toggle. Major visual/gameplay gaps: **W rockets and E grenades use completely invisible `TestCube` dummies with no projectile VFX**, monster multi-rocket damage uses minion scaling instead of champion/monster scaling, turrets ignore Heimer's target priority, and `SetPARCostInc` flat `-100/-120/-100` risks negative mana costs.
 - **Status:** Has major gaps
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `542709d8`.
-  - Still open: R-E grenades use the normal grenade model, not the Ult one; Cancelling UPGRADE costs 100 mana again (behaviour unconfirmed); Turrets do not prioritise enemies attacking Heimerdinger (only his current target); Large monster repeat rocket damage follows champion scaling (unverified against 4.20).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 4).** Reviewed. Commits: `ef3039fe`, `2806da19`.
+  - Play-test: (1) Place three turrets and see them attack what you attack; (2) E stuns in the centre and slows at the edge; (3) R then Q, W or E gives the big version.
   - Check in the game client: Rocket, grenade, turret cannon and beam missile visuals; Turret beams are cast from Heimerdinger extra slots 11/12; Turret models: HeimerTYellow is now H-28G, HeimerTBlue the Apex.
   - Audit claims below that testing or code reading disproved: SetPARCostInc cannot restore mana: the engine clamps cost at 0.
 - [x] **Passive — Techmaturgical Repair Bots (`HeimerdingerPassive` / `TechmaturgicalRepairBots`):** Aura granting 15/20/25/30 HP5 (lv 1/6/11/16) to allied champs and Heimer turrets within 1000 range (`HeimerdingerSpells.cs:391-452`). Note: verifies model string `"HeimerTBlue"`/`"HeimerTYellow"`.
@@ -1109,8 +1147,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~863 lines (`Characters/JarvanIV/JarvanIVSpells.cs`)
 - **Overview:** Full Patch 4.20 kit (Martial Cadence, Dragon Strike + E-Q knockup, Golden Aegis, Demacian Standard passive/flag, Cataclysm leap + arena wall + recast collapse). Notable bugs in Cataclysm recast (`TargetExecute` vs `TargetingType.Self`), Cataclysm cooldown timing, unconditional damage on flashed ult targets, shield ignoring true damage, and Martial Cadence dodge/miss/crit handling.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `5c766aff`.
-  - Still open: E flag landing radius is 200 vs ini CastRadius 175 (left); walls still crumble if Jarvan dies after landing (retail unverified).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 6).** Reviewed. Commits: `14708b64`, `7d3cc312`.
+  - Still open: E-Q: after a shield blocks the Q damage, the knock-up of the same cast still lands 0.1 s later; 4.20 behaviour unverified; CanCast is off for the whole leap, so W also waits.
+  - Play-test: (1) Press R and spam Q while flying: the arena must form around the target.
   - Check in the game client: Cataclysm recast button (Self targeting) and cooldown display; E-Q dash animation.
   - Audit claims below that testing or code reading disproved: Martial Cadence cannot crit (it crits, engine applies it; dodge/miss damage already zeroed); Recast collapse risk: Self cast reaches TargetExecute and works.
 - [x] **Passive — Martial Cadence (`JarvanIVMartialCadence` / `JarvanIVMartialCadenceAttack` / `JarvanIVMartialCadenceCheck`):** +10% target current HP physical (max 400), 10/8/6s per-target CD at lv 1/7/13 (`JarvanIVSpells.cs:24-30, 50-81, 845-862`). **Bugs:**
@@ -1145,8 +1184,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~662 lines (`Characters/Jax/JaxSpells.cs`)
 - **Overview:** Patch 4.20 kit with Relentless Assault AS stacks + R 3rd-hit passive, Leap Strike arc, Empower reset, Counter Strike dodge/AoE DR/recast stun, and Grandmaster's Might resistances. Notable bugs: Counter Strike dodges turret/non-champion `DAMAGE_SOURCE_ATTACK` hits, Empower is consumed on/damages turrets, Leap Strike hits globally without tracking/spellshield break, Counter Strike recast triggers `TriggersSpellCasts`, and two unused ExtraSpells deal `BaseAD` instead of `TotalAD`.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `f391889c`.
-  - Still open: Turret attacks are still dodged by Counter Strike: engine rolls dodge for turret attackers (Spell.cs:540).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 7).** Reviewed. Commits: `150b851a`, `aae7c580`.
+  - Still open: Counter Strike still dodges turret shots (engine: Spell.cs GetHitResultForTarget rolls dodge for turrets).
+  - Play-test: (1) Press E, wait 1 second, press E again with almost no mana: the stun must go off and cost nothing; (2) Leap with Q and press Ravenous Hydra in the air: he must land on the target with both damages; (3) Leap into an enemy knock-up: no Q damage, and Empower (W) stays ready.
   - Check in the game client: Q leap animation and a CC-broken leap; E pop animation.
   - Audit claims below that testing or code reading disproved: JaxEmpowerAttack/JaxRelentlessAttack BaseAD does not drop bonus AD (physicalDamageRatio=1 adds it); Q dealing damage regardless of distance matches the original converted script (hits on arrival).
 - [x] **Passive — Relentless Assault (`JaxPassive` / `JaxRelentlessAssaultAS`):** +4/6/8/10/12/14% AS/stack (lv 1/4/7/10/13/16), max 6 stacks, 2.5s dur (`JaxSpells.cs:474-490, 549-648`). Matches Patch 4.20.
@@ -1204,8 +1244,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~750 lines (`Characters/Jinx/JinxSpells.cs`)
 - **Overview:** Patch 4.20 kit with Get Excited! (+175% decaying MS), Switcheroo!, Zap!, Flame Chompers!, and Super Mega Death Rocket!. **Critical bug:** `JinxQAttack` (Fishbones rockets) deals **`GetBaseAttackDamage(owner)` instead of `GetTotalAttackDamage(owner)`**, stripping 100% of bonus AD and crit scaling from every rocket attack. Also leaks two static collections and lacks several spell-shield/ward/CC-clobber guards.
 - **Status:** Has major gaps (critical Q damage bug)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `468222c3`.
-  - Still open: Whether Pow-Pow stacks / Fishbones splash apply on structures was left as is; dodge/miss guards on Q are compiled only.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 2).** Reviewed. Commits: `5d3c0cee`, `e568400e`, `c00df326`.
+  - Play-test: (1) Die with rockets on, respawn, attack: the minigun gains attack speed; (2) Zap (W) stops at the first enemy; (3) Get a kill: speed boost.
   - Check in the game client: Zap! and rocket visuals; Flame Chompers dummies (TestCube) not visible; W/E/R wind-up animations.
   - Audit claims below that testing or code reading disproved: Fishbones rockets keep bonus AD and crit (raw 448.9 = 2x224.4); Q toggle cooldown is already enforced (refused at 0.95s); unconditional SetCanMove/SetRevealSpecificUnit are buff-scoped now; W and E already have their wind-up.
 - [x] **Passive — Get Excited! (`Jinx_passiveMarker` / `Jinx_passiveKill`, `CharScriptJinx`):** 3s marker on enemy champion, turret, or inhibitor; grants 4s decaying +175% MS (`JinxSpells.cs:654-750`). Matches Patch 4.20 (no AS yet). **Minor:** `OnDealDamage` doesn't check `target.Team != owner.Team`.
@@ -1260,7 +1300,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~557 lines (`Characters/Karma/KarmaSpells.cs`)
 - **Overview:** Patch 3.5-rework kit (Gathering Fire, Inner Flame / Soulflare, Focused Resolve / Renewal, Inspire / Defiance, Mantra). Numbers match Patch 4.20 INIs, but **Q uses a fake cast-time line scan + timer instead of real `KarmaQMissile`/`KarmaQMissileMantra` missiles**, W does not reveal the tethered target, Q slow is additive instead of multiplicative, and Gathering Fire doesn't guard against dodged/missed AAs.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `8fde4d02`.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 4).** Reviewed. Commits: `6ecf439e`, `11d647ca`.
+  - Play-test: (1) R then Q leaves a circle that explodes; (2) W roots the enemy if they stay close for two seconds, and breaks if they run away; (3) R then E shields nearby allies.
   - Check in the game client: Q missile, impact and Soulflare visuals; W True Sight on a stealthed tethered target.
   - Audit claims below that testing or code reading disproved: Missile width in the data is 60 (80 with Mantra); 90 is the LineWidth of KarmaQ, not the missile.
 - [x] **Passive — Gathering Fire (`KarmaPassive`):** -2s Mantra CD per spell hit on enemy champions, -1s per AA on enemy champions (`KarmaSpells.cs:251-285`). **Bug:** `OnHitUnit` (`KarmaSpells.cs:274-280`) does not check `hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss` (grants refund on dodge/blind).
@@ -1361,8 +1402,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~324 lines (`Characters/Kayle/KayleSpells.cs`)
 - **Overview:** Very clean, small Patch 4.20 script (post-4.11 E ratio 0.25 AP) covering Holy Fervor, Reckoning, Divine Blessing, Righteous Fury splash, and Intervention. Notable real bugs: `JudicatorRighteousFuryAttack` lacks dodge/miss, crit, and `ObjBuilding`/`IsWard` guards; `JudicatorHolyFervor.OnHitUnit` lacks `damageSource == ATTACK` and dodge/miss checks; `JudicatorRighteousFury.OnUpdateStats` repeatedly calls `OverrideAutoAttack`; and `JudicatorIntervention.OnDeactivate` unconditionally disables invulnerability.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `e0d3ae27`.
-  - Still open: Engine: R on an ally out of range walks there and does not cast (Spell.cs:1212 treats AlwaysSelf as self only).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 7).** Reviewed. Commits: `22868a07`, `48286279`.
+  - Still open: Engine: R on an ally out of range walks there but does not cast (ObjAIBase.cs:1260 checks IsValidTarget, where AlwaysSelf means self only, Spell.cs); The lab cannot tell whether the client lets R target an ally; the server accepts it in range.
+  - Play-test: (1) Ult an ally in range, then one out of range; (2) Attack one champion 5 times and look at their armor: it must drop by 15 %, not more; (3) Attack with E on: ranged missile and splash on units nearby.
   - Check in the game client: E ranged attack missile and flaming sword visuals; R on allies (in and out of range).
   - Audit claims below that testing or code reading disproved: E does not lose crits (crit verified); OnHitUnit only fires for basic attacks, no DAMAGE_SOURCE_ATTACK guard needed; R OnDeactivate SetInvulnerable(false) is buff-scoped and does not strip other invulnerability; Missed real bug: E primary damage counted bonus AD twice.
 - [x] **Passive — Holy Fervor (`JudicatorHolyFervor` / `JudicatorHolyFervorDebuff`):** -3% Armor & MR per stack (max 5, 5s) on champions (`KayleSpells.cs:268-308`). **Bugs:**
@@ -1392,8 +1434,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~691 lines (`Kennen/KennenSpells.cs`)
 - **Overview:** Core Q/W/E/R/Passive mechanics and Patch 4.20 numbers match INI data (`KennenShurikenHurlMissile1`, `KennenBringTheLight`, `KennenLightningRush`, `KennenShurikenStorm`). Main defects are W passive wasted on turrets, E dealing half damage to jungle monsters instead of minions only, missing post-damage death guards before mark/stun/energy, unconditional `SetCanAttack(true)` on E end, and heavy mark-application duplication.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `2efcb68e`.
-  - Still open: E cooldown starts when the rush ends (unverified for 4.20, kept); KennenShurikenHurl1 and KennenMegaProc stubs left.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 5).** Reviewed. Commits: `26430975`.
+  - Still open: R: a spell shield blocks only one bolt.
+  - Play-test: (1) Three marks stun, a second stun soon after is shorter; (2) E: press again to stop early; he can attack again; (3) R: storm hits people around him while he moves.
   - Check in the game client: mark particles; E form visuals.
   - Audit claims below that testing or code reading disproved: OnHitUnit is attack-only, no guard needed; missing IsDead checks were harmless.
 - [x] **Passive — Mark of the Storm (`KennenMarkOfStorm`):** 6.25s mark, 1.0s stun (0.5s diminished within 7s), +25 Energy on 3rd mark match 4.20 (`KennenSpells.cs:23-28,73-91`). Note: Patch 4.20 passive did not deal bonus damage (`Kennen.ini`'s `Passive1Desc` is stale). Bug: mark/stun/energy logic is duplicated 6 times across Q, ExtraSpell1, W, E, R, and `CharScriptKennen` with inconsistent guards. `KennenMarkOfStorm` creates persistent `kennen_mos1/2.troy` particles with `TeamId.TEAM_UNKNOWN` (properly removed on deactivate, `KennenSpells.cs:316-346`).
@@ -1439,8 +1482,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~670 lines (`KogMaw/KogMawSpells.cs`)
 - **Overview:** Full Patch 4.20 kit including Q skillshot rework, W range/max-HP proc, E trail, R escalating cost/champ bonus, and passive zombie. Contains one **severe gameplay-breaking bug** in W's AA override (`GetBaseAttackDamage` drops all bonus AD), plus static per-owner dictionaries that leak and collide on rapid casts, and missing `BreakSpellShields` on Q/E/R.
 - **Status:** Needs fixes (1 critical bug)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `38f53d9e`.
-  - Still open: Q and E wind-up is restored by another commit (SpellCast/BotShot lines untouched here); static QHit/EHit/ELastNode left: no observable fault at these cooldowns; Void Ooze range is 1500 from the .ini (script clamp says 1200): not verified against 4.20.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 2).** Reviewed. Commits: `6b243606`, `6aac5480`.
+  - Still open: A shield blocks E's hit, but standing in the ooze afterwards still slows.
+  - Play-test: (1) Die: walk for 4s, then explode, then a normal respawn; (2) W on: longer range and extra damage on attacks; (3) Cast R several times: mana cost goes up each time.
   - Check in the game client: Icathian Surprise zombie movement, visuals and death screen; Void Ooze trail.
   - Audit claims below that testing or code reading disproved: W keeps bonus AD (physical ratio adds it); the real bug was +100% AP on the attack; Q already flies 1000 (missile CastRange), the 975 clamp has no effect; R cost buff does not clobber anything observable.
 - [x] **Passive — Icathian Surprise (`KogMawIcathianDisplay` / `KogMawIcathianSurprise`):** 4s untargetable/invulnerable zombie ramping to `+40%` MS and exploding for `100 + 25*lvl` true damage matches 4.20 (`KogMawSpells.cs:310-370`). Bug: `OnDeactivate` (`KogMawSpells.cs:343-370`) explodes and calls `ForceDead(owner)` even if `!expired` (no `if (exploded)` guard).
@@ -1463,8 +1507,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~741 lines (`Leblanc/LeblancSpells.cs`)
 - **Overview:** Full Patch 4.20 kit with Q mark triggers, W/RW dash+return pad swapping, E/RE tether+root, dynamic R Mimic swapping, and Mirror Image clone. Real bugs: **E and RE share the same buff with `REPLACE_EXISTING` (breaking the classic E→RE double chain)**, W/RW use timers with no dash-completion/interruption check, missing `BreakSpellShields` on all damaging spells, dead-target double-hits after `TriggerMarks`, and unconditional `SetCanMove(true)` on root expiry.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `2105ed4f`.
-  - Still open: E tether breaks at 1000 (CB script says 865): unverified, unchanged; W blast radius 250 (plan says 260, ini CastRadius 220): unchanged; Clone has no AI of its own.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 6).** Reviewed. Commits: `c33177a0`, `7e14ee5f`.
+  - Still open: Summoner spells are also blocked during the W dash (0.4 s at most); 60 s passive cooldown icon not checked in the client.
+  - Play-test: (1) Press Q in the middle of W: the dash must finish and its damage must land; Q works right after; (2) Let her fall below 40 % health and look from the enemy side: nothing may mark the clone.
   - Check in the game client: E/RE tether beam particles (LeBlanc_Base_E_chain / RE_chain); R button cooldown and mimic icons now that R spells are no longer taken from extra slots; Clone visuals.
   - Audit claims below that testing or code reading disproved: Team and building guards on Q/E/RQ/RE are unnecessary: spell flags already exclude allies and turrets; SetCanMove(true) on root expiry no longer clobbers other CC (engine fixed).
 - [x] **Passive — Mirror Image (`LeblancPassive` / `CharScriptLeblanc`):** Drops below `40%` HP → `1s` stealth, `60s` CD, `8s` zero-damage clone with matching HP% (`LeblancSpells.cs:465-486,706-740`). Minor gap: clone has no wander/flee AI script and cannot be Alt-right-click-scripted explicitly beyond default `CloneUnitPet`.
@@ -1509,8 +1554,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~607 lines (`Leona/LeonaSpells.cs`)
 - **Overview:** Clean Patch 4.20 implementation of Sunlight, Q stun, W armor/MR + delayed explosion/extension, E line dash/root on last champ, and R center-stun/outer-slow. Main defects: Q deals bonus magic damage to buildings, W snapshots bonus resistances (double-counting its own `LeonaSolarBarrier2` on recast), E lacks root/CC/distance/death safety checks before dashing, and static `ZenithLastChamp` leaks/collides.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `2f4ad082`.
-  - Still open: E: rooted/stunned Leona still dashes when the blade ends; no max-distance guard if the target blinks (4.20 rule not confirmed).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 7).** Reviewed. Commits: `6dbc2dc9`, `1649319d`.
+  - Still open: A rooted Leona still dashes when the blade ends; the original script has no check either; Q bonus damage on turrets not confirmed for 4.20.
+  - Play-test: (1) Hit a champion with E and press R while flying: she must arrive and the R must land; (2) Use R on Sivir with her shield up: no damage, no stun.
   - Check in the game client: R flare particle timing.
   - Audit claims below that testing or code reading disproved: Q lacks DAMAGE_SOURCE_ATTACK guard: engine only raises OnHitUnit for attacks; Q bonus damage on turrets kept (believed correct; not verified); W double-count not reachable: cooldown outlasts W plus extension; flat resist at no bonus stats measured exactly 60; static ZenithLastChamp is keyed by owner and E cooldown prevents overlap.
 - [x] **Passive — Sunlight (`LeonaSunlight`):** `20 + 15 * ((lvl - 1) / 2)` (`20..140`) for `3.5s`, procced only by allied champions, attributes dmg to ally + assist marker to Leona (`LeonaSpells.cs:30-34,277-295`). Matches 4.20.
@@ -1599,8 +1645,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~688 lines (`Lux/LuxSpells.cs`)
 - **Overview:** Patch 4.20 kit numbers match INI data (`LuxLightBinding`, `LuxPrismaticWave`, `LuxLightStrikeKugel`, `LuxMaliceCannon`). Major defects: **W calls `RemoveShield` which wipes ALL shields on the target**, E spawns instantly without its travel missile or vision reveal, static `BindingContexts`/`ShieldContexts` leak/collide on rapid casts, and R unconditionally re-enables movement on deactivate.
 - **Status:** Needs fixes (1 critical bug)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `561746e7`.
-  - Still open: per-cast static contexts kept (keyed by caster, casts cannot overlap); E radius 350 kept (ini CastRadius 275).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 5).** Reviewed. Commits: `102872bc`.
+  - Still open: A stun during the 0.5 s R cast does not stop the beam; dying does.
+  - Play-test: (1) W: the shield wand flies out and comes back, shielding allies both ways; (2) E: throw it, then press E again to detonate; also let it run out by itself; (3) R: she stands still while casting and the beam hits everyone in the line.
   - Check in the game client: E flight, vision, toggle icon and detonation; W wand out and back; R wind-up.
   - Audit claims below that testing or code reading disproved: P: OnHitUnit only fires for DAMAGE_SOURCE_ATTACK, no guard needed; RemoveShield wipe already fixed in engine.
 - [x] **Passive — Illumination (`LuxIlluminatingFraulein` / `CharScriptLux`):** `10 + 8*lvl + 0.2 AP` bonus magic dmg, `6s` duration match 4.20. Bug: `CharScriptLux.OnHitUnit` (`LuxSpells.cs:664`) lacks `damageSource == DAMAGE_SOURCE_ATTACK` guard.
@@ -1623,8 +1670,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~527 lines (`Malphite/MalphiteSpells.cs`)
 - **Overview:** Solid Patch 4.20 numbers matching INI data (`SeismicShard`, `Obduracy`, `Landslide`, `UFSlash`), with no static mutable state. Real bugs: **Passive calls `RemoveShield` which wipes ALL shields on Malphite**, W's AA override breaks crits/lifesteal, Q's MS steal drops when the target dies, R's `OnDeactivate` can whiff damage/knockup if `OnMoveEnd` fires without `OnMoveSuccess`, and multiple missing `IsBuilding`/`IsDead`/`BreakSpellShields` guards.
 - **Status:** Needs fixes (1 critical bug)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `8ba107f5`.
-  - Still open: R radius 300 kept (Riot's script; ini CastRadius 270); stunned targets still slide 40 units (Riot's script uses a random point).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 5).** Reviewed. Commits: `a941eab8`.
+  - Still open: R lands with a radius of 300 (Riot script) instead of the data value 270; Lee Sin's R still kicks him out of his R (Lee Sin's script, not touched).
+  - Play-test: (1) Passive: the shield is back after 10 s without damage and after a respawn; (2) R: dash into a group while someone tries to stun you; it must still land.
   - Check in the game client: R dash animation and knockup arc; W glow and attack animation.
   - Audit claims below that testing or code reading disproved: W AA override does crit (measured raw 558 = 2x); E does not hit turrets; R does not whiff on a clamped dash (ends as success); RemoveShield wipe already fixed.
 - [x] **Passive — Granite Shield (`MalphiteShield` / `MalphiteShieldEffect`):** `10%` max HP shield, `10s` out-of-combat recharge match 4.20. **CRITICAL BUG:** `MalphiteShieldEffect.OnDeactivate` (`MalphiteSpells.cs:416`) calls `RemoveShield(owner, shieldHealth, true, true)` -> `Functions.cs:2027` zeroes out ALL physical+magical shields on Malphite (Barrier, Locket, etc.) when Granite Shield breaks.
@@ -1646,8 +1694,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~726 lines (`Malzahar/MalzaharSpells.cs`)
 - **Overview:** Patch 4.20 kit numbers match INI data (`AlZaharCalloftheVoid`, `AlZaharNullZone`, `AlZaharMaleficVisions`, `AlZaharNetherGrasp`). Contains **3 severe bugs**: W and E mix `GetGameTime()` (seconds) with `ExecutePeriodically` (milliseconds) causing instant double-ticks (extra tick of damage!), and grown Voidling calls `IncPercentPhysicalDamageMod`, which multiplies **bonus AD only** (`Functions.Stats.cs:35-38`, not total AD) plus flat +15 Armor instead of +50%. Missing `BreakSpellShields` on E/R, `IsBuilding` guards on Q/W/E spread, and `APBonusDamageToTowers`/`ChampionChampionDelta` on spawn.
 - **Status:** Needs fixes (3 critical bugs)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `4c3dd71a`.
-  - Still open: Voidling attack (CBProject-Converted) is PROC damage so it cannot damage wards; script now retargets off wards.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 4).** Reviewed. Commits: `3d72f3dc`, `d9639f8f`.
+  - Play-test: (1) Kill a minion that has your E on it: the E jumps to the next enemy; (2) Every fourth ability summons a voidling; let it kill a ward; (3) R holds the enemy still until it ends or you move.
   - Check in the game client: Voidling retargeting and growth visuals; R channel ending on cleanse.
   - Audit claims below that testing or code reading disproved: E/W/Q do not hit turrets (spell flags exclude them); Voidling +15 armor already equals +50% of its 30 armor; Q cast range is handled by the engine (walks into range); W cast-time double tick: fixed via seconds helper and tick caps.
 - [x] **Passive — Summon Voidling (`AlZaharSummonVoidling` / `AlZaharVoidling`):** 4th spell summons `21s` Voidling (`200 + 50*lvl HP`, `20 + 5*lvl AD`). **CRITICAL BUG:** `AlZaharVoidling.OnUpdateStats` (`MalzaharSpells.cs:326`) calls `IncPercentPhysicalDamageMod(owner, 0.5f)`, which in `Functions.Stats.cs:35-38` calls `AttackDamage.IncPercentBonus(0.5f)` — multiplying **bonus AD only**, not total AD (so a Voidling with 0 bonus AD gets +0 AD). Also line 327 gives flat `+15f` Armor instead of `+50%` Armor (contradicting its own comment). `AlZaharSummonVoidling.Instances` (`MalzaharSpells.cs:279`) is a static dictionary (cleaned on `OnDeactivate`, not on game reset).
@@ -1670,8 +1718,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~839 lines (`Maokai/MaokaiSpells.cs`)
 - **Overview:** Patch 4.11+ Vengeful Maelstrom rework and all 4.20 numbers match INI data (`MaokaiTrunkLine`, `MaokaiUnstableGrowth`, `MaokaiSapling2`, `MaokaiDrain3`), with no static mutable state. Real bugs: **R toggle-off charges 40 mana again**, **R checks `target is BaseTurret` instead of `attacker` so it reduces turret damage by 20%**, R and Passive sensors use `RENEW_EXISTING` (breaks mirror matches), and missing `IsBuilding` guards on Q/E/R.
 - **Status:** Needs fixes (2 critical R bugs)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `45b43012`.
-  - Still open: W travels by per-tick teleport instead of a real dash (works headless; look in client).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 5).** Reviewed. Commits: `351e7718`, `5905c148`.
+  - Still open: E: a spell shield blocks the landing but not the later sapling explosion.
+  - Play-test: (1) W: roots into the target, also when it walks away; (2) R: switch it on, then off again: damage at the end and the cooldown starts; (3) R: die while it is on; after respawn the button must be the normal R.
   - Check in the game client: W travel visuals; R toggle icon and aura; E toss.
   - Audit claims below that testing or code reading disproved: sensors are not broken in mirrors (stacksExclusive already true); OnHitUnit is attack-only, no guard needed; Q/E/R do not hit turrets.
 - [x] **Passive — Sap Magic (`MaokaiSapMagicPass` / `MaokaiSapMagicSensor`):** 5 nearby casts (1400 range) → next AA heals `7%` max HP (`MaokaiSpells.cs:264-334`) matches 4.20. Bugs: `MaokaiSapMagicSensor` uses `BuffAddType.RENEW_EXISTING` (`MaokaiSpells.cs:303`), so in a mirror match only one Maokai receives charges; `OnHitUnit` (`MaokaiSpells.cs:317`) lacks `damageSource == DAMAGE_SOURCE_ATTACK` guard; `readyFx` isn't removed in `OnDeactivate`. ExtraSpell2 (`MaokaiSapMagicMelee`, `MaokaiSpells.cs:222`) is an unused stub AA.
@@ -1697,8 +1746,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~667 lines (`MasterYi/MasterYiSpells.cs`)
 - **Overview:** Patch 4.20 kit numbers match INI data (`AlphaStrike`, `Meditate`, `WujuStyle`, `Highlander`). Contains **3 real gameplay bugs**: **E passive +10% AD calls `IncPercentPhysicalDamageMod`, which multiplies bonus AD only (not total AD)**, **E active true damage applies to turrets/buildings**, and **W reduces true damage** (plus leaks `Meditate_eff.troy` particles every tick). Double Strike also omits on-hit effects on the 2nd hit, and static `ScriptedAttack` bool is global.
 - **Status:** Needs fixes (3 significant bugs)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `7c57931a`.
-  - Still open: Attack Speed slow immunity on Highlander not added (4.20 behaviour unconfirmed); Alpha Strike crit bonus stays a flat +60% total AD.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 4).** Reviewed. Commits: `3b3d8970`, `3a73c4f7`.
+  - Still open: If the Alpha Strike target dies just as the dash starts, the cast is lost.
+  - Play-test: (1) Q hits up to four enemies and Yi reappears next to the target; (2) Every fourth attack strikes twice; (3) E adds true damage to attacks.
   - Check in the game client: Double Strike animation on the fourth attack; Meditate heal particle; Wuju Style on turrets (lab turrets take no attack damage).
   - Audit claims below that testing or code reading disproved: Static ScriptedAttack flag is synchronous, not a mirror-match bug; Teleporting to a dead Alpha Strike primary is normal behaviour; Meditate turretHit cannot interleave.
 - [x] **Passive — Double Strike (`MasterYiPassive` / `DoubleStrike`):** Every 4th AA strikes twice (`50%` AD 2nd hit, scales with crit, procs E true dmg, reduces Q CD by `1s`) (`MasterYiSpells.cs:320-353,540-575`). Bugs: 2nd strike does **not** apply on-hit effects (BotRK/Hydra/Feral Flare/etc.); E true damage inside `DoubleStrike.OnActivate` (`MasterYiSpells.cs:333-341`) hits **turrets/buildings**; `CharScriptMasterYi.OnHitUnit` (`MasterYiSpells.cs:604`) reduces Q CD even on `HIT_Dodge`/`HIT_Miss`; uses global `public static bool ScriptedAttack` (`MasterYiSpells.cs:100`).
@@ -1743,7 +1793,7 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~590 lines (`Mordekaiser/MordekaiserSpells.cs`)
 - **Overview:** Patch 4.20 base numbers match INI data (`MordekaiserMaceOfSpades`, `MordekaiserCreepingDeathCast`, `MordekaiserSyphonOfDestruction`, `MordekaiserChildrenOfTheGrave`), **but has major gaps and bugs**: R is missing the entire **+20% target AP/AD buff, enhanced ghost stats, and R-reactivate ghost control** (while keeping an unported legacy Sunfire/slow/heal ghost aura), `Leech` heals for **pre-mitigation** damage, W can be cast on **enemies**, Q uses a **global static `QSplash`**, and Q/E/R lack `BreakSpellShields`/`IsBuilding`/blind guards.
 - **Status:** Has major gaps
-- **Progress (2026-12-25): On sandbox, awaiting play-test.** Commits: `d7ceb852`, `a89b501b`.
+- **Progress (2026-12-25): On `main`, awaiting play-test.** Commits: `d7ceb852`, `a89b501b`.
   - Still open: R ghost's 'enhanced stats' not implemented: the 4.20 numbers could not be confirmed; Q damage ratio uses total AD; 4.20 Data Dragon labels it bonus AD (and 1.65 when alone): needs a decision.
   - Check in the game client: R recast and alt+right-click ghost control; R slot icon swaps to the ghost command and back; E hit particle; Removed ghost Sunfire/slow/heal aura.
   - Audit claims below that testing or code reading disproved: The passive's damage source filter already excludes item procs and Ignite.
@@ -1773,8 +1823,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 426 lines (`Morgana/MorganaSpells.cs`)
 - **Overview:** Core 4.20 kit numbers match `DarkBindingMissile.ini`, `TormentedSoil.ini`, `BlackShield.ini`, and `SoulShackles.ini`, and all `.troy` files exist. However, R tether break range is drastically too short (625 vs 1050), W ticks at 1s instead of 0.5s, and E Black Shield has CC-blocking gaps and wipes all magic shields on deactivate.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `c13765e0`.
-  - Still open: R reveal of tethered targets not added (4.20 behaviour unverified); Black Shield FLEE/POLYMORPH block is compiled only.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 4).** Reviewed. Commits: `fc2149e6`, `17297908`.
+  - Still open: Open question for the user: R tether range stays at 625.
+  - Play-test: (1) R: enemies who stay close are stunned at the end, those who run away are not; (2) E on an ally stops stuns and magic damage; (3) W hurts more on wounded enemies.
   - Check in the game client: Tormented Soil pool after Morgana dies; Soul Shackles beam.
   - Audit claims below that testing or code reading disproved: R break range 1050: the League wiki lists tether radius 625 and no patch changing it, so 625 was kept; Black Shield must not require shieldHealth > 0: the spell that breaks the shield should still have its CC blocked; RemoveShield wipe already fixed in the engine.
 - [x] **Passive — Soul Siphon (`EmpathizeAura`):** Correct 10/15/20% spell vamp at levels 1/7/13 (`MorganaSpells.cs:369-405`).
@@ -1797,7 +1848,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 576 lines (`Nami/NamiSpells.cs`)
 - **Overview:** Complete kit structure with matching ExtraSpell slot indices (`ExtraSpell1=NamiRMissile`, `ExtraSpell4/5=NamiWMissileEnemy/Ally`, `ExtraSpell6=NamiQMissile`) and accurate 4.20 numbers. Real bugs include W bounce range cut nearly in half by `.ini` `BounceRadius=375`, shared static W bounce hit-list across casts, Q using a fast targeted `TestCube` dummy minion with no cleanup/timeout, almost no Q/W/R VFX, and missing building/self-haste guards.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `0be79a62`.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 3).** Reviewed. Commits: `4d6cf2ec`, `ac6710f4`.
+  - Play-test: (1) Q an enemy: bubble and stun; (2) W with an ally and enemies near: each is hit or healed once; (3) E on an ally who then attacks.
   - Check in the game client: Q indicator/pop/debuff, W hit, R hit and passive particles; W bounce range 725 feel (unverified against a 4.20 source; data says 375/450).
   - Audit claims below that testing or code reading disproved: NamiQ already had the 0.7s fixed travel time (MissileFixedTravelTime); global CC flag reset no longer applies (buff-scoped flags).
 - [x] **Passive — Surging Tides (`Nami_passive` / `SurgingTides`):** Grants `+40 (+0.1 AP)` MS decaying in 4 steps over 1.5s using `lifeTime` (`TimeElapsed`, `NamiSpells.cs:357`). **Gap:** `NamiR` skips `target == owner` (`NamiSpells.cs:305`), so Nami doesn't receive Surging Tides when her own wave starts at her position.
@@ -1821,8 +1873,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 552 lines (`Nasus/NasusSpells.cs`)
 - **Overview:** Faithful 4.20 kit numbers matching all four `.ini` files and valid particles. Concrete bugs: Q grants stacks using pre-mitigation damage (awards free stacks on non-lethal hits), Q lacks its +25 attack range, W uses additive instead of multiplicative slow, and R converts pre-mitigation aura damage into bonus AD.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `55367a1b`.
-  - Still open: bot auto-Q silence check and Sheen publish are compiled only.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 3).** Reviewed. Commits: `d402ea80`, `ae63fad8`.
+  - Still open: R aura does not break spell shields; A crit also multiplies the Q stack bonus: not confirmed for 4.20.
+  - Play-test: (1) Last-hit with Q and watch the stacks grow; (2) Put E under a group of minions; (3) R in a fight: he grows and drains nearby enemies.
   - Please confirm: bot auto-Q last hit helper.
   - Check in the game client: Q range and stack counter tooltip.
 - [x] **Passive — Soul Eater (`NasusPassive`):** Correct `10/15/20%` life steal at lvls `1/7/13`. **Bugs:** `QStacks` is a static `Dictionary<uint, int>` (`NasusSpells.cs:176`, reset on `OnActivate`, never removed on disconnect); bot last-hit helper inside `OnHitUnit` (`NasusSpells.cs:206-223`) doesn't check `GetCanCast(nasus)`/silenced and bypasses `OnSpellCast` (no Spellblade/Sheen proc).
@@ -1892,8 +1945,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 727 lines (`Nocturne/NocturneSpells.cs`)
 - **Overview:** Full 4.20 kit with accurate `.ini` values and valid `.troy` particles. Several real bugs: E deals 5 ticks (125% damage) instead of 4 and has no tether beam particle; W `OnPreDamage` blocks all damage types during the brief `willRemove` window; R dash lacks knockup/knockback/flee/polymorph immunity and has no timeout-impact fallback; Q shares `lastTrailPos` across casts and leaks `DuskTrails`.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `c41b8ef8`.
-  - Still open: E fear: engine flee movement not verified; E deals its first quarter at cast (t=0, 0.5, 1.0, 1.5); R nearsight does not remove shared ally vision (engine).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 6).** Reviewed. Commits: `7f330784`, `60422279`.
+  - Still open: R's near sight is not blocked by a spell shield; unverified; Fear movement cannot be tested headless (the lab pauses AI).
+  - Play-test: (1) With W up take a basic attack, then a spell: the attack hurts, the spell does not, and he gains attack speed; (2) E someone for 2 seconds: they must run away.
   - Check in the game client: tether beam between the two units; feared target's movement; W block effect.
   - Audit claims below that testing or code reading disproved: E deals 5 ticks (measured 4); Q shared lastTrailPos matters (casts cannot overlap); the audit missed that Q hit nothing.
 - [x] **Passive — Umbra Blades (`CharScriptNocturne`, `NocturneUmbraBlades`, `NocturneUmbraBladesAttack`):** Matches `1.2x total AD` AoE (`360f`), `10/18/26` heal/target (lvl 1/7/13), 10s CD with -1s per AA. Minor: doesn't skip wards (only `IsBuilding`), doesn't check `owner.Stats.IsDead` inside `OnHitUnit`.
@@ -1916,8 +1970,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 5 files, 580 lines (`Nunu/CharScriptNunu.cs`, `NunuQ.cs`, `NunuW.cs`, `NunuE.cs`, `NunuR.cs`)
 - **Overview:** Clean split structure reading from 4.20 `.ini` data; all four spell numbers and `AbsoluteZero2` recast swap match Patch 4.20 (including `ApplyDamage`'s `spellDamageRatio` argument on R, verified in `Functions.cs:594`). Real issues: **missing particle `Consume_tar.troy`** (real file is `yeti_Consume_tar.troy`), Visionary counts dodged/missed autos, Consume's `Other` buff procs on turrets/buildings, and E passes a latent `physicalDamageRatio: 1`.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `dae3e072`.
-  - Still open: Turret/ward guard on the Well Fed proc is compiled only (lab turrets take no attack damage).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 4).** Reviewed. Commits: `850e4fcc`.
+  - Still open: Engine: killing Nunu during R with the lab's kill command throws an error; a death by a real attack works.
+  - Play-test: (1) Hold R for the full time, then try stopping it early: less damage; (2) Q on a minion heals Nunu; (3) E slows the target.
   - Check in the game client: Consume target particle yeti_Consume_tar.troy; R channel visuals.
   - Audit claims below that testing or code reading disproved: P: ManaCostIncrease overwrite has no practical effect (nothing else changes Nunu's costs); left as is.
 - [x] **Passive — Visionary (`CharScriptNunu.cs`, `Visionary_Counter`, `Visionary`):** Free spell after 5 AAs, skips `AbsoluteZero2`. **Bugs:** `OnHitUnit` (`CharScriptNunu.cs:14`) doesn't guard `HitResult.HIT_Dodge`/`HIT_Miss` (blinded/missed autos grant stacks); `ApplyFreeSpellCosts` / `OnDeactivate` (`CharScriptNunu.cs:83-116`) unconditionally overwrite `ManaCostIncrease` via `SetPARCostInc(..., 0)` (could clobber other cost modifiers).
@@ -1940,7 +1995,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 768 lines (`Olaf/OlafSpells.cs`)
 - **Overview:** Deliberate **custom rework** on top of 4.20 base stats: Q stays grounded and swaps slot 0 to `OlafAxeRecall` for free recall (confirmed in-game; `OLAF_RECALL` test switches removed in `172471eb`), E dropped the stuck `olaf_recklessStrike_cas.troy` axe (`07352ef0`) and spawns `olaf_recklessSwing_tar_02.troy` + `olaf_recklessSwing_tar.troy` (`OlafSpells.cs:435-438`), and R adds a 6-strike lightning storm. Good state hygiene (`ConditionalWeakTable`). Remaining items: HP self-cost subtracts from `TotalHeal` stats, and W `OnHeal` misses HP5 regen.
 - **Status:** Solid baseline (custom rework; Q recall confirmed in-game)
-- **Progress (2026-12-25): Not started.**
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 8).** Tested headless; no separate review. Commits: `7b709577`.
+  - Still open: Vicious Strikes does not raise natural health regeneration (it did in 4.20).
+  - Play-test: (1) Throw Q, press Q again: the axe visibly shakes for a second before it returns; (2) Walk onto the shaking axe: he picks it up; (3) E: the lightning shows and hurts the target.
 - [x] **Passive — Berserker Rage (`OlafBerzerkerRage`):** `+1%` AS per `1%` missing HP — matches 4.20.
 - [x] **Q — Undertow (`OlafAxeThrowCast`, `OlafAxeRecall`, `OlafAxeThrow`, `OlafAxePickup`):** Matches `70-250 + 1.0 bonus AD`, `29-45%` slow (`1.5-2.5s` by distance), `4.5s` refund, custom grounded-axe recall (`60%` dmg, no slow) via `SwapQ` to `OlafAxeRecall` (client data generated by `OlafClientFiles.cs`), plus watchdog (`OlafKit.Watch`). Confirmed in-game and `OLAF_RECALL` test switches removed in `172471eb`.
 - [ ] **W — Vicious Strikes (`OlafFrenziedStrikes`):** Matches `40-80% AS`, `9-21%` lifesteal, `+1%` healing per `2%` missing HP, `6s`. **Gap:** `AttackableUnit.cs:595` skips `OnHeal` for `AddHealthType.RGEN`, so W does not amplify HP5 regeneration (real 4.20 amplified all healing including regen).
@@ -1960,8 +2017,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 701 lines (`Orianna/OriannaSpells.cs`)
 - **Overview:** Complete 4.20 kit numbers, ball tracking with `1125` leash, and all `.troy` particles exist. Major implementation shortcut: Q and E bypass real missile collision in favor of wide segment checks (`135f`/`115f` vs `.ini` `LineWidth=80`), Q snaps `GroundPos` to the destination immediately (allowing instant W/R at destination while Q is mid-flight), E spawns no missile VFX, R indicator doesn't follow moving carriers, and `OriannaKit.States` leaks `ObjAIBase`/`EffectEmitter` references.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `5984d08c`.
-  - Still open: States dictionary not replaced by ConditionalWeakTable (cosmetic).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 6).** Reviewed. Commits: `0359a786`, `fa357071`.
+  - Play-test: (1) Put the ball on an ally, let the ally die, then use W: it must go off where the ally fell; (2) R on Sivir with her shield up: no damage and no pull.
   - Check in the game client: Ball missile visuals for Q and E, E flight missile (OrianaRedact); Shockwave indicator on the carrier; Red Dissonance field for enemies.
   - Audit claims below that testing or code reading disproved: 135/115 path half-widths are centre-to-centre: about LineWidth 80 plus a unit radius, so kept.
 - [x] **Passive — Clockwork Windup (`CharScriptOrianna`):** Correct `10/18/26/34/42/50` (lvls `1/4/7/10/13/16`) + `0.15 AP`, `+20%` per stack up to 2 (`4s` window), skips buildings (`OriannaSpells.cs:684-695`).
@@ -2047,8 +2104,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 500 lines (`Rammus/RammusSpells.cs`)
 - **Overview:** Matches all four 4.20 `.ini` files with valid `RammusPB`/`RammusDBC` models and `.troy` particles, plus proper Tremors tower damage and W cancel swap. Bugs: Q self-roots Rammus on impact, unconditionally unseals W/E/R on deactivate, and leaves `PowerballHit.troy` non-auto-removing; W reflects on dodges/misses/allies and uses `DAMAGE_SOURCE_SPELLAOE`.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `7ab43a36`.
-  - Still open: W dodge/miss guard compiled only.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 3).** Reviewed. Commits: `11f69b19`, `c9f6ac1c`.
+  - Play-test: (1) Roll into an enemy with Q: short push, then they can move; (2) Use W, cancel it early: it must be on cooldown; (3) R next to a tower: it takes damage.
   - Check in the game client: Powerball collision feel and model swap; W toggle visuals.
   - Audit claims below that testing or code reading disproved: R does not fire a 9th pulse: 8 pulses measured; PowerballHit.troy has a 0.5 s lifetime, it does not persist.
 - [x] **Passive — Spiked Shell (`SpikedShell`):** Converts `25%` of total Armor to bonus AD. Matches 4.20.
@@ -2113,8 +2170,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 586 lines (`Riven/RivenSpells.cs`)
 - **Overview:** Complete 4.20 kit numbers, 3-cast Q with wall-hop, W/E/R1/R2 swap (`ExtraSpell1/4` match `Riven.ini`), and all `.troy` particles exist. One **critical math bug**: R1 calls `IncPercentPhysicalDamageMod(owner, 0.20f)`, which in Chronobreak only multiplies **bonus AD** instead of **total AD** (gives +0 AD with no bonus AD items!). Also Q3 slam uses a fixed `0.28s` timer instead of `OnMoveEnd`, and `RivenKit.States` leaks.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `8a7a3c70`.
-  - Still open: Dummy PrimaryAbilityResourceType.MANA arguments left (harmless).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 4).** Reviewed. Commits: `d8e8b112`, `a25dac57`.
+  - Still open: Q is ready again at once if Riven dies between two Q casts.
+  - Play-test: (1) The third Q leaps and knocks enemies up; (2) Press R twice: the second press sends the wave, stronger on wounded enemies; (3) R comes back within 60 seconds.
   - Check in the game client: Q3 wall hop landing and groundwave; R2 wind-up animation.
   - Audit claims below that testing or code reading disproved: Global SetStunned in knockup/stun buffs is per-buff since the engine fix; Wind Slash wind-up is not missing: RivenIzunaBlade itself casts for 0.25s.
 - [x] **Passive — Runic Blade (`RivenPassiveAABoost`, `CharScriptRiven`):** Correct 3 stacks (`5s`) and `20/25/30/35/40/45/50%` total AD at levels `1/3/6/9/12/15/18` (`0.20f + 0.05f * (lvl / 3)`, `RivenSpells.cs:579`); skips buildings.
@@ -2136,8 +2194,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~629 lines (`Server/Content/Chronobreak-Scripts/Characters/Rumble/RumbleSpells.cs`)
 - **Overview:** Full Patch 4.20 kit implemented (Heat/Danger Zone/Overheat, Flamespitter cone DoT, Scrap Shield + MS, double-cast Electro Harpoon, drag-cast Equalizer). Numbers match `.ini` data, with two concrete E bugs and a minor R overlap limit.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `993466bc`.
-  - Still open: Danger Zone flag shared between harpoons: unreachable, the first missile lands before the second can launch; Starting with empty Heat is compiled only (the lab fills every resource bar itself); Static per-unit state never cleared (no effect within one game).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 4).** Reviewed. Commits: `3993cd83`, `4e01b4bd`.
+  - Still open: The spawn heat workaround was removed; the engine does it.
+  - Play-test: (1) Heat starts empty and falls when you stop casting; (2) At full heat the abilities lock for a few seconds and attacks hit harder; (3) Drag R to choose the direction of the fire line.
   - Check in the game client: Overheat greys/seals abilities and allows a loaded second harpoon; Heat bar empty at game start; Equalizer visuals.
   - Audit claims below that testing or code reading disproved: E per-missile Danger Zone bug cannot happen with cooldowns on; Smoke W/R refusals are Overheat (from the lab's full Heat bar), which starts at 100 and ends after 6s at 0.
 - [x] **Passive — Junkyard Titan (`RumbleHeatSystem`):** Heat gain (+20 Q/W/E1), Danger Zone threshold (>=50), 100-Heat Overheat (6s silence + `20 + 5*lvl + 0.25 AP` magic on-hit, drains ~100 Heat over 6s), and 4s/6.5s decay (10/s then 20/s) are implemented (`RumbleSpells.cs:49-65, 294-370`). Minor: `States` static dict never cleans up on game/disconnect (`RumbleSpells.cs:31`).
@@ -2176,8 +2235,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~602 lines (`Server/Content/Chronobreak-Scripts/Characters/Sejuani/SejuaniSpells.cs`)
 - **Overview:** Patch 4.20 (3.6 rework) kit is implemented across passive, Q, W (AA empower + 4s spin), E, and R (stun on champ hit / slow at max range). Contains real bugs in passive slow-resist math, W spin pulse count, missing spell-shield breaks, and unbounded static tracking.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `d5c900fb`.
-  - Still open: W: a second press is refused (cooldown starts on first cast), so the script's recast-to-spin branch is unreachable; 4.20 behaviour unconfirmed.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 7).** Reviewed. Commits: `780800ac`, `98512c76`.
+  - Still open: W cannot be pressed a second time to start the flail early; 4.20 behaviour not confirmed.
+  - Play-test: (1) Press R in the middle of Q: she must keep charging and stun the target; (2) W, attack, then watch the flail swing 4 times.
   - Check in the game client: W flail visuals.
   - Audit claims below that testing or code reading disproved: W does not crit: engine already crits the override attack (measured 227.3 raw at 100% crit); W 5 pulses: measured exactly 4; static FrostArmorEnd/DetonatedUltMissiles: keyed by ids, bounded per game, left as is.
 - [x] **Passive — Frost (`SejuaniPassive`, `SejuaniPassiveMS`):** +10/15/20/25 Armor (levels 1/7/12/17) and stacking duration up to 8s (`SejuaniSpells.cs:36-48, 344-369`). **Bug:** slow resistance computes `baseMs = 340f + owner.Stats.MoveSpeed.FlatBonus; curMs = GetMovementSpeed(owner); IncFlatMovementSpeedMod(owner, (baseMs - curMs) * slowResist);` (`SejuaniSpells.cs:362-367`), which ignores `PercentBonus` MS items (Boots/Trinity/etc.), reads `MoveSpeed.Total` mid-recalculation (feedback loop across ticks), and re-injects flat MS that gets slowed again instead of applying proper slow resistance.
@@ -2198,8 +2258,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~646 lines (`Server/Content/Chronobreak-Scripts/Characters/Shaco/ShacoSpells.cs`)
 - **Overview:** Patch 4.20 kit is implemented (Backstab, Deceive, Jack In The Box, Two-Shiv Poison passive+active, Hallucinate vanish+clone+explosion). Has a phantom 15% DR on Shaco during R, an unimplemented R recast stub, additive slow stacking, and minor fidelity gaps.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `7dca3633`.
-  - Still open: Box shots are instant, not missiles; Hallucinate still breaks Deceive stealth (Riot's converted script says it should not; unverified, unchanged).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 6).** Reviewed. Commits: `4b491519`, `383f3597`.
+  - Still open: Whether R should break Deceive in 4.20 is unverified.
+  - Play-test: (1) Play Shaco on the red side and let a box attack someone; (2) Use R and look from the enemy side: nothing may mark the clone.
   - Check in the game client: R recast button and clone command cursor; Q crit attack animation; Box arming and attack visuals.
   - Audit claims below that testing or code reading disproved: Verified as phantom: HallucinateFull E3=15 is passed but unused by Riot's script and no patch note gives Shaco damage reduction (removed).
 - [x] **Passive — Backstab (`Backstab`):** +20% damage from behind via `IsBehind(target, owner)` (`ShacoSpells.cs:204-226`). Minor: does not filter `damageSource`, so it also amplifies Ignite/item/proc damage from behind (Patch 4.20 applied to basic attacks and Two-Shiv Poison). Also hosts E's passive slow + non-champion miss chance while E is off cooldown (`ShacoSpells.cs:228-257`).
@@ -2239,8 +2300,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~642 lines (`Server/Content/Chronobreak-Scripts/Characters/Shyvana/ShyvanaSpells.cs`)
 - **Overview:** Full Patch 4.20 kit implemented including Human/Dragon form swapping, Fury system, Twin Bite cleave, Burnout trail, Flame Breath mark, and unstoppable Dragon's Descent leap. Main real bug is Q/W/E cooldowns resetting on form swap.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `61c6a01d`.
-  - Still open: Twin Bite second strike cannot crit (not changed: 4.20 behaviour unverified); ShyvanaKit.States never reset (harmless, keyed by NetId); Fury kept or lost on death in Dragon Form unverified; unchanged.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 6).** Reviewed. Commits: `0c891b8e`, `4f952f7d`.
+  - Still open: CanCast is off for the whole leap, so W and summoner spells also wait for the landing (as in the converted Riot script).
+  - Play-test: (1) Press R and spam E while flying: she must land at the full distance and deal damage; (2) Cast E in dragon form at Sivir with her shield up from far away: only the cone may use up the shield.
   - Check in the game client: R 0.25s wind-up animation and leap; Q/W/E HUD cooldown sweep after form swap; Burnout trail visuals.
   - Audit claims below that testing or code reading disproved: Dragon Twin Bite cleave does not need a building guard: its query flags already exclude turrets/buildings.
 - [x] **Passive — Dragonborn (`ShyvanaPassive`):** +5/10/15/20 Armor & MR at levels 1/6/11/16, doubled in Dragon Form; +1/2/3 Fury per 1.5s and +2 Fury per AA (`ShyvanaSpells.cs:314-358, 577-640`).
@@ -2261,18 +2323,20 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~550 lines (`Server/Content/Chronobreak-Scripts/Characters/Singed/SingedSpells.cs`)
 - **Overview:** Patch 4.20 kit implemented including 4.19+ Goo-Fling root combo and 4.19+ Insanity Potion values (`35/50/80`). Notable bugs in premature Goo-Fling root timing, static `ActivePools` collision/cleanup, missing `CharScriptSinged` standard buffs, and missing `BreakSpellShields`.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed, to-dos not matched.** Not on `sandbox` or `main` yet. Commit: `aa3e67fe`. Poison no longer double-ticks, Fling respects spell shields and roots on landing. The boxes below were left as the audit had them, because this champion has no written result record.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 5).** Reviewed. Commits: `15ca3d08`.
+  - Still open: W lands at once, although the spell data has a flying missile (speed 700).
+  - Play-test: (1) Q: switch on and off, poison ticks steadily; (2) W then E: throwing someone into the glue roots them when they land.
 - [x] **Passive — Empowered Bulwark (`EmpoweredBulwark`):** +25% max Mana as bonus Health (`SingedSpells.cs:186-201`). Matches Patch 4.20.
 - [x] **Q — Poison Trail (`PoisonTrail`, `PoisonTrailCloud`, `PoisonTrailTarget`):** Toggle draining 13 mana/s, spawns invisible `TestCubeRender` clouds every 0.5s / 60 units (3.25s duration, 180 radius), applies `22/34/46/58/70 + 0.3 AP` DPS over 2s (`SingedSpells.cs:15-44, 204-371`). Matches `PoisonTrail.ini`. Note: spawns up to ~7+ hidden minions simultaneously per Singed.
-- [ ] **W — Mega Adhesive (`MegaAdhesive`, `MegaAdhesiveZone`):** 265-radius pool lasting 5s slowing `35/45/55/65/75%` (`SingedSpells.cs:47-85, 374-482`). **Bug:** `ActivePools` is a `static readonly List` with no game-start reset, and `OnDeactivate` deletes by `CasterNetId && Vector3.DistanceSquared(p.Pos, zonePos) < 1f` (`SingedSpells.cs:458`), which can delete a newer pool cast on the same spot.
-- [ ] **E — Fling (`Fling`):** Throws target 550 units behind Singed, deals `80/125/170/215/260 + 0.75 AP` magic dmg (`SingedSpells.cs:88-150`). **Bug:** Checks `MegaAdhesiveZone.IsInsideSingedAdhesive(owner.NetId, landPos)` **immediately at cast time** (`SingedSpells.cs:140-149`) and roots the target mid-air before landing (also wrong if the throw is cut short by a wall or the pool expires mid-flight). Missing `BreakSpellShields(target)`.
+- [x] **W — Mega Adhesive (`MegaAdhesive`, `MegaAdhesiveZone`):** 265-radius pool lasting 5s slowing `35/45/55/65/75%` (`SingedSpells.cs:47-85, 374-482`). **Bug:** `ActivePools` is a `static readonly List` with no game-start reset, and `OnDeactivate` deletes by `CasterNetId && Vector3.DistanceSquared(p.Pos, zonePos) < 1f` (`SingedSpells.cs:458`), which can delete a newer pool cast on the same spot.
+- [x] **E — Fling (`Fling`):** Throws target 550 units behind Singed, deals `80/125/170/215/260 + 0.75 AP` magic dmg (`SingedSpells.cs:88-150`). **Bug:** Checks `MegaAdhesiveZone.IsInsideSingedAdhesive(owner.NetId, landPos)` **immediately at cast time** (`SingedSpells.cs:140-149`) and roots the target mid-air before landing (also wrong if the throw is cut short by a wall or the pool expires mid-flight). Missing `BreakSpellShields(target)`.
 - [x] **R — Insanity Potion (`InsanityPotion`):** +`35/50/80` AP, Armor, MR, MS, HP5, MP5 for 25s (`SingedSpells.cs:153-179, 485-538`). Matches Patch 4.19/4.20!
 - **Extras / Cross-Cutting:** `CharScriptSinged.OnActivate()` (`SingedSpells.cs:544-548`) omits `ChampionChampionDelta` and `APBonusDamageToTowers` (unlike all other champs in this batch). No `ExtraSpell`s in `Singed.ini`. All `.troy` literals valid in `ContentCache.json`.
 - **Pending To-Do:**
-  - [ ] Fix `GetGameTime()` (seconds) mixed with `ExecutePeriodically()` (milliseconds) at `SingedSpells.cs:232, 307, 365, 435` — causes immediate double-ticks (`Functions.CS.cs:19-34`).
-  - [ ] Delay Goo-Fling root check until target lands instead of cast time (`SingedSpells.cs:140-149`), and add `BreakSpellShields(target)` on E.
-  - [ ] Key `MegaAdhesiveZone.ActivePools` by zone entity `NetId` (not position) and clear on game start/disconnect (`SingedSpells.cs:376, 458`).
-  - [ ] Add `ChampionChampionDelta` and `APBonusDamageToTowers` in `CharScriptSinged.OnActivate()` (`SingedSpells.cs:544`).
+  - [x] Fix `GetGameTime()` (seconds) mixed with `ExecutePeriodically()` (milliseconds) at `SingedSpells.cs:232, 307, 365, 435` — causes immediate double-ticks (`Functions.CS.cs:19-34`).
+  - [x] Delay Goo-Fling root check until target lands instead of cast time (`SingedSpells.cs:140-149`), and add `BreakSpellShields(target)` on E.
+  - [x] Key `MegaAdhesiveZone.ActivePools` by zone entity `NetId` (not position) and clear on game start/disconnect (`SingedSpells.cs:376, 458`).
+  - [x] Add `ChampionChampionDelta` and `APBonusDamageToTowers` in `CharScriptSinged.OnActivate()` (`SingedSpells.cs:544`).
 
 ---
 
@@ -2281,8 +2345,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~878 lines (`Server/Content/Chronobreak-Scripts/Characters/Sion/SionSpells.cs`)
 - **Overview:** Patch 4.20 (4.18 VGU) kit implemented cleanly with Glory in Death zombie form, Q charge cone, W max-HP stacking/shield/recast detonation, E shout+kick, and R unstoppable charge. Main real bug is human players staying stuck channeling Sion R for up to 8s after crash/recast.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `641d4ac5`.
-  - Still open: R cannot be steered; Q charge allows movement orders (data says CanMoveWhileChanneling).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 3).** Reviewed. Commits: `ebd8fd8e`, `0d1ddfc3`.
+  - Play-test: (1) Charge R across a lane; pressing Q must not stop it; (2) Hold Q fully and release on an enemy; (3) Die and fight on as the zombie, then respawn normally.
   - Check in the game client: R: client channel bar and dash after the server ends the channel; R and Q recast on key press/release; Zombie form as a player: controls, HUD, death after it ends.
   - Audit claims below that testing or code reading disproved: R problem is not the bot-only StopChanneling: the charge only started after the 8 s channel completed, for everyone.
 - [x] **Passive — Glory in Death (`SionPassive`, `SionPassiveZombie`):** Sets `becomeZombie = true` on death, +100% lifesteal/+100% AS, 10% target max HP on-hit (cap 75 vs neutral), ramping true-damage drain, Death Surge +50% MS on Q/W/E/R press (`SionSpells.cs:402-559`). Matches Patch 4.20.
@@ -2303,8 +2367,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 5 files, ~657 lines (`Server/Content/Chronobreak-Scripts/Characters/Sivir/`: `CharScriptSivir.cs`, `SivirQ.cs`, `SivirW.cs`, `SivirE.cs`, `SivirR.cs`)
 - **Overview:** Thoroughly reworked Patch 4.20 Sivir with correct `.ini`-driven numbers. **Verification of caller notes:** `SivirRMissile` class really is missing (listed as `ExtraSpell6` in `Sivir.ini`), **however** `SivirRMissile.ini` is unused leftover template data (`CD=4, R=10000, E1=80..260`) not used by 4.20 On The Hunt. All **5 flagged `.troy` names** (`OntheHuntBase_buf.troy`, `OntheHunt_buf.troy`, `SivirRicochetBuff.troy`, `Sivir_PassiveHaste.troy`, `SpiralBlade_tar.troy`) are **false alarms** — they appear only inside `// Was "..."` comments; live code already uses valid `ContentCache.json` names (`Sivir_Base_R_Boost.troy`, `Sivir_Base_R_Allyboost.troy`, `Sivir_Base_W_Buff.troy`, `Sivir_Base_passivehaste.troy`, `Sivir_Base_Q_tar.troy` [case-insensitive match]). Found a real bug in R's ally MS decay!
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `7912bcba`.
-  - Still open: Ricochet bounces do not crit (4.20 rule unverified, left); Bounce missile can still travel to allies (engine); it now deals nothing; Q falloff stays shared between overlapping casts (only possible without cooldowns).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 4).** Reviewed. Commits: `8d1221ab`, `f48642f7`.
+  - Play-test: (1) W: the next three attacks bounce to other enemies, never to allies; (2) E blocks one spell and gives mana back, but does not block attacks; (3) Start an attack with W and cancel it: you still get three bouncing attacks.
   - Check in the game client: Ricochet stack counter and three empowered attacks; Boomerang return leaving without a cast animation.
   - Audit claims below that testing or code reading disproved: Q: SivirQMissileReturnDead is not needed, the normal return still flies after death.
 - [x] **Passive — Fleet of Foot (`SivirPassive`, `SivirPassiveSpeed`):** +30/35/40/50 flat MS (levels 1/6/11/16) for 2s on attacking or damaging enemy champions (`CharScriptSivir.cs:54-137`). Matches `Sivir.ini`.
@@ -2325,8 +2389,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~547 lines (`Server/Content/Chronobreak-Scripts/Characters/Skarner/SkarnerSpells.cs`)
 - **Overview:** Patch 4.20 (4.10 rework) kit implemented across Crystallizing Sting passive, Crystal Slash, Crystalline Exoskeleton, Fracture, and Impale. Has one **severe stat-multiplication bug** on Q stacks and missing spell-shield breaks on E/R.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `9eb39e53`.
-  - Still open: E wind-up is restored by another commit, not here.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 3).** Reviewed. Commits: `196abf96`, `1e1e6516`.
+  - Play-test: (1) Q an enemy a few times, then attack: the sting stuns; (2) R an enemy and drag them; (3) R an enemy with a spell shield: you can still attack.
   - Check in the game client: Crystal Venom stack marks; R drag.
 - [x] **Passive — Crystallizing Sting (`SkarnerPassive`, `SkarnerPassiveBuff`):** 3 stacks trigger `15 + 5*lvl` magic damage + `0.5/0.75/1.0s` stun (levels 1/6/11) + 6s immunity (`SkarnerSpells.cs:21-60, 275-329`). Minor: `SkarnerPassiveBuff.UpdateStackParticle()` spawns a new particle emitter on stack changes without removing the previous stack emitter (`SkarnerSpells.cs:301-312`).
 - [x] **Q — Crystal Slash (`SkarnerVirulentSlash`):** `18/28/38/48/58 + 0.4 bonus AD` physical (+ equal magic + 0.2 AP when charged), -0.5s CD per AA (-1.0s vs champs) (`SkarnerSpells.cs:63-112, 331-356, 527-534`). **Severe Bug:** `SkarnerVirulentSlash` buff uses `BuffAddType.STACKS_AND_RENEWS` (max 3) AND multiplies `asPerStack * stacks` and `msPerStack * stacks` inside `OnUpdateStats()` (`SkarnerSpells.cs:109, 351-353`). Because `BuffManager.UpdateStats()` runs on **every stack**, 2 stacks grant **4×** and 3 stacks grant **9×** the intended bonus (**+144% AS and +54% MS** at rank 5 instead of +48% AS / +18% MS!).
@@ -2383,7 +2447,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~603 lines (`Server/Content/Chronobreak-Scripts/Characters/Swain/SwainSpells.cs`)
 - **Overview:** Patch 4.20 kit implemented (Carrion Renewal, Beatrice Decrepify, Nevermove, Torment, Ravenous Flock). Works functionally via missiles and model swaps, but has a fragile static FIFO heal queue on R, zero `SpellEffectCreate` visuals across the entire file, Torment excluding periodic damage from its amp, and a 1s delay in R's mana ramp.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `3b92e967`.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 2).** Reviewed. Commits: `10803685`, `81066c64`.
+  - Still open: W does nothing if Swain dies before it lands (as before).
+  - Play-test: (1) W: warning ring, then root; (2) R on and off: bird form, heals, mana cost climbs; (3) Q on an enemy: the bird slows and hits 3 times.
   - Check in the game client: Beatrice model still renders with the new server SwainBeam.ini; W warning ring and burst, E marker, R transform particles.
   - Audit claims below that testing or code reading disproved: R heal FIFO cannot reorder: a self-targeted heal missile resolves instantly; Q needs no BreakSpellShields: engine handles targeted spells.
 - [x] **Passive — Carrion Renewal (`CharScriptSwain`):** Restores `9 + level` mana on non-champion kill and `9%` max mana on champion kill/assist (`SwainSpells.cs:553-582`). Matches Patch 4.20.
@@ -2407,8 +2473,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 7 files, 1186 lines (`Server/Content/Chronobreak-Scripts/Characters/Syndra/`)
 - **Overview:** Core Q/W/E/R mechanics and Transcendent max-rank upgrades are implemented, including sphere tracking and E-sphere stuns. However, orbiting passive spheres are completely stubbed out, `CharScriptSyndra` mutates shared cached `SpellData`, W has grab-filter/stuck-slot/instant-release bugs, and R fires timers instead of missiles.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `2ab9c039`.
-  - Still open: orbiting passive spheres still not rendered (CreateOrb is a stub); W throw has no projectile arc; static dictionaries keyed by NetId not purged.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 3).** Reviewed. Commits: `4beea8ad`, `e5ed9d40`.
+  - Still open: Damage to the thrown unit is from memory of 4.20, not from a source; R missiles land slightly before the leftover spheres appear.
+  - Play-test: (1) Q then E to stun with a sphere; (2) W a minion and throw it at an enemy; (3) R with several spheres out.
   - Check in the game client: R sphere missiles (SyndraRSpell.ini MissileSpeed 1 -> 1100); W held/thrown unit; R range circle at rank 3 (display override removed).
 - [x] **Passive — Transcendent (`SyndraPassive`):** E rank-5 swaps to `SyndraE5` (`CharScriptSyndra.cs:28-36`), Q rank-5 adds +15% vs champions (`SyndraQ.cs:90`), W rank-5 extends slow 1.5s -> 2.0s (`SyndraW.cs:199`). **Bug:** R rank-3 mutates the **shared static `SpellData` cache** (`owner.Spells.R.Data.CastRange[3] = 750f; owner.Spells.R.Data.CastRangeDisplayOverride = 750f;` at `CharScriptSyndra.cs:45-46`), leaking 750 range to all Syndra instances and later games.
 - [x] **Q — Dark Sphere (`SyndraQ`):** 0.6s delayed AoE + 6s sphere spawn. Reads `Effect1Amount`/`Effect2Amount` with 4.20 fallbacks (70/110/150/190/230 + 0.6 AP). Clean baseline; `ExplosionRadius` is 200f (`SyndraQ.ini` `CastRadius=180`).
@@ -2439,7 +2506,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 664 lines (`Server/Content/Chronobreak-Scripts/Characters/Talon/TalonSpells.cs`)
 - **Overview:** Full 4.20 kit implemented (post-4.17 Cutthroat 99% slow rework, Noxian Diplomacy bleed+vision, Rake out/back, Shadow Assault ring+stealth+converge). Main concrete math bug is **Rake W scaling at 0.3 bonus AD per pass instead of 0.6**.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `0984d6cf`.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 2).** Reviewed. Commits: `742dc8e1`, `1e487814`.
+  - Still open: R's cooldown starts when stealth ends, not at the cast; The returning blades of W and R are a second hit that a used-up shield does not block.
+  - Play-test: (1) W: blades hit going out and coming back; (2) E then attack: more damage for 3s; (3) R: invisible, blades return when you attack or press R again.
   - Check in the game client: R stealth, W/R blade visuals; W cast animation.
   - Audit claims below that testing or code reading disproved: Q bleed ticks match Effect5=6 at every rank, no live bug; Talon static dictionaries cause no wrong behaviour (keyed per caster, cleared per cast).
 - [x] **Passive — Mercy (`CharScriptTalon.OnPreDealDamage`):** +10% AA damage vs `SLOW | STUN | SNARE | SUPPRESSION` (`TalonSpells.cs:650`). Matches 4.20 tooltip.
@@ -2463,7 +2532,7 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 483 lines (`Server/Content/Chronobreak-Scripts/Characters/Taric/TaricSpells.cs`)
 - **Overview:** Core Q/W/E/R + Gemcraft passive implemented using INI data. Has two real bugs: **`ShatterAura` is applied to Taric himself causing self-referential armor feedback**, and **both `Gemcraft` and legacy `CharScriptTaric.OnHitUnit` refund Q cooldown on AA** (5s vs champions instead of 2s).
 - **Status:** Needs fixes
-- **Progress (2026-12-25): On sandbox, awaiting play-test.** Commits: `eed512c7`, `b5aeedbf`.
+- **Progress (2026-12-25): On `main`, awaiting play-test.** Commits: `eed512c7`, `b5aeedbf`.
   - Check in the game client: Global_Heal on self-cast Q; ShatterReady particle.
 - [x] **Passive — Gemcraft (`TaricGemcraftBuff` / `Gemcraft`):** Post-spell AA deals 20% armor magic damage and reduces Q/W/E/R CDs by 2s (`TaricSpells.cs:316-336`). **Bug:** No exclusion for structures/wards/dead targets.
 - [x] **Q — Imbue (`Imbue`):** Self-heal uses `Effect2 + AP * Coeff2 + bonusHP * (1 + Effect4/100)` (140% matches `Imbue.ini`); ally heal heals both. Missing `Global_Heal.troy` on self-cast. **MAJOR BUG (`TaricSpells.cs:474`):** `CharScriptTaric.OnHitUnit` still refunds `Imbue.ini`'s legacy `Effect3Amount[1]` (3s champs) / `Effect5Amount[1]` (1s non-champs) **on top of** Gemcraft's -2s, giving **5s Q refund on champion AA after a spell**!
@@ -2588,14 +2657,15 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 795 lines (`Server/Content/Chronobreak-Scripts/Characters/TwistedFate/TwistedFateSpells.cs`)
 - **Overview:** Full kit implemented (Loaded Dice weighted roll, Wild Cards, cycling Pick a Card, Stacked Deck, Destiny/Gate). **Important ult findings relevant to reported post-ult lag/stuck behavior:** `Gate.OnDeactivate` teleports *before* `BuffManager.FinishRemoval` restores `CanMove | CanAttack`, `Gate` calls `RestoreDestinySlot` mid-`EndCast`, `Destiny` and `PickACard` **leave slots stuck if TF dies** (`OnDeactivate` only restores when `expired`), `GetNearestPassablePosition` is a no-op, and `RestoreDestinySlot` uses `60s` (from `Destiny.ini`) instead of Patch 4.20's `180/150/120s`.
 - **Status:** Needs fixes (high priority for ult/slot-sticking)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `38d42217`.
-  - Still open: Attacks on turrets (card attacks included) not testable headless: lab turrets are invulnerable.
-  - Please confirm: Destiny.ini had a flat 60s cooldown at every rank; changed to 180/150/120 as the roadmap asks. Confirm the 60s was not intentional.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 2).** Reviewed. Commits: `cdf0cc18`, `d08574a0`.
+  - **Bug found in your play-test (2026-12-26), open:** after picking a card, the looping cards stay stuck on screen with the picked card on top. Fix after batch 8.
+  - Still open: Cards against Banshee's Veil: the stun is blocked but the damage lands (cards are attack damage and Banshee's lets attack damage through). Sivir E blocks all of it; With crit, cards are tagged as a critical hit although they do not deal crit damage: may show crit text.
+  - Play-test: (1) Lock a gold card and attack: 2s stun at max rank, and W goes on cooldown after the throw; (2) Cast R, then R again to teleport: you can move and cast normally right after; (3) Die while cards are shuffling or during R: W and R are normal after respawn.
   - Check in the game client: Gate slot swap/teleport feel (reported post-ult lag not reproduced headless); card visuals and W slot icons.
   - Audit claims below that testing or code reading disproved: Gate.OnDeactivate teleport ordering does not leave TF unable to move headless; Gate cannot be cast while silenced: engine already refuses it.
 - [x] **Passive — Loaded Dice (`CharScriptTwistedFate.OnKill`):** 1–6 bonus gold weighted toward 6 (1/3 chance for 6, 2/15 each for 1–5). Exact 4.20.
 - [x] **Q — Wild Cards (`WildCards` / `SealFateMissile`):** 3 cards at ±28°/0° via `Extra[6]` (`SealFateMissile` matches `TwistedFate.ini`), deduplicated by `WildCardHits`.
-- [x] **W — Pick a Card (`PickACard` / `Blue/Red/GoldCardLock` / `Attack`):** 0.515s shuffle cycle, bot auto-pick, damage/mana/slow/stun match `PickACard.ini`. **Bugs:**
+- [ ] **W — Pick a Card (`PickACard` / `Blue/Red/GoldCardLock` / `Attack`):** 0.515s shuffle cycle, bot auto-pick, damage/mana/slow/stun match `PickACard.ini`. **Bugs:**
   - `PickACard.OnDeactivate` only restores slot 1 to `PickACard` + CD when `expired` (`TwistedFateSpells.cs:468-475` — wait: death while shuffling leaves slot 1 stuck on `*CardLock`!).
   - Blue card misses `BreakSpellShields`.
   - `GoldCardStun` uses non-buff-scoped `SetStunned(true/false)` (`TwistedFateSpells.cs:620-621`).
@@ -2616,7 +2686,7 @@ If picking the worst confirmed bugs first before going alphabetically:
   - [ ] Fix `Gate.OnDeactivate` ordering / movement reset so `CanMove | CanAttack` are restored cleanly around `TeleportToPosition` and verify client sync (`TwistedFateSpells.cs:725,753`).
   - [x] Defer `RestoreDestinySlot(owner)` until after `Gate` finishes `EndCast` (or avoid swapping slot 3 inside `SelfExecute` at `TwistedFateSpells.cs:441`), and restore slot 3 / slot 1 on death (`OnDeactivate` when `!expired` at `TwistedFateSpells.cs:468,667`).
   - [x] Add `GetCanCast(owner)` check to `Gate.CanCast()` (`TwistedFateSpells.cs:426`) and 5500u range clamp if targeting strict 4.20.
-  - [x] Replace `60f` Destiny CD with `180/150/120`s if overriding broken `Destiny.ini` (`TwistedFateSpells.cs:184`).
+  - [x] Destiny's cooldown: kept at 60 s by the 60 second rule.
   - [x] Add `BreakSpellShields` on Blue card, switch `GoldCardStun` to `Buff.SetStatusEffect`, remove unused `StackBonusDamage` (`TwistedFateSpells.cs:764`), and clean up `TwistedFateKit.States`.
 
 ---
@@ -2626,8 +2696,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 639 lines (`Server/Content/Chronobreak-Scripts/Characters/Twitch/TwitchSpells.cs`)
 - **Overview:** Complete 4.20 kit implemented (Deadly Venom, Ambush fade-delay stealth, Venom Cask, Contaminate, Rat-Ta-Tat-Tat piercing bolts). **Two critical bugs found in R (`TwitchSprayandPrayAttack`)**: passing `spellDamageRatio = 1` adds **100% AP as physical damage** to every ult auto-attack, and static per-owner hit tracking breaks when multiple bolts are in flight simultaneously.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `d07567b8`.
-  - Still open: R bolts end at the attacked target instead of flying on to full range (engine: attack-override line missiles are not extended); R bolt crit on secondary targets uses a stale engine hit result.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 3).** Reviewed. Commits: `9da746a9`, `8e4241c0`.
+  - Play-test: (1) Stack poison, then E; (2) R and shoot through a line of enemies; (3) W: the cask lands and slows, with no odd object on the ground.
   - Please confirm: E bot cast logic (BotWantsCast).
   - Check in the game client: W cask visual and hidden landing marker; R bolt visuals; R attacking turrets (lab turret takes no attack damage); Q stealth visuals.
   - Audit claims below that testing or code reading disproved: Q non-buff-scoped SetStealthed: already handled by the engine.
@@ -2651,7 +2721,8 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, 706 lines (`Server/Content/Chronobreak-Scripts/Characters/Udyr/UdyrSpells.cs`)
 - **Overview:** All 4 stances, Monkey's Agility passive, and extra-slot auto-attack wiring match `Udyr.ini` (`ExtraSpell1..5` = indices 0..4). Confirmed missing particle `PhoenixBreath_cas.troy`, missing Miss/Dodge checks on all 4 stance attacks + Tiger shred, potential extra ticks on Q bleed / R pulse, and CDR wrongly affecting the stance global lockout.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `bb347417`.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 4).** Reviewed. Commits: `0e477fd4`, `5f7d1d52`.
+  - Play-test: (1) Each stance changes the look and the attacks; (2) Bear stance stuns an enemy for one second, then not again for five seconds; (3) Phoenix stance burns around Udyr and breathes fire on the first and every third attack.
   - Check in the game client: Stance model and attack swaps after several stance changes, including recasting the same stance; Phoenix breath cast particle.
   - Audit claims below that testing or code reading disproved: Q bleed ticks 4 times and R pulses 5 times, no extra tick; CDR-scaled 1.5s stance lockout is what the original Riot-converted script does; kept; Bear stun per-target 5s matches the original script; plan's 6s not applied; RemoveShield wipe already fixed in the engine.
 - [x] **Passive — Monkey's Agility (`UdyrPassiveBuff` / `UdyrMonkeyAgilityBuff`):** +10% AS / +5 MS up to 3 stacks for 5s on stance cast. Clean.
@@ -2820,8 +2891,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~390 lines (`Characters/Vladimir/VladimirSpells.cs`)
 - **Overview:** Core Q/W/E/R structure and Patch 4.20 numbers are present, **but two major bugs break his passive and ultimate**: R's 12% damage amp is completely dead (`OnTakeDamage`), and Crimson Pact double-subtracts previous-tick bonuses after `ResetToPermanent()`. Bonus HP calculation also uses linear pre-4.20 growth.
 - **Status:** Has major gaps (2 critical bugs)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `2bebe92a`.
-  - Still open: E is an instant AoE: no homing Tides of Blood bolts (VladimirTidesofBloodNuke unused); Q heal is applied on hit, no return missile; lifesteal/spellvamp heals get no E amp (engine publishes OnHeal after adding RGEN heals).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 2).** Reviewed. Commits: `dbf47fba`.
+  - Still open: W ignores spell shields: treated as a damage zone; E hits at once instead of with bolts; Lifesteal and spell vamp get no healing bonus from E.
+  - Play-test: (1) Stack E four times, then Q: heals more; (2) R on a group: they take more damage, then it bursts after 5s; (3) W: cannot be targeted for 2s, then normal again.
   - Check in the game client: W pool visuals and lockout; E/R particles.
   - Audit claims below that testing or code reading disproved: W does not fire a 5th tick; R needs no 700 clamp: engine handles range; Hemoplague hitting minions is correct.
 - [x] **Passive — Crimson Pact (`VladimirBloodGorged`):** **CRITICAL BUG (`VladimirSpells.cs:218–228`):** `Stats.ResetToPermanent()` (`AttackableUnit.cs:270`) already clears `_flatBonusTemp` before `OnUpdateStats()`, yet `VladimirBloodGorged` subtracts the *previous tick's* `grantedHp` and `grantedAp` anyway—causing AP/HP bonuses to oscillate and severely under-grant whenever Vladimir has both AP and bonus HP. **Bug (`:23–29`):** `GetBonusHealth` uses linear `542.8f + 85f * (lvl - 1)` instead of 4.20's non-linear growth (`Stats.cs:240`), undercounting bonus HP (~107 HP short at level 10).
@@ -2844,7 +2916,7 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~627 lines (`Characters/Volibear/VolibearSpells.cs`)
 - **Overview:** Patch 4.20 Q/W/E/R numbers and passive are wired, **but all three `OnHitUnit` hooks (Q, W passive, R) omit `damageSource == DAMAGE_SOURCE_ATTACK`**, letting spells/procs trigger Q fling, Frenzy AS stacks, and Thunder Claws lightning chains. Q chase detection also leaks stealthed enemies, and W uses linear HP growth.
 - **Status:** Needs fixes (serious `OnHitUnit` bugs)
-- **Progress (2026-12-25): On sandbox, awaiting play-test.** Commits: `d314a531`, `3f5b94f3`.
+- **Progress (2026-12-25): On `main`, awaiting play-test.** Commits: `d314a531`, `3f5b94f3`.
   - Check in the game client: Q attack animation; W/R particles.
   - Audit claims below that testing or code reading disproved: Q/W/R OnHitUnit do not need a DAMAGE_SOURCE_ATTACK check: the engine only raises OnHitUnit for attack damage; VolibearQFling restoring CanMove etc. does not clobber other CC since the engine fix.
 - [x] **Passive — Chosen of the Storm (`VolibearPassiveHeal` / `VolibearPassiveCD`):** 30% max HP over 6s below 30% HP, 120s CD (`:201–248`, `:547–590`). **Minor bug:** `OnTakeDamage` fires before `Stats.IsDead` is set (`AttackableUnit.cs:799` vs `:834`), so a one-shot lethal hit can waste the 120s passive CD.
@@ -2887,8 +2959,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~580 lines (`MonkeyKing/MonkeyKingSpells.cs`)
 - **Overview:** Patch 4.20 kit numbers match INI data (`MonkeyKingDoubleAttack`, `MonkeyKingDecoy`, `MonkeyKingNimbus`, `MonkeyKingSpinToWin`). Real bugs: **Q, E, and R all omit `CastingBreaksStealth = true` (Wukong stays invisible while casting them during W)**, Stone Skin acts as a stealth radar (no visibility check), E uses a timer with no dash-interruption check and lacks primary-target building/team guards, and R lacks `BreakSpellShields` and vertical knockup motion.
 - **Status:** Needs fixes (1 major stealth bug)
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `df639186`.
-  - Still open: seal/lockout of Q/W/E during Cyclone not done: 4.20 rule unverified (current game allows casting which interrupts).
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 6).** Reviewed. Commits: `20156d39`, `a2773516`.
+  - Still open: The decoy explodes when killed early; 4.20 behaviour unverified.
+  - Play-test: (1) Use W at half health and look from the enemy side: the decoy must have the same health bar; (2) E on Sivir with her shield up: no damage.
   - Check in the game client: Nimbus Strike animation and clones; Cyclone knockup visual.
   - Audit claims below that testing or code reading disproved: CC flag clobbering (already fixed in engine).
 - [x] **Passive — Stone Skin (`MonkeyKingPassive`):** `+4/6/8` Armor & MR per nearby enemy champ within `1400` at levels `1/7/13` (`MonkeyKingSpells.cs:278-289`) matches 4.20. Bug: `GetUnitsInArea` doesn't check visibility/stealth (`!GetStealthed`), so Stone Skin **counts invisible/unseen enemy champions** and acts as a stealth radar.
@@ -2911,8 +2984,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~609 lines (`Characters/Xerath/XerathSpells.cs`)
 - **Overview:** Patch 4.2 rework kit is structurally complete, **but has several major interactive bugs**: Q cannot be re-aimed while charging and still fires if interrupted by CC, E is a cast-time hitscan fake missile, W may have a 1s CD bug from INI `Cooldown1=1`, and R recasting charges 100 mana per shot and cannot be cancelled by moving.
 - **Status:** Has major gaps (several gameplay-breaking bugs)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `b2df2b7f`.
-  - Still open: client gets no cast answer for the Q release press; engine ignores C2S_SpellChargeUpdateReq.ForceStop.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 2).** Reviewed. Commits: `0eca2dcb`, `e568400e`, `062babfe`.
+  - Still open: Q release and R aiming need a real client.
+  - Play-test: (1) Hold Q, release: the beam goes where you aim at release; (2) R: fire 3 shots, or cancel with a move order (30s cooldown if no shot was fired); (3) E stuns the first enemy it touches.
   - Check in the game client: Q hold/release with a real client; R pulse targeting after slot swap, channel bar, move cancel; E orb visual.
   - Audit claims below that testing or code reading disproved: W 1s cooldown was real; E also used Cooldown (18..10) instead of recharge 13..11; R was worse than described: nothing happened until the 10s channel ended.
 - [x] **Passive — Mana Surge (`XerathAscended2`):** 12s CD, doubled vs champions (`:353–392`). **Bugs:** Uses linear `30 + (lvl-1)*10` capped at 195 instead of Riot's curved table (e.g., level 6 gives 80 instead of 54); `OnHitUnit` (`:366`) omits `HIT_Dodge`/`HIT_Miss` and ward checks.
@@ -2976,8 +3050,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~659 lines (`Characters/Yorick/YorickSpells.cs`)
 - **Overview:** Full Patch 4.20 pre-rework kit with all 3 ghouls, Unholy Covenant tracking, and Omen of Death clone+reanimation. Key bugs are pre-mitigation healing on E and Ravenous Ghoul, Yorick R triggering before shields are consumed, missing team/ward/miss guards, and all 4 ExtraSpell summon/revive stubs.
 - **Status:** Needs fixes
-- **Progress (2026-12-25): Fixed; not reviewed.** Not on `sandbox` or `main` yet. Commits: `649164a4`.
-  - Still open: No pet control for the revenant (alt-click); no recast command; Ghoul stats are a snapshot at summon; Ghoul basic attacks get the engine's 0.6 minion-to-champion damage ratio: verify whether ghouls should; R can be cast on Yorick himself (client spell flags allow it): unverified.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 6).** Reviewed. Commits: `b3851deb`, `4c429ffc`.
+  - Still open: If Yorick dies before the marked ally does, the revive ends; not verified against 4.20.
+  - Play-test: (1) Hit an enemy with W: strong slow first, then a weaker one near the ghoul; (2) R an ally who then dies: check who gets the kill when the 10 seconds end.
   - Check in the game client: R revive visuals and reanimated state; Ghoul models, movement and aggro.
   - Audit claims below that testing or code reading disproved: W 600 range is right: YorickDecayed.ini CastRange1=600; R already cannot target enemies (spell flags); Ghoul base HP (60) can never exceed 35% of Yorick's HP; Revenant damage scaling is intended: all its damage is reduced.
 - [x] **Passive — Unholy Covenant (`YorickUnholySymbiosis`):** `+5%` AA dmg (`OnPreDealDamage`) and `-5%` dmg taken (`OnPreDamage`) per active summon, ghouls get 35% AD & HP (`:202–254`, `:376–380`). **Bugs:** Ghoul stats snapshot at spawn only (and won't shrink below base minion HP if `base > 35%` Yorick HP); static `ActiveSummons` (`:205`) is reset on `OnActivate` but never removed on disconnect.
@@ -3022,8 +3097,9 @@ If picking the worst confirmed bugs first before going alphabetically:
 - **Files:** 1 file, ~739 lines (`Characters/Zed/ZedSpells.cs`)
 - **Overview:** Very clean Patch 4.20 kit with W/R shadow swapping, Q/E mimicry, energy refund, W cooldown trim, and passive bonus AD (verified working). **Two major damage bugs exist:** Q omits the 60% passthrough damage reduction, and Death Mark accumulates *post-mitigation, post-shield* damage instead of pre-mitigation damage (plus pops even if cleansed).
 - **Status:** Needs fixes (2 major damage bugs)
-- **Progress (2026-12-25): Fixed; review not finished.** Not on `sandbox` or `main` yet. Commits: `2d0aa1d0`.
-  - Still open: ZedUltDash length (0.4s vs claimed 0.75s) not verified, unchanged; Q cannot be cast during the 0.25s W missile wind-up (refused); R shadow reuses MisTwo.
+- **Progress (2026-12-25): On `sandbox`, awaiting play-test (batch 2).** Reviewed. Commits: `05213fcc`, `fa265562`.
+  - Still open: The Death Mark burst is not blocked by a shield raised after the mark; Dash length of R (0.4s) not verified.
+  - Play-test: (1) W then Q and E: the shadow copies both; (2) R, deal damage, wait 3s: the mark bursts; (3) R at level 6 with one ability not learned: it stays locked.
   - Check in the game client: own and shadow shuriken visuals and aim; Death Mark pop.
   - Audit claims below that testing or code reading disproved: cooldown fallbacks ignoring CDR never run: the slot is already on cooldown when read; missed by audit: Zed himself threw no shuriken at all.
 - [x] **Passive — Contempt for the Weak (`CharScriptZed.OnHitUnit`):** `6/8/10%` max HP magic below 50% HP, 10s per-target CD matches 4.20 (`:669–712`). Minor: guards `BaseTurret` but not `ObjBuilding` or wards.
