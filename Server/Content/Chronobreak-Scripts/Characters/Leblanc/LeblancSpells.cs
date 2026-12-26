@@ -206,7 +206,8 @@ namespace Spells
             if (dist > 1f)
             {
                 AddBuff(owner, owner, landing, 1, 1, 1f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-                owner.DashToLocation(dest.ToVector2(), 1600f, 0, false, false);
+                // consideredCC: a spell cast in flight would end the dash early and lose the blast.
+                owner.DashToLocation(dest.ToVector2(), 1600f, 0, false, consideredCC: true);
             }
             else
             {
@@ -362,7 +363,8 @@ namespace Spells
             if (dist > 1f)
             {
                 AddBuff(owner, owner, landing, 1, 1, 1f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-                owner.DashToLocation(dest.ToVector2(), 1600f, 0, false, false);
+                // consideredCC: a spell cast in flight would end the dash early and lose the blast.
+                owner.DashToLocation(dest.ToVector2(), 1600f, 0, false, consideredCC: true);
             }
             else
             {
@@ -469,10 +471,18 @@ namespace Buffs
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "LeBlanc_Base_P_Image.troy" },
             BuffName = "LeblancMI",
             BuffTextureName = "LeblancMirrorImage.dds",
         };
+
+        private EffectEmitter image;
+
+        // Only her own team may see which one is the copy.
+        public override void OnActivate()
+        {
+            SpellEffectCreate(out image, out _, "LeBlanc_Base_P_Image.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, GetTeamID_CS(owner), default,
+                owner, false, owner, default, default, owner, default, default, false);
+        }
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, ref HitResult hitResult)
@@ -483,6 +493,7 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
+            SpellEffectRemove(image);
             Vector3 pos = GetUnitPosition(owner);
             SpellEffectCreate(out _, out _, "LeBlanc_Base_P_imageDeath.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, default, default, pos, default, default, pos, true);
@@ -678,6 +689,7 @@ namespace Buffs
             {
                 return;
             }
+            BreakSpellShields(owner);
             Spells.LeblancKit.TriggerMarks(attacker, owner);
             ApplyDamage(attacker, owner, secondDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, attacker);
@@ -769,7 +781,8 @@ namespace CharScripts
             {
                 return;
             }
-            float hpAfter = owner.Stats.CurrentHealth - damageAmount;
+            // The damage is already gone from her health here.
+            float hpAfter = owner.Stats.CurrentHealth;
             if (hpAfter > 0f && (hpAfter / maxHp) < 0.4f)
             {
                 AddBuff(owner, owner, new Buffs.LeblancPassiveCooldown(), 1, 1, 60f,
