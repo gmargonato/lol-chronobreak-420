@@ -668,6 +668,9 @@ namespace Buffs
             BuffTextureName = "JarvanIV_Cataclysm.dds",
         };
 
+        // A spell cast in flight would bring Cataclysm down short of its target.
+        public override void OnActivate() => SetCanCast(owner, false);
+
         public override bool OnAllowAdd(ObjAIBase attacker, BuffType type, string scriptName, int maxStack, ref float duration)
         {
             if (owner.Team != attacker.Team)
