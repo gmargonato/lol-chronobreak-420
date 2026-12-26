@@ -196,7 +196,6 @@ namespace Spells
     {
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Draven cast {spell.Name}, rank {level}");
             var state = Draven.AxeStates.For(owner);
             Draven.Effects.At(owner, $"Draven_{Draven.Effects.Skin(owner)}_Q_activation", owner.Position);
             state.Held = System.Math.Min(2, state.Held + 1);

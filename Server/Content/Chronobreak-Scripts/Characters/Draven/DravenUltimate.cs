@@ -5,7 +5,6 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = true };
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Draven cast {spell.Name}, rank {level}");
             Vector3 start = GetUnitPosition(owner);
             Vector3 direction = GetCastSpellTargetPos(spell) - start;
             direction.Y = 0;
@@ -37,7 +36,6 @@ namespace Spells
     {
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Draven cast {spell.Name}, rank {level}");
             var state = Draven.AxeStates.For(owner);
             if (state.Ultimate is { Bounced: false } line) line.ReturnToCaster();
         }
@@ -84,6 +82,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
         {
+            if (target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding or BaseTurret || ApiFunctionManager.IsWard(target)) return;
             var state = Draven.AxeStates.For(owner);
             int rank = System.Math.Clamp(level, 1, 3) - 1;
             float bonusAD = GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner);
