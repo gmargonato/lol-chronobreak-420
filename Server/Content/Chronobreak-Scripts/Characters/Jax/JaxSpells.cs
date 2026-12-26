@@ -260,6 +260,7 @@ namespace Buffs
         private readonly float damage;
         private readonly float gravity;
         private readonly float speed;
+        private OwnDash leap;
 
         public JaxLeapStrike(AttackableUnit leapTarget = null, float damage = 0, float gravity = 0, float speed = 1100)
         {
@@ -279,20 +280,26 @@ namespace Buffs
         {
             if (leapTarget != null)
             {
-                Move(owner, leapTarget.Position3D, speed, gravity, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 0);
+                leap = new OwnDash((ObjAIBase)owner, leapTarget.Position3D, speed, gravity);
+            }
+        }
+
+        // A leap broken by a knock-up or death hits nothing and keeps Empower.
+        public override void OnUpdateActions()
+        {
+            if (leap == null || !leap.Flying())
+            {
+                SpellBuffRemoveCurrent(owner);
             }
         }
 
         public override void OnMoveSuccess()
         {
-            Land();
-            SpellBuffRemoveCurrent(owner);
-        }
-
-        // A leap broken by crowd control or death hits nothing and keeps Empower.
-        public override void OnMoveFailure()
-        {
-            SpellBuffRemoveCurrent(owner);
+            if (leap != null && leap.Arrived)
+            {
+                Land();
+                SpellBuffRemoveCurrent(owner);
+            }
         }
 
         private void Land()
@@ -318,10 +325,7 @@ namespace Buffs
             }
             ApplyDamage(jax, leapTarget, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, jax);
             SpellEffectCreate(out _, out _, "jax_leapstrike_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, leapTarget, default, default, leapTarget, default, default, true, false, false, false, false);
-            if (!IsDead(leapTarget))
-            {
-                IssueOrder(owner, OrderType.AttackTo, null, leapTarget);
-            }
+            leap.Attack(leapTarget);
         }
     }
 
@@ -407,6 +411,8 @@ namespace Buffs
             var jax = (ObjAIBase)owner;
             SealSpellSlot(2, SpellSlotType.SpellSlots, jax, true, SpellbookType.SPELLBOOK_CHAMPION);
             SetSlotSpellCooldownTime(jax, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, 0);
+            // Ending it early is free.
+            SetPARCostInc(jax, 2, SpellSlotType.SpellSlots, -1000f, PrimaryAbilityResourceType.MANA);
             unsealAt = GetGameTime() + 1f;
         }
 
@@ -445,11 +451,14 @@ namespace Buffs
         {
             var jax = (ObjAIBase)owner;
             PendingDodgesByNetId[owner.NetId] = dodges;
+            SetPARCostInc(jax, 2, SpellSlotType.SpellSlots, 0f, PrimaryAbilityResourceType.MANA);
             SealSpellSlot(2, SpellSlotType.SpellSlots, jax, false, SpellbookType.SPELLBOOK_CHAMPION);
             int clamped = System.Math.Clamp(rank, 1, 5);
             SetSlotSpellCooldownTime(jax, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, jax.Spells.E.GetCooldown(clamped));
             if (!IsDead(owner))
             {
+                // The data gives the burst a mana cost of its own; the first cast already paid for it.
+                SetPARCostInc(jax, 3, SpellSlotType.ExtraSlots, -1000f, PrimaryAbilityResourceType.MANA);
                 SpellCast(jax, owner, owner.Position3D, owner.Position3D, 3, SpellSlotType.ExtraSlots, 1, true, true, false, true, false, false);
             }
         }
