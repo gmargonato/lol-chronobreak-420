@@ -372,6 +372,28 @@ namespace Buffs
         public override void OnUpdateStats() => IncPercentMovementSpeedMod(owner, -slowPct);
     }
 
+    // The Decayed Ghoul's weaker slow; the summoning burst's slow comes first and the two do not stack.
+    public class YorickDecayedAuraSlow : BuffScript
+    {
+        private readonly float slowPct;
+
+        public YorickDecayedAuraSlow(float slowPct = 0.10f) => this.slowPct = slowPct;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "YorickDecayedSlow",
+            BuffTextureName = "YorickOmenOfPestilence.dds",
+        };
+
+        public override void OnUpdateStats()
+        {
+            if (!owner.HasBuff(nameof(YorickDecayedSlow)))
+            {
+                IncPercentMovementSpeedMod(owner, -slowPct);
+            }
+        }
+    }
+
     public class YorickGhoulBrain : BuffScript
     {
         private readonly YorickGhoulKind kind;
@@ -444,7 +466,7 @@ namespace Buffs
                         default, true))
                     {
                         if (IsDead(enemy)) continue;
-                        AddBuff(attacker, enemy, new YorickDecayedSlow(auraSlowPct), 1, 1, 0.75f,
+                        AddBuff(attacker, enemy, new YorickDecayedAuraSlow(auraSlowPct), 1, 1, 0.75f,
                             BuffAddType.RENEW_EXISTING, BuffType.SLOW, 0, true, false, false);
                     }
                 }
@@ -590,7 +612,7 @@ namespace Buffs
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 true, false, false, false, false);
 
-            AddBuff(attacker, owner, new YorickReanimatedBuff(reanimateDur), 1, 1, reanimateDur,
+            AddBuff(attacker, owner, new YorickReanimatedBuff(reanimateDur, lethalAttacker), 1, 1, reanimateDur,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             SpellBuffRemoveCurrent(owner);
         }
@@ -599,10 +621,15 @@ namespace Buffs
     public class YorickReanimatedBuff : BuffScript
     {
         private readonly float duration;
+        private readonly ObjAIBase? killer; // Whoever dealt the lethal hit gets the kill, not Yorick
         private float lastTick;
         private EffectEmitter? fx;
 
-        public YorickReanimatedBuff(float duration = 10f) => this.duration = duration > 0 ? duration : 10f;
+        public YorickReanimatedBuff(float duration = 10f, ObjAIBase? killer = null)
+        {
+            this.duration = duration > 0 ? duration : 10f;
+            this.killer = killer;
+        }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -635,8 +662,8 @@ namespace Buffs
             fx?.SetToRemove();
             if (expired && !IsDead(owner))
             {
-                ApplyDamage(attacker, owner, GetMaxHealth(owner) + 9999f, DamageType.DAMAGE_TYPE_TRUE,
-                    DamageSource.DAMAGE_SOURCE_INTERNALRAW, 1, 0, 0, true, true, attacker);
+                ApplyDamage(killer ?? attacker, owner, GetMaxHealth(owner) + 9999f, DamageType.DAMAGE_TYPE_TRUE,
+                    DamageSource.DAMAGE_SOURCE_INTERNALRAW, 1, 0, 0, true, true, killer ?? attacker);
             }
         }
     }
