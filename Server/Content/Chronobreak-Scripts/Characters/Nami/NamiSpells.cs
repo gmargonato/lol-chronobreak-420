@@ -90,6 +90,12 @@ namespace Spells
             {
                 return;
             }
+            if (next == nami)
+            {
+                // A spell cast on its own caster has no missile to carry the hit list.
+                Bounce(nami, nami, list);
+                return;
+            }
             int slot = next.Team == nami.Team ? 4 : 3;
             SpellCast(nami, next, next.Position3D, next.Position3D, slot, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
             if (nami.Spells.Extra[slot].CurrentCastInfo?.Missile is SpellMissile missile)
@@ -166,6 +172,7 @@ namespace Spells
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
                 AddBuff(owner, unit, new Buffs.NamiQDebuff(), 1, 1, stun,
                     BuffAddType.REPLACE_EXISTING, BuffType.STUN, 0, true, false, false);
