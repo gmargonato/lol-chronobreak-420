@@ -114,6 +114,7 @@ namespace Spells
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyAhriDamage(ahri, unit, damage, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_SPELLAOE);
                 if (!IsDead(ahri))
                 {
@@ -734,6 +735,11 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
+            // The last step would carry the target on towards her after the charm. A knock-up is left alone.
+            if (GetCanMove(owner))
+            {
+                StopMove(owner);
+            }
             SetCharmed(owner, false);
             SetCanAttack(owner, true);
             SetCanCast(owner, true);
@@ -759,7 +765,7 @@ namespace Buffs
         private void WalkTowardCaster(float speedRatio)
         {
             ObjAIBase caster = GetBuffCasterUnit();
-            if (caster == null || IsDead(caster) || IsDead(owner))
+            if (caster == null || IsDead(caster) || IsDead(owner) || !GetCanMove(owner))
             {
                 return;
             }
@@ -825,7 +831,8 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
-            if (owner is ObjAIBase ai)
+            // Runs for every stack, itself still counted: a spent charge must not end the window while another is left.
+            if (owner is ObjAIBase ai && GetBuffCountFromCaster(ai, ai, nameof(AhriTumble)) <= 1)
             {
                 SetPARCostInc(ai, 3, SpellSlotType.SpellSlots, 0f, PrimaryAbilityResourceType.MANA);
                 int rRank = Math.Clamp(ai.Spells.R.Level, 1, 3);
