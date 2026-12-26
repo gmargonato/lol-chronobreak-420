@@ -3,6 +3,7 @@
 // Numbers come from 4.20 spell data (FlashFrost, Crystallize, Frostbite, GlacialStorm).
 // EffectNAmount is 1-based (index 0 is Level0).
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using GameServerCore;
 using Chronobreak.GameServer.GameObjects.SpellNS;
@@ -383,7 +384,7 @@ namespace Buffs
 
             if (owner is ObjAIBase ai)
             {
-                AddBuff(ai, owner, new RebirthCooldown(), 1, 1, 60f, // 240 s in 4.20; no ability may exceed 60 s
+                AddBuff(ai, owner, new RebirthCooldown(), 1, 1, RebirthCooldown.Duration,
                     BuffAddType.RENEW_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
             }
             if (!IsDead(owner))
@@ -414,6 +415,9 @@ namespace Buffs
 
     public class RebirthCooldown : BuffScript
     {
+        // 240 s in 4.20; no ability may exceed 60 s.
+        public const float Duration = 60f;
+
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "RebirthCooldown",
@@ -663,6 +667,11 @@ namespace Buffs
         private EffectEmitter? redFx;
         private float tickTimer;
         private float checkTimer;
+        private readonly HashSet<uint> shieldsBroken = new();
+
+        // Crowd control that stops her casting ends the storm.
+        private const StatusFlags Interrupts = StatusFlags.Stunned | StatusFlags.Silenced | StatusFlags.Suppressed
+            | StatusFlags.Feared | StatusFlags.Charmed | StatusFlags.Taunted | StatusFlags.Sleep;
 
         public GlacialStorm(int rank = 1, Vector3 stormPos = default)
         {
@@ -725,7 +734,7 @@ namespace Buffs
 
             if (ExecutePeriodically(0.25f, ref checkTimer, false))
             {
-                if (IsDead(owner) || !GetCanCast(owner) || DistanceBetweenPoints(GetUnitPosition(owner), stormPos) >= 1200f)
+                if (IsDead(owner) || !GetCanCast(owner) || (owner.Status & Interrupts) != 0 || DistanceBetweenPoints(GetUnitPosition(owner), stormPos) >= 1200f)
                 {
                     SpellBuffRemoveCurrent(owner);
                     return;
@@ -767,6 +776,11 @@ namespace Buffs
 
             foreach (AttackableUnit unit in GetUnitsInArea(ai, stormPos, 400f, Spells.AniviaKit.Enemies, default, true))
             {
+                // One spell shield per storm and unit, not one per tick.
+                if (shieldsBroken.Add(unit.NetId))
+                {
+                    BreakSpellShields(unit);
+                }
                 ApplyDamage(ai, unit, dmgPerTick, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, ai);
                 // Later ticks leave the slow to the faster 0.25s check above.
                 if (initial)
@@ -783,6 +797,8 @@ namespace CharScripts
 {
     public class CharScriptAnivia : CharScript
     {
+        private float eggKilledTime = float.MinValue;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
@@ -791,6 +807,34 @@ namespace CharScripts
                 BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
             AddBuff(owner, owner, new Buffs.RebirthMarker(), 1, 1, 25000f,
                 BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+        }
+
+        // The dead take no buffs: an egg killed, or a cooldown that ran out, while she is dead is made up for here.
+        public override void OnDeath(ObjAIBase attacker, ref bool becomeZombie)
+        {
+            if (!HasBuff(owner, nameof(Buffs.RebirthReady)) && !HasBuff(owner, nameof(Buffs.RebirthCooldown)))
+            {
+                eggKilledTime = GetGameTime();
+            }
+        }
+
+        public override void OnResurrect()
+        {
+            if (HasBuff(owner, nameof(Buffs.RebirthReady)) || HasBuff(owner, nameof(Buffs.RebirthCooldown)))
+            {
+                return;
+            }
+            float cooldown = eggKilledTime + Buffs.RebirthCooldown.Duration - GetGameTime();
+            if (cooldown > 0f)
+            {
+                AddBuff(owner, owner, new Buffs.RebirthCooldown(), 1, 1, cooldown,
+                    BuffAddType.RENEW_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
+            }
+            else
+            {
+                AddBuff(owner, owner, new Buffs.RebirthReady(), 1, 1, 25000f,
+                    BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+            }
         }
     }
 }
