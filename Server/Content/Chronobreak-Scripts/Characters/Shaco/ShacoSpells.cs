@@ -571,8 +571,9 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            SpellEffectCreate(out fx, out _, "Jester_Copy.troy", default, GetTeamID_CS(attacker), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
+            // Only his own team may see which one is the copy.
+            SpellEffectCreate(out fx, out _, "Jester_Copy.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                GetTeamID_CS(attacker), default, owner, false, owner, default, default, owner, default, default,
                 false, false, false, false, false);
         }
 
