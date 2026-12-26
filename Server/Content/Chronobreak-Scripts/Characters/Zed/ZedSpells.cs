@@ -54,6 +54,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // Slash breaks spell shields itself, before its damage.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             CastingBreaksStealth = true,
             IsDamagingSpell = true,
@@ -72,6 +74,7 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -442,6 +445,7 @@ namespace Buffs
                 // Enemies hit by both Shadow Slashes do not take additional damage.
                 if (hits == 1)
                 {
+                    BreakSpellShields(unit);
                     ApplyDamage(zed, unit, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, zed);
                 }
                 // Only mimicked Shadow Slashes slow; hitting with both applies the stronger Effect3 slow.
@@ -645,6 +649,8 @@ namespace Buffs
             SetGhosted(owner, true);
             for (int slot = 0; slot < 4; slot++)
             {
+                // Unlearned slots are sealed by the engine and must stay so.
+                if (zed.Spells[slot].Level == 0) continue;
                 SealSpellSlot(slot, SpellSlotType.SpellSlots, zed, true, SpellbookType.SPELLBOOK_CHAMPION);
             }
         }
@@ -656,6 +662,7 @@ namespace Buffs
             SetGhosted(owner, false);
             for (int slot = 0; slot < 4; slot++)
             {
+                if (zed.Spells[slot].Level == 0) continue;
                 SealSpellSlot(slot, SpellSlotType.SpellSlots, zed, false, SpellbookType.SPELLBOOK_CHAMPION);
             }
         }
