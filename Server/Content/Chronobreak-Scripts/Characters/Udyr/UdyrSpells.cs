@@ -621,6 +621,8 @@ namespace Buffs
     public class UdyrPhoenixActivation : BuffScript
     {
         private readonly float pulseDamage;
+        // Units already pulsed: a spell shield stops one pulse of this cast, not every one.
+        private readonly HashSet<AttackableUnit> struck = new();
         private float tickTimer;
 
         public UdyrPhoenixActivation(float pulseDamage = 0)
@@ -645,7 +647,7 @@ namespace Buffs
             foreach (AttackableUnit unit in GetUnitsInArea((ObjAIBase)owner, owner.Position3D, 325,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
             {
-                BreakSpellShields(unit);
+                if (struck.Add(unit)) BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, pulseDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
             }
         }
