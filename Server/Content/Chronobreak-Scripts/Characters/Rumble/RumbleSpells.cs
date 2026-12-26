@@ -91,6 +91,7 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            DoesntBreakShields = true, // the flames do
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -246,6 +247,7 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            DoesntBreakShields = true, // the burning ground does
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -368,7 +370,8 @@ namespace Buffs
             {
                 for (int slot = 0; slot < 4; slot++)
                 {
-                    Seal(rumble, slot, false);
+                    // An ability that is not learned yet stays sealed.
+                    if (rumble.Spells[slot].Level > 0) Seal(rumble, slot, false);
                 }
                 float cur = Spells.RumbleKit.GetHeat(rumble);
                 if (cur > 0f)
@@ -404,6 +407,8 @@ namespace Buffs
     {
         private readonly float _totalDamage;
         private readonly bool _dangerZone;
+        // Units already burned: a spell shield stops one tick of this cast, not every one.
+        private readonly HashSet<AttackableUnit> _struck = new();
         private float _lastTick;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -442,6 +447,7 @@ namespace Buffs
                 }
 
                 float finalDmg = unit is Champion ? tickDmg : tickDmg * 0.5f;
+                if (_struck.Add(unit)) BreakSpellShields(unit);
                 ApplyDamage(rumble, unit, finalDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, rumble);
                 Spells.RumbleKit.Fx(rumble, _dangerZone ? "rumble_gun_unit_impact_dangerZone.troy" : "rumble_gun_unit_impact.troy", unit);
@@ -558,11 +564,14 @@ namespace Buffs
         private readonly Vector3 _end;
         private readonly float _dps;
         private readonly List<EffectEmitter> _flames = new();
+        // Units already burned: a spell shield stops one tick of this cast, not every one.
+        private readonly HashSet<AttackableUnit> _struck = new();
         private float _lastTick;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "RumbleCarpetBombBurn",
+            PersistsThroughDeath = true,
         };
 
         public RumbleCarpetBombBurn(Vector3 start = default, Vector3 end = default, float dps = 130f)
@@ -611,6 +620,7 @@ namespace Buffs
                 if (unit.Stats.IsDead || Spells.RumbleKit.IsBuilding(unit)) continue;
                 if (Spells.RumbleKit.DistancePointToSegment2D(unit.Position, a, b) > 165f) continue;
 
+                if (_struck.Add(unit)) BreakSpellShields(unit);
                 ApplyDamage(rumble, unit, tickDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, rumble);
                 Spells.RumbleKit.Fx(rumble, "rumble_ult_impact.troy", unit);
@@ -647,8 +657,6 @@ namespace CharScripts
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
-            // Every resource bar spawns full; Heat starts empty.
-            IncPAR(owner, -Spells.RumbleKit.GetHeat(owner), PrimaryAbilityResourceType.Heat);
             AddBuff(owner, owner, new Buffs.RumbleHeatSystem(), 1, 1, 25000f,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
