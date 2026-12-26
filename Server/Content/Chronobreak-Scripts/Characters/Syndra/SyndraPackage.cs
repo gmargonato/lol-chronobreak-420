@@ -164,6 +164,14 @@ namespace Syndra
             }
         }
 
+        /// <summary>Whether the target's spell shield is stopping the hit: a breaking shield refuses the mark.</summary>
+        public static bool IsBlocked(ObjAIBase syndra, AttackableUnit target)
+        {
+            AddBuff(syndra, target, new Buffs.SyndraHit(), 1, 1, 0.1f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            return GetBuffCountFromCaster(target, syndra, nameof(Buffs.SyndraHit)) == 0;
+        }
+
         public static float PointToSegmentDistanceSq(Vector2 p, Vector2 a, Vector2 b)
         {
             Vector2 ab = b - a;

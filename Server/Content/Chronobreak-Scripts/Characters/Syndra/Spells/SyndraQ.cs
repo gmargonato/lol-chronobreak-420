@@ -93,6 +93,7 @@ namespace Spells
                     }
                     // Transcendent Q rank 5: +15% damage against champions.
                     float dmg = (maxRank && unit is Champion) ? rawDamage * 1.15f : rawDamage;
+                    BreakSpellShields(unit);
                     ApplyDamage(syndra, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                         1, 0, 0, false, false, syndra);
 

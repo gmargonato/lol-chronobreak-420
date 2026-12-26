@@ -12,6 +12,8 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            // The first sphere breaks spell shields when it lands, not the cast.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
@@ -42,6 +44,7 @@ namespace Spells
             int totalSpheres = Math.Min(SyndraPackage.MaxUltSpheres, 3 + consumedSpheres.Count);
             ObjAIBase syndra = owner;
             AttackableUnit victim = target;
+            (syndra.Spells.Extra[3].Script as SyndraRSpell)?.StartVolley();
 
             for (int i = 0; i < totalSpheres; i++)
             {
@@ -85,6 +88,12 @@ namespace Spells
     // ExtraSpell4 — one sphere of Unleashed Power.
     public class SyndraRSpell : SpellScript
     {
+        // A shield that stops the first sphere stops them all.
+        private bool landed;
+        private bool blocked;
+
+        public void StartVolley() => landed = blocked = false;
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -94,6 +103,15 @@ namespace Spells
         public override void TargetExecute(AttackableUnit target, SpellMissile? missileNetworkID, ref HitResult hitResult)
         {
             if (IsDead(target))
+            {
+                return;
+            }
+            if (!landed)
+            {
+                landed = true;
+                blocked = SyndraPackage.IsBlocked(owner, target);
+            }
+            if (blocked)
             {
                 return;
             }

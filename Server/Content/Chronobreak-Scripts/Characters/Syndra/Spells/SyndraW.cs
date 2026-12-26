@@ -144,6 +144,8 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            // Breaks spell shields where the throw lands, not at the cast.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -213,12 +215,13 @@ namespace Spells
                     flags: (FXFlags)48);
                 SpecialEffectService.SpawnFx([explodeFx], syndra.NetId);
 
-                foreach (var unit in GetUnitsInArea(syndra, landPos, ImpactRadius, SyndraPackage.Enemies))
+                void Hit(AttackableUnit unit)
                 {
-                    if (unit is null || IsDead(unit))
+                    if (IsDead(unit))
                     {
-                        continue;
+                        return;
                     }
+                    BreakSpellShields(unit);
                     ApplyDamage(syndra, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                         1, 0, 0, false, false, syndra);
                     AddBuff(syndra, unit, new Buffs.SyndraWDebuff(slowAmount), 1, 1, slowDuration,
@@ -227,6 +230,19 @@ namespace Spells
                     SpellEffectCreate(out _, out _, "syndra_base_w_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                         TeamId.TEAM_UNKNOWN, default, unit, false, unit, default, default, unit, default, default,
                         true, false, false, false, false);
+                }
+
+                foreach (var unit in GetUnitsInArea(syndra, landPos, ImpactRadius, SyndraPackage.Enemies))
+                {
+                    if (unit is not null && unit != held)
+                    {
+                        Hit(unit);
+                    }
+                }
+                if (!isSphere)
+                {
+                    // The thrown unit is hurt too, once its protection from being held is gone.
+                    CreateTimer(0.05f, () => Hit(held), false, false);
                 }
 
                 if (isSphere && held is Minion sphereMinion && !IsDead(sphereMinion))

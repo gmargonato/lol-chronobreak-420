@@ -65,6 +65,14 @@ namespace CharScripts
 
 namespace Buffs
 {
+    public class SyndraHit : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "SyndraHit",
+        };
+    }
+
     public class SyndraPassive : BuffScript
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
