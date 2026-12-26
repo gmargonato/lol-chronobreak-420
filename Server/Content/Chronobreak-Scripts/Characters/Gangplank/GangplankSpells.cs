@@ -382,6 +382,8 @@ namespace Buffs
         private Region visionBubble;
         private float lastWaveTime;
         private float lastBallTime;
+        // Units already struck: a spell shield stops the first wave that hits its owner, not the whole barrage.
+        private readonly System.Collections.Generic.HashSet<AttackableUnit> struck = new();
 
         public CannonBarrage(Vector3 castPosition = default, float waveDamage = 75f, float slowMod = -0.25f, float radius = 525f, int spellRank = 1)
         {
@@ -433,6 +435,7 @@ namespace Buffs
                     {
                         continue;
                     }
+                    if (struck.Add(unit)) BreakSpellShields(unit);
                     ApplyDamage(gp, unit, waveDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, gp);
                     AddBuff(gp, unit, new Buffs.CannonBarrageSlow(slowMod), 1, 1, 1.25f, BuffAddType.RENEW_EXISTING, BuffType.SLOW, 0, true, false, false);
                 }
