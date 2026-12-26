@@ -247,6 +247,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // Only a visual: Contaminate has already hit when it arrives.
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
         };
     }
