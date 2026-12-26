@@ -55,4 +55,5 @@ Regression suite: see `Server/BotRegression/README.md`.
 - Never build into `Game/Runtime/Server` from any folder other than `Game`, and always use `tools/deploy.ps1` there.
 - Bots do not use the game client. A bot match cannot prove that a player's key press, a visual or a HUD change works.
 - Say clearly what was built, what was tested and what was not. Do not call something fixed when it was only compiled.
+- Before champion work, read `Docs/CHAMPIONS.md` (rules, custom abilities, state of each champion). Update the champion's entry afterwards.
 - The user tests champion and gameplay changes. Do not launch the game client unless asked.
