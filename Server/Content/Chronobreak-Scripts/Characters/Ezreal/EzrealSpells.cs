@@ -60,6 +60,8 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // Broken by hand below: a broken shield does not stop attack damage by itself.
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
         };
@@ -76,7 +78,12 @@ namespace Spells
             var data = owner.Spells.Q.Data;
             int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
             float damage = data.Effect1Amount[rank] + GetTotalAttackDamage(owner) * data.Coefficient + GetFlatMagicDamageMod(owner) * data.Coefficient2;
-            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, true, attacker);
+            BreakSpellShields(target);
+            // A spell shield refuses this marker.
+            if (HasBuff(target, "SpellShieldMarker"))
+            {
+                ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, true, attacker);
+            }
             if (!reduced)
             {
                 reduced = true;
@@ -268,10 +275,11 @@ namespace Buffs
             SetBuffToolTipVar(1, count * 10f);
         }
 
+        // Runs once for every stack, so each adds only its own share.
         public override void OnUpdateStats()
         {
             int count = Math.Max(1, GetBuffCountFromAll(owner, nameof(EzrealRisingSpellForce)));
-            IncPercentAttackSpeedMod(owner, 0.1f * count);
+            IncPercentAttackSpeedMod(owner, 0.1f);
             SetBuffToolTipVar(1, count * 10f);
         }
     }
