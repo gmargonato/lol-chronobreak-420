@@ -1,6 +1,5 @@
 // Sivir CharScript & Passive - Fleet of Foot (patch 4.20)
 // Self-contained in Chronobreak-Scripts (no CBProject-Converted SivirPassive dependency).
-using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using Chronobreak.GameServer.API;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
@@ -32,15 +31,6 @@ namespace CharScripts
             if (spellName == nameof(Spells.SivirQ))
             {
                 charVars.PercentOfAttack = 1;
-            }
-        }
-
-        // Here and not on the Ricochet buff: every stack of it would listen and spend one each.
-        public override void OnLaunchAttack(AttackableUnit target)
-        {
-            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.Ricochet)) > 0)
-            {
-                SpellBuffRemoveStacks(owner, owner, nameof(Buffs.Ricochet), 1);
             }
         }
 

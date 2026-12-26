@@ -84,6 +84,13 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
+        // The blade leaves her hand: a cancelled wind-up costs no stack. Here and not on the Ricochet buff,
+        // where every stack would listen and spend one each.
+        public override void SelfExecute()
+        {
+            SpellBuffRemoveStacks(owner, owner, nameof(Buffs.Ricochet), 1);
+        }
+
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
             DealRicochetDamage(target);
