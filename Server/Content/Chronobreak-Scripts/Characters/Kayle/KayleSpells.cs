@@ -311,9 +311,9 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            int stacks = System.Math.Max(1, GetBuffCountFromCaster(owner, attacker, nameof(JudicatorHolyFervorDebuff)));
-            IncPercentArmorMod(owner, -0.03f * stacks);
-            IncPercentSpellBlockMod(owner, -0.03f * stacks);
+            // Runs once for each stack, so this is the share of one stack.
+            IncPercentArmorMod(owner, -0.03f);
+            IncPercentSpellBlockMod(owner, -0.03f);
         }
     }
 }
