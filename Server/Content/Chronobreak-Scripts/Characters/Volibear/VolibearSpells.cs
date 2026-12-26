@@ -614,7 +614,7 @@ namespace CharScripts
 
             AddBuff(owner, owner, new Buffs.VolibearPassiveHeal(), 1, 1, 6.0f,
                 BuffAddType.REPLACE_EXISTING, BuffType.HEAL, 0, true, false, false);
-            AddBuff(owner, owner, new Buffs.VolibearPassiveCD(), 1, 1, 120.0f,
+            AddBuff(owner, owner, new Buffs.VolibearPassiveCD(), 1, 1, 60f, // 120 s in 4.20; no ability may exceed 60 s
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
 

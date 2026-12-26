@@ -50,8 +50,8 @@ namespace Spells
                 SetSpell(wukong, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(MonkeyKingSpinToWin));
             }
             int rank = Math.Clamp(wukong.Spells.R.Level, 1, 3);
-            float[] cds = { 120f, 105f, 90f };
-            float baseCd = cds[rank - 1] * (1f + GetPercentCooldownMod(wukong));
+            // 120 / 105 / 90 s in 4.20; no ability may exceed 60 s.
+            float baseCd = 60f * (1f + GetPercentCooldownMod(wukong));
             float elapsed = GetTime() - st.UltStartTime;
             float remaining = Math.Max(0f, baseCd - elapsed);
             SetSlotSpellCooldownTimeVer2(remaining, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, wukong, false);

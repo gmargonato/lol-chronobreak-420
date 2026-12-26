@@ -59,7 +59,7 @@ namespace Azir
     {
         // Passive: Shurima's Legacy
         internal const float WillOfEmperorASPerCDR = 1.25f; // tooltip: 1.25% AS per 1% CDR
-        internal const float SunDiscCooldown = 180f;        // tooltip: once every 3 minutes
+        internal const float SunDiscCooldown = 60f;         // 180 s in 4.20; no ability may exceed 60 s
         internal const float SunDiscDuration = 60f;         // tooltip: disintegrates over 1 minute
         internal const float SunDiscActivateRange = 625f;   // AzirTowerClickChannel CastRange
         internal const float SunDiscBaseHP = 1300f;         // AzirSunDisc.ini BaseHP

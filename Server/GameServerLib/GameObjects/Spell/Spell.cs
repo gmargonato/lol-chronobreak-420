@@ -92,6 +92,11 @@ public partial class Spell : IEventSource
     public bool IsAutoAttack => Slot >= (int)SpellSlotType.BasicAttackNormalSlots;
     public bool IsAutoAttackOverride { get; set; }
     public bool IsItem => Slot >= (int)SpellSlotType.InventorySlots && Slot < (int)SpellSlotType.BluePillSlot;
+    /// <summary>Game rule: no champion ability, at any rank, has a cooldown above this many seconds.</summary>
+    public const float MaxAbilityCooldown = 60f;
+    /// <summary>Q, W, E, R, their second forms and the passive. Not items or summoner spells.</summary>
+    public bool IsChampionAbility => Caster is Champion && (Slot is >= 0 and < (int)SpellSlotType.SummonerSpellSlots
+        or >= (int)SpellSlotType.ExtraSlots and < (int)SpellSlotType.RespawnSpellSlot or (int)SpellSlotType.PassiveSpellSlot);
     public bool IsSummonerSpell => Slot >= (int)SpellSlotType.SummonerSpellSlots && Slot < (int)SpellSlotType.SummonerSpellSlots + 2;
 
     public int AmmoCost { get; private set; }
@@ -170,6 +175,10 @@ public partial class Spell : IEventSource
         Slot = slot;
         ToolTipData = new(this);
         Data = ContentManager.GetSpellData(name) ?? new();
+        if (IsChampionAbility)
+        {
+            Data = Data.WithCooldownCap(MaxAbilityCooldown);
+        }
 
         _castType = Data.CastType;
         _targetingType = Data.TargetingType;
@@ -1035,7 +1044,7 @@ public partial class Spell : IEventSource
     // on the same awaiter as the next cast after a reset or natural expiry.
     void PutOnCooldown(float cooldown)
     {
-        CurrentCooldown = MathF.Max(0, cooldown);
+        CurrentCooldown = Math.Clamp(cooldown, 0, IsChampionAbility ? MaxAbilityCooldown : float.MaxValue);
         State = CurrentCooldown > 0 ? SpellState.COOLDOWN : SpellState.READY;
         if (IsVisibleSpell && ClientId != -1)
         {

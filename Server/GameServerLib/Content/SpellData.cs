@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Numerics;
 //using System.Text.Json.Serialization;
 using GameServerCore.Enums;
@@ -61,6 +62,17 @@ namespace Chronobreak.GameServer.Content
         //ClientOnlyMissileTargetBoneName
         public bool ConsideredAsAutoAttack { get; set; }
         public float[] Cooldown { get; set; } = { 10, 10, 10, 10, 10, 10, 10 };
+        /// <summary>This data, or a copy with shorter cooldowns: the loaded instance is shared and stays as it is.</summary>
+        internal SpellData WithCooldownCap(float seconds)
+        {
+            if (Cooldown.All(cooldown => cooldown <= seconds))
+            {
+                return this;
+            }
+            var copy = (SpellData)MemberwiseClone();
+            copy.Cooldown = Cooldown.Select(cooldown => Math.Min(cooldown, seconds)).ToArray();
+            return copy;
+        }
         //CursorChangesInGrass
         //CursorChangesInTerrain
         public float DeathRecapPriority { get; set; }

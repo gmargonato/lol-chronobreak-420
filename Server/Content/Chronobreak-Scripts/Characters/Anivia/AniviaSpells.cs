@@ -387,7 +387,7 @@ namespace Buffs
 
             if (owner is ObjAIBase ai)
             {
-                AddBuff(ai, owner, new RebirthCooldown(), 1, 1, 240f,
+                AddBuff(ai, owner, new RebirthCooldown(), 1, 1, 60f, // 240 s in 4.20; no ability may exceed 60 s
                     BuffAddType.RENEW_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
             }
             if (!IsDead(owner))

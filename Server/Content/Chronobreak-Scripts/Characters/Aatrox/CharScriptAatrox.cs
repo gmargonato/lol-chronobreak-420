@@ -26,7 +26,7 @@ namespace Aatrox
         internal const float DecayDelay = 5f;
         internal const float ReviveDuration = 3f;
         // The level-based cooldown was introduced after the 4.20 client.
-        internal const float ReviveCooldown = 225f;
+        internal const float ReviveCooldown = 60f; // 225 s in 4.20; no ability may exceed 60 s
 
         // Patch 3.13–4.20: 30 / 35 / 40 / 45 / 50 / 55% max attack speed at levels 1 / 4 / 7 / 10 / 13 / 16.
         internal static float MaxAttackSpeed(int level) => 0.30f + 0.05f * ((System.Math.Clamp(level, 1, 18) - 1) / 3);
