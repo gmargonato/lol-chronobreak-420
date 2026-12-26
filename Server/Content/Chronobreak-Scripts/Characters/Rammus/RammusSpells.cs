@@ -286,8 +286,8 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            float dist = DistanceBetweenObjects(attacker, owner) + 225f;
-            MoveAway(owner, attacker.Position3D, 200, 10, dist, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 100, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+            // 100 units at speed 200 ends with the 0.5 s stun; a longer push would hold the target for its whole length.
+            MoveAway(owner, attacker.Position3D, 200, 10, 100, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 100, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
             SetCanAttack(owner, false);
             SetCanCast(owner, false);
             SetCanMove(owner, false);
@@ -354,9 +354,10 @@ namespace Buffs
             }
             SpellEffectCreate(out _, out _, "DBC_out.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
             particle?.SetToRemove();
+            // Swap back first: the cancel spell in the slot has no cooldown of its own.
+            SetSpell(rammus, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.DefensiveBallCurl));
             float baseCd = rammus.Spells.W.Data.Cooldown[System.Math.Clamp(rank, 1, 5)];
             float remaining = System.Math.Max(0, baseCd * (1f + GetPercentCooldownMod(owner)) - lifeTime);
-            SetSpell(rammus, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.DefensiveBallCurl));
             SetSlotSpellCooldownTime(rammus, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, remaining);
         }
 
@@ -413,6 +414,8 @@ namespace Buffs
         private readonly float radius;
         private EffectEmitter tremorsFx;
         private float tickTimer;
+        // Units already shaken: a spell shield stops one pulse, not the whole cast.
+        private readonly System.Collections.Generic.HashSet<AttackableUnit> shaken = new();
 
         public Tremors2(float damage = 0, float radius = 375f)
         {
@@ -455,6 +458,7 @@ namespace Buffs
             foreach (AttackableUnit unit in GetUnitsInArea((ObjAIBase)owner, owner.Position3D, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectBuildings | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectTurrets, default, true))
             {
+                if (shaken.Add(unit)) BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
             }
         }
