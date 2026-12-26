@@ -155,6 +155,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // An attack, not a spell: it goes through spell shields.
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
         };
