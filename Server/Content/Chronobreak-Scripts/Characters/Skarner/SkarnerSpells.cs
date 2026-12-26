@@ -92,6 +92,7 @@ namespace Spells
                     continue;
                 }
                 hitAny = true;
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, physDmg, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
                 if (charged)
                 {
@@ -232,10 +233,14 @@ namespace Spells
             SkarnerKit.Fx(owner, "Skarner_Base_R_tar_01.troy", target);
             ApplyDamage(owner, target, halfDmg + bonusStackDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
 
-            AddBuff(owner, owner, new Buffs.SkarnerImpaleBuff(), 1, 1, duration,
-                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             AddBuff(owner, target, new Buffs.SkarnerImpale(halfDmg), 1, 1, duration,
                 BuffAddType.REPLACE_EXISTING, BuffType.SUPPRESSION, 0, true, false, false);
+            // Skarner only holds back his attacks while he really drags someone.
+            if (GetBuffCountFromCaster(target, owner, nameof(Buffs.SkarnerImpale)) > 0)
+            {
+                AddBuff(owner, owner, new Buffs.SkarnerImpaleBuff(), 1, 1, duration,
+                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            }
         }
     }
 
@@ -255,7 +260,7 @@ namespace Spells
                 return;
             }
             ApplyDamage(owner, target, GetTotalAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, false, owner);
-            SkarnerKit.DetonateCrystalVenomStun(owner, target);
+            // The hit itself sets off the venom (OnHitUnit), so a dodged sting does nothing.
             RemoveOverrideAutoAttack(owner, false);
         }
     }
@@ -553,7 +558,7 @@ namespace CharScripts
                 SetSlotSpellCooldownTimeVer2(Math.Max(0f, currentCd - reduction), 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner, false);
             }
 
-            // Fallback detonation if 3 stacks were not consumed via SkarnerPassiveAttack.
+            // The third stack makes this attack the sting.
             if (GetBuffCountFromCaster(target, owner, nameof(Buffs.SkarnerPassiveBuff)) >= 3)
             {
                 Spells.SkarnerKit.DetonateCrystalVenomStun(owner, target);
