@@ -329,7 +329,8 @@ namespace Chronobreak.GameServer
         /// <param name="target">AttackableUnit that should be untargeted.</param>
         public void StopTargeting(AttackableUnit target)
         {
-            foreach (var kv in _objects)
+            // A copy: breaking off a channel can run scripts that add or remove objects.
+            foreach (var kv in _objects.ToArray())
             {
                 if (kv.Value is ObjAIBase ai)
                 {
