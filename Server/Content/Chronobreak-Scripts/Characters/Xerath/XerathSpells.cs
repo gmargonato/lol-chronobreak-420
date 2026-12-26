@@ -352,6 +352,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // The barrage breaks spell shields when it lands.
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -580,10 +582,10 @@ namespace Buffs
             }
         }
 
-        // 130/115/100s, halved when no shot was fired.
+        // 130/115/100s, held to the 60s limit on abilities, and halved when no shot was fired.
         public float FullCooldown(ObjAIBase xerath)
         {
-            float cd = (145f - 15f * rank) * (1f + GetPercentCooldownMod(xerath));
+            float cd = Math.Min(145f - 15f * rank, Spell.MaxAbilityCooldown) * (1f + GetPercentCooldownMod(xerath));
             return shotsFired == 0 ? cd * 0.5f : cd;
         }
 
