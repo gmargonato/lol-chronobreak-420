@@ -177,13 +177,14 @@ internal static class WireTests
             spell.TryCast(dummy, dummy.Position3D, dummy.Position3D);
             sim.Run(windup + 0.2f);
             var sent = sim.About(unit, start);
-            // The last answer is the child's, the one before it the pressed spell's.
-            int answer = sent.FindLastIndex(p => p.Kind.StartsWith("CastSpellAns"));
+            // Only the pressed spell is answered; the missile spell it casts is seen as its missile.
+            int answer = sent.FindIndex(p => p.Kind.StartsWith("CastSpellAns"));
             int launch = sent.FindIndex(p => p.Kind.StartsWith("Missile"));
             int halt = sent.FindIndex(p => p.Kind == "Path:stop");
-            That(Count(sent, "CastSpellAns") == 2 && halt >= 0 && halt < answer && launch > answer
+            That(Count(sent, "CastSpellAns") == 1 && sent[answer].Kind == $"CastSpellAns(slot={slot})"
+                && Count(sent, "Missile") == 1 && halt >= 0 && halt < launch && launch > answer
                 && Math.Abs((sent[launch].Tick - tick) / 60f - windup) < 0.05f,
-                $"{spell.Name}: the caster stops, winds up {windup} s and only then launches.\n{sim.Dump(unit, start)}");
+                $"{spell.Name}: one answer, the caster stops, winds up {windup} s and only then launches one missile.\n{sim.Dump(unit, start)}");
         }
     }
 

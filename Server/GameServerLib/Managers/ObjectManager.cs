@@ -155,6 +155,26 @@ namespace Chronobreak.GameServer
             obj.OnAfterSync();
         }
 
+        /// <summary>
+        /// Creates a unit made this frame on the clients now, because something about to be sent refers to it
+        /// (an effect on a marker, a cast at a dummy). Players who already have it are left alone.
+        /// </summary>
+        public void SpawnIfNew(GameObject? obj)
+        {
+            if (obj is not AttackableUnit || GetObjectById(obj.NetId) == null)
+            {
+                return;
+            }
+            VisionService.UpdateTeamsVision(obj);
+            foreach (var player in Game.PlayerManager.GetPlayers(includeBots: false))
+            {
+                if (!obj.IsSpawnedForPlayer(player.ClientId))
+                {
+                    SyncObject(obj, player);
+                }
+            }
+        }
+
         // Called in response to a SpawnRequest
         public void OnReconnect(int userId, TeamId team, bool hard)
         {

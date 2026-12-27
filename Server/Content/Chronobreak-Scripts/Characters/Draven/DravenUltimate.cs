@@ -37,7 +37,7 @@ namespace Spells
         public override void SelfExecute()
         {
             var state = Draven.AxeStates.For(owner);
-            if (state.Ultimate is { Bounced: false } line) line.ReturnToCaster();
+            if (state.Ultimate is { Bounced: false } line) line.SlowReturnToCaster();
         }
     }
 
@@ -90,11 +90,10 @@ namespace Spells
             ApplyDamage(owner, target, (BaseDamage[rank] + 1.1f * bonusAD) * factor,
                 DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, true, owner);
             Draven.Effects.At(owner, $"Draven_{Draven.Effects.Skin(owner)}_R_tar", target.Position);
+            // The falloff starts over when the axes have turned (OnMissileUpdate), not while they are still braking.
             if (target is Champion && missile is SpellLineMissile line && !line.Bounced)
             {
-                line.ReturnToCaster();
-                state.UltimateHits = 0;
-                state.UltimateWasReturning = false;
+                line.SlowReturnToCaster();
             }
         }
 

@@ -28,6 +28,38 @@ public class SpellLineMissile : SpellMissile
             TargetPosition = EndPoint.ToVector2();
         }
     }
+    // Seconds after the call, and the share of the launch speed flown from then on: brake, turn, pick up speed.
+    private static readonly (float At, float Speed)[] SlowTurn =
+        [(0, 0.7f), (0.08f, 0.45f), (0.16f, 0.2f), (0.25f, 0.2f), (0.33f, 0.4f), (0.41f, 0.6f), (0.49f, 0.8f), (0.57f, 1)];
+    private const int TurnStep = 3;
+    private int _turnStep = -1;
+    private float _turnClock;
+    private float _launchSpeed;
+
+    /// <summary>Like <see cref="ReturnToCaster"/>, but slowing down first and speeding up again on the way back.</summary>
+    public void SlowReturnToCaster()
+    {
+        if (Bounced || _turnStep >= 0) return;
+        _launchSpeed = Physics;
+        SpeedScripted = true;
+        // What the clients have been flying it at.
+        Speed = _launchSpeed;
+        _turnStep = 0;
+        AdvanceTurn(0);
+    }
+
+    private void AdvanceTurn(float elapsed)
+    {
+        _turnClock += elapsed;
+        while (_turnStep < SlowTurn.Length && _turnClock >= SlowTurn[_turnStep].At)
+        {
+            if (_turnStep == TurnStep) ReturnToCaster();
+            float speed = _launchSpeed * SlowTurn[_turnStep++].Speed;
+            // Every change is sent, so that the clients fly the same stretches.
+            if (speed != Speed) Physics = speed;
+        }
+    }
+
     public void ReturnToCaster()
     {
         if (Bounced) return;
@@ -56,6 +88,8 @@ public class SpellLineMissile : SpellMissile
     internal override void Update()
     {
         base.Update();
+
+        if (_turnStep >= 0 && _turnStep < SlowTurn.Length) AdvanceTurn(Game.Time.DeltaTimeSeconds);
 
         bool reached = LinearMoveTo(Destination);
 

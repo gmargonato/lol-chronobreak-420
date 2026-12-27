@@ -614,6 +614,8 @@ public partial class Spell : IEventSource
 
             // The stop (or the last path) has to reach the clients before the attack or cast does.
             Caster.SendPendingMovement();
+            // And so has a target made this frame.
+            Game.ObjectManager.SpawnIfNew(target);
 
             // Spells whose casts are initiated by the summoner
             if (isAutoAttackOrOverride || IsVisibleSpell)
@@ -635,6 +637,11 @@ public partial class Spell : IEventSource
                 {
                     Game.PacketNotifier.NotifyBasic_Attack_Pos(castInfo);
                 }
+            }
+            // The pressed spell was already answered. A second answer for its own missile spell makes the client
+            // show the cast and the projectile twice; the missile's replication is enough.
+            else if (Caster.AnsweringPress && !IsVisibleSpell && !isAutoAttackOrOverride && !noCast && !noMissile)
+            {
             }
             // Send only as a response to CastSpellReq and with overwritten auto attacks.
             // 7.7.2023 ACC - We probably don't have all correct cases when we should send NotifyNPC_CastSpellAns, verify
@@ -821,7 +828,11 @@ public partial class Spell : IEventSource
 
         void Execute(SpellMissile? missile, List<CastTarget> targets)
         {
+            // An instant press that casts its missile spell (with the wind-up) from SelfExecute.
+            bool outerPress = Caster.AnsweringPress;
+            Caster.AnsweringPress = instantCast && IsVisibleSpell && !IsAutoAttack;
             SelfExecute();
+            Caster.AnsweringPress = outerPress;
 
             targetsHit = 0;
 

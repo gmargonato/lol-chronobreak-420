@@ -252,9 +252,13 @@ public class Champion : ObjAIBase, IExperienceOwner
     private float _EXPTimer;
     private float _goldTimer;
     private bool _botBuffIconShown;
+    private ForcedMovement? _forcedMovement;
 
     internal override void Update()
     {
+        // Before the attack logic, so that a taunted champion does not start another attack on its old target.
+        (_forcedMovement ??= new(this)).Update();
+
         base.Update();
 
         BehaviourTree?.Update();

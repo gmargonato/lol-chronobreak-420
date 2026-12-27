@@ -34,6 +34,8 @@ public class ObjAIBase : AttackableUnit
     internal float LastAttackLaunchTime { get; private set; }
     private bool _skipNextAutoAttack;
     private Spell _castingSpell;
+    /// <summary>Set while an instant press runs its script: the client already has its cast answer.</summary>
+    internal bool AnsweringPress;
     private Spell _lastAutoAttack;
     private Random _random = new();
     protected AIState _aiState = AIState.AI_IDLE;

@@ -30,7 +30,12 @@ public abstract class SpellMissile : GameObject
     /// Time flown from <see cref="StartPoint"/>, which is what clients are told: they draw the missile from there.
     /// Lifetime and acceleration stay counted from the launch.
     /// </summary>
-    public float TimeSinceLegStart => Game.Time.GameTime / 1000.0f - _legStartTime;
+    public float TimeSinceLegStart => SpeedScripted && Speed > 0
+        // A stretch flown at changing speeds: the time that puts a late viewer's missile where this one is.
+        ? Vector2.Distance(new(StartPoint.X, StartPoint.Z), Position) / Speed
+        : Game.Time.GameTime / 1000.0f - _legStartTime;
+    /// <summary>The server drives this missile's speed step by step, without its data's acceleration.</summary>
+    protected bool SpeedScripted;
     // This parameter paves the way for the implementation of LuaOnMissileUpdateDistanceInterval in SpellData
     public float DistanceSinceCreation = 0;
     public float Speed;
@@ -48,7 +53,7 @@ public abstract class SpellMissile : GameObject
     public float Physics
     {
         get =>
-        SpellOrigin.Data.MissileAccel == 0 ? Speed :
+        SpellOrigin.Data.MissileAccel == 0 || SpeedScripted ? Speed :
         Math.Clamp(
             Speed + SpellOrigin.Data.MissileAccel * TimeSinceCreation,
             SpellOrigin.Data.MissileMinSpeed,
