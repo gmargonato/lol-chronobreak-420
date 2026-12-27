@@ -85,28 +85,83 @@ internal static class ChampionsMaokaiToMordekaiserTests
         void SendAway(Champion unit) => WireSim.Place(unit, parked + new Vector2(0, 600 * Array.IndexOf(targets, unit)));
         foreach (var unit in targets) SendAway(unit);
         WireSim.Place(morde, Spot);
+        // What the first enemy's client is sent, for the other team's marker.
+        var enemyLog = new List<LeaguePackets.BasePacket>();
+        Game.PacketServer.PacketHandlerManager.PacketSink = (user, packet, _) =>
+        {
+            if (user <= 0) _sim.Log.Add(new WireSim.Sent(_sim.Tick, packet));
+            else if (user == garen.ClientId) enemyLog.Add(packet);
+        };
         _sim.Run(1);
 
-        int Preloads() => _sim.Log.Count(s => s.Packet is S2C_PreloadCharacterData { SkinName: "Thresh", SkinID: 0 });
-        int Areas(int from) => _sim.Log.Skip(from).Select(s => s.Packet).OfType<ChangeSlotSpellData>().Count(p =>
-            p.ChangeSpellData is ChangeSpellDataTargetingType t && t.SpellSlot == 2 && t.TargetingType == (byte)TargetingType.Area);
-        That(Preloads() == 1, $"Thresh is preloaded once ({Preloads()}).");
-        That(Areas(0) == 0, "No area targeting before E is learned.");
+        int Preloads() => _sim.Log.Count(s => s.Packet is S2C_PreloadCharacterData { SkinName: "Velkoz", SkinID: 0 });
+        List<string> Names(int from) => _sim.Log.Skip(from).Select(s => s.Packet).OfType<ChangeSlotSpellData>()
+            .Where(p => p.SenderNetID == morde.NetId && p.ChangeSpellData is ChangeSpellDataSpellName { SpellSlot: 2 })
+            .Select(p => ((ChangeSpellDataSpellName)p.ChangeSpellData).SpellName).ToList();
+        List<float> Ranges(int from) => _sim.Log.Skip(from).Select(s => s.Packet).OfType<ChangeSlotSpellData>()
+            .Where(p => p.SenderNetID == morde.NetId && p.ChangeSpellData is ChangeSpellDataRangeDisplay { SpellSlot: 2 })
+            .Select(p => ((ChangeSpellDataRangeDisplay)p.ChangeSpellData).OverrideCastRangeDisplay).ToList();
+        List<float> Costs(int from) => _sim.Log.Skip(from).Select(s => s.Packet).OfType<S2C_UnitSetSpellPARCost>()
+            .Where(p => p.SenderNetID == morde.NetId && p.SpellSlot == 2 && p.CostType == 2).Select(p => p.Amount).ToList();
+        void Told(int from, string when)
+        {
+            var packets = _sim.Log.Skip(from).Select(s => s.Packet).ToList();
+            int name = packets.FindLastIndex(p => p is ChangeSlotSpellData { ChangeSpellData: ChangeSpellDataSpellName { SpellSlot: 2 } });
+            int range = packets.FindLastIndex(p => p is ChangeSlotSpellData { ChangeSpellData: ChangeSpellDataRangeDisplay { SpellSlot: 2 } });
+            That(Names(from).LastOrDefault() == "VelkozW" && Ranges(from).LastOrDefault() == 700 && range > name,
+                $"{when}: the slot is VelkozW, shown 700 long ({string.Join(",", Names(from))}; {string.Join(",", Ranges(from))}).");
+            That(Costs(from).LastOrDefault() == -1 && packets.OfType<S2C_AmmoUpdate>().Any(p => p.SenderNetID == morde.NetId && p.SpellSlot == 2 && p.CurrentAmmo == 2),
+                $"{when}: it costs nothing and is charged.");
+            That(morde.Spells.E.SpellName == "MordekaiserSyphonOfDestruction", $"{when}: the server keeps his own E.");
+        }
+        void PreloadedFirst(int from, string when)
+        {
+            var packets = _sim.Log.Skip(from).Select(s => s.Packet).ToList();
+            int preload = packets.FindIndex(p => p is S2C_PreloadCharacterData { SkinName: "Velkoz", SkinID: 0 });
+            int name = packets.FindIndex(p => p is ChangeSlotSpellData { ChangeSpellData: ChangeSpellDataSpellName { SpellName: "VelkozW" } });
+            That(preload >= 0 && preload < name, $"{when}: Vel'Koz is loaded before the rename ({preload}, {name}).");
+        }
+
+        That(Preloads() == 1 && Names(0).Count == 1, $"Told once at match start ({Preloads()}, {Names(0).Count}).");
+        PreloadedFirst(0, "Match start");
+        Told(0, "Before E is learned");
+        int start = _sim.Log.Count;
         var e = WireSim.Learn(morde, 2);
         _sim.Run(0.2f);
-        That(e.TargetingType == TargetingType.Area && Areas(0) == 1, $"E is announced as an area spell ({Areas(0)}).");
+        Told(start, "After learning");
+        That(Names(start).Count == 1 && Preloads() == 1, "Told once more, without loading again.");
+        start = _sim.Log.Count;
         e.SetLevel(2);
         e.SetLevel(1);
         _sim.Run(0.2f);
-        int start = _sim.Log.Count;
-        That(Areas(0) == 1, "A rank-up says nothing new.");
+        That(Names(start).Count == 0, "A rank-up says nothing new.");
         Game.ObjectManager.OnReconnect(0, morde.Team, true);
-        That(Areas(start) == 1, "A reconnecting client is told again.");
-        That(Preloads() == 2, "And preloads Thresh again.");
+        That(Names(start).Count == 1 && Preloads() == 2, "A reconnecting client is told again.");
+        PreloadedFirst(start, "Reconnect");
+        Told(start, "Reconnect");
+
+        start = _sim.Log.Count;
+        That(morde.SwapChampion("Garen", 0), "Swap Mordekaiser -> Garen.");
+        _sim.Run(0.5f);
+        That(Names(start).LastOrDefault() == morde.Spells.E.SpellName && morde.Spells.E.SpellName != "VelkozW",
+            $"Garen has his own E ({string.Join(",", Names(start))}).");
+        That(Ranges(start).LastOrDefault() == 0 && Costs(start).LastOrDefault() == 0, "The arrow's length and the free cost are undone.");
+        start = _sim.Log.Count;
+        // With a skin, to see that Vel'Koz's effects still come from his base package.
+        That(morde.SwapChampion("Mordekaiser", 1), "Swap back to Mordekaiser.");
+        _sim.Run(0.5f);
+        PreloadedFirst(start, "Swap back");
+        Told(start, "Swap back");
+        WireSim.Stop(morde);
+        WireSim.Place(morde, Spot);
+        e = WireSim.Learn(morde, 2);
+        _sim.Run(0.2f);
+        Told(start, "Learned after a swap");
 
         var profile = Chronobreak.GameServer.Scripting.CSharp.GenericBot.ProfileOf(e)!;
-        That(profile.Shape == Chronobreak.GameServer.Scripting.CSharp.ShotShape.Ground && profile.Delay == 0.5f,
-            $"Bots aim a delayed ground spell ({profile.Shape}, {profile.Delay}).");
+        That(profile.Shape == Chronobreak.GameServer.Scripting.CSharp.ShotShape.Line && profile.Delay == 0.5f
+            && profile.HalfWidth == 87.5f && profile.Range == 700,
+            $"Bots aim a delayed line ({profile.Shape}, {profile.Delay}, {profile.HalfWidth}, {profile.Range}).");
 
         var data = e.Data;
         float Damage(AttackableUnit unit) => AfterResist(data.Effect3Amount[1] + morde.Stats.AbilityPower.Total * data.Coefficient, unit.Stats.MagicResist.Total);
@@ -127,32 +182,93 @@ internal static class ChampionsMaokaiToMordekaiserTests
             _sim.Run(0.1f);
             Heal(unit);
         }
+        List<MissileReplication> Rifts(int from) => _sim.Log.Skip(from).Select(s => s.Packet).OfType<MissileReplication>()
+            .Where(p => p.CastInfo.SpellHash == HashFunctions.HashString("VelkozWMissile")).ToList();
+        int Destroyed(int from, MissileReplication rift) =>
+            _sim.Log.Skip(from).Count(s => s.Packet is S2C_DestroyClientMissile d && d.SenderNetID == rift.SenderNetID);
+        FXCreateGroupData Sent(int from, string name) => _sim.Log.Skip(from).Select(s => s.Packet).OfType<FX_Create_Group>()
+            .SelectMany(p => p.FXCreateGroup).First(g => g.EffectNameHash == HashFunctions.HashString(name));
 
         // Timing, visuals and the pull from afar.
         Reset(600, garen);
         start = _sim.Log.Count;
+        enemyLog.Clear();
         float health = morde.Stats.CurrentHealth;
         Cast(garen.Position);
-        var warning = Fx(start, "Swain_shadowGrasp_warning_green.troy");
-        That(warning.Count == 1 && Fx(start, "Swain_shadowGrasp_warning_red.troy").Count == 0, "His team sees the green circle at once.");
+        var marker = Fx(start, "Velkoz_Base_W_Telegraph_Green.troy");
+        That(marker.Count == 1 && Fx(start, "Velkoz_Base_W_Telegraph_Red.troy").Count == 0, "His team sees the green marker at once.");
+        That(enemyLog.OfType<FX_Create_Group>().SelectMany(p => p.FXCreateGroup)
+            .Count(g => g.EffectNameHash == HashFunctions.HashString("Velkoz_Base_W_Telegraph_Red.troy")) == 1, "The enemy sees the red one.");
         _sim.Run(0.45f);
         That(Lost(garen) == 0 && MathF.Abs(Gap(garen) - 600) < 5, "Nothing happens before 0.5 s.");
-        That(Fx(start, "SwainShadowGraspRootTemp.troy").Count == 0, "No claws yet.");
+        That(Fx(start, "Velkoz_Base_W_Explode.troy").Count == 0, "No explosion yet.");
         _sim.Run(0.5f);
-        That(MathF.Abs(Lost(garen) - Damage(garen)) < 1, $"The claws deal {Damage(garen):0.0} ({Lost(garen):0.0}).");
+        That(MathF.Abs(Lost(garen) - Damage(garen)) < 1, $"The rift deals {Damage(garen):0.0} and only once ({Lost(garen):0.0}).");
         That(MathF.Abs(Gap(garen) - 350) < 15, $"A target at 600 ends 250 closer ({Gap(garen)}).");
-        var claws = Fx(start, "SwainShadowGraspRootTemp.troy");
-        var wave = Fx(start, "Thresh_E_mis.troy");
-        That(claws.Count == 1 && wave.Count == 1, $"Claws and wave are sent once ({claws.Count}, {wave.Count}).");
-        var sent = _sim.Log.Skip(start).Select(s => s.Packet).OfType<FX_Create_Group>().SelectMany(p => p.FXCreateGroup)
-            .First(g => g.EffectNameHash == HashFunctions.HashString("Thresh_E_mis.troy"));
-        That(sent.PackageHash == HashFunctions.HashStringNorm("[Character]Thresh00"), "The wave comes from Thresh's package.");
-        That(sent.FXCreateData[0].OrientationVector.X < -0.99f, "The wave faces Mordekaiser.");
-        _sim.Run(0.5f);
-        That(Killed(start, warning) && Killed(start, claws) && Killed(start, wave), "Warning, claws and wave are removed.");
-        That(Fx(start, "mordekaiser_siphonOfDestruction_cas.troy").Count == 0, "No cone.");
-        That(_sim.Log.Skip(start).Count(s => s.Packet is NPC_CastSpellAns a && a.CastInfo.SpellSlot == 2) == 1, "The cast, and with it his swing, is sent once.");
+        var explosions = Fx(start, "Velkoz_Base_W_Explode.troy");
+        That(explosions.Count == 4 && explosions.Distinct().Count() == 4, $"Four explosions along the line ({explosions.Count}).");
+        var group = Sent(start, "Velkoz_Base_W_Telegraph_Green.troy");
+        That(group.PackageHash == HashFunctions.HashStringNorm("[Character]Velkoz00"), "From Vel'Koz's base package whatever Mordekaiser wears.");
+        That(group.FXCreateData[0].OrientationVector.X > 0.99f && MathF.Abs(group.FXCreateData[0].ScriptScale - 700f / 1210f) < 0.01f,
+            "The marker points along the cast and is shrunk to 700.");
+        var rifts = Rifts(start);
+        That(rifts.Count == 1 && MathF.Abs(Vector3.Distance(rifts[0].StartPoint, rifts[0].EndPoint) - 700) < 1
+            && rifts[0].EndPoint.X > rifts[0].StartPoint.X, "One rift flies 700 towards the mouse.");
+        That(!_sim.Log.Skip(start).Any(s => s.Packet is S2C_LineMissileHitList), "The rift hits nothing.");
+        That(!garen.Buffs.All().Any(b => b.Name.StartsWith("Velkoz", StringComparison.OrdinalIgnoreCase)), "Nothing of Vel'Koz's kit applies.");
+        _sim.Run(1);
+        That(Killed(start, marker) && Killed(start, explosions) && Destroyed(start, rifts[0]) == 1, "Marker, rift and explosions are removed.");
+        var answers = _sim.Log.Skip(start).Select(s => s.Packet).OfType<NPC_CastSpellAns>().Where(a => a.CastInfo.SpellSlot == 2).ToList();
+        That(answers.Count == 1 && answers[0].CastInfo.SpellHash == HashFunctions.HashString("MordekaiserSyphonOfDestruction")
+            && answers[0].CastInfo.ManaCost == 0, "One cast answer, of his own spell and free: his swing plays.");
+        That(e.CurrentCooldown > 3 && e.CurrentCooldown <= 6 * (1 - morde.Stats.CooldownReduction.Total) + 0.01f, $"6 s cooldown ({e.CurrentCooldown}).");
         That(morde.Stats.CurrentHealth >= health, "E costs no health.");
+
+        // Anywhere beyond 700, in any direction, it casts at once; the client's click has no height.
+        SendAway(garen);
+        _sim.Run(1);
+        WireSim.Place(morde, Spot);
+        _sim.Run(0.2f);
+        var home = morde.Position;
+        for (int i = 0; i < 24; i++)
+        {
+            var dir = new Vector2(MathF.Cos(i * MathF.PI / 12 + 0.01f), MathF.Sin(i * MathF.PI / 12 + 0.01f));
+            float far = i % 3 == 0 ? 701 : i % 3 == 1 ? 1500 : 5000;
+            var click = home + dir * far;
+            Vector3 at = i % 2 == 0 ? Ground(click) : new Vector3(click.X, 0, click.Y);
+            start = _sim.Log.Count;
+            e.SetCooldown(0);
+            That(e.TryCast(null, at, at), $"E at {far} casts at once (angle {i * 15}).");
+            _sim.Run(0.7f);
+            var rift = Rifts(start);
+            var flown = rift[0].EndPoint - rift[0].StartPoint;
+            That(rift.Count == 1 && Vector2.Distance(morde.Position, home) < 1 && MathF.Abs(flown.Length() - 700) < 1
+                && Vector2.Distance(Vector2.Normalize(new Vector2(flown.X, flown.Z)), dir) < 0.02f, $"Without walking, 700 that way (angle {i * 15}).");
+        }
+
+        // The line's width and ends, the target's size counted.
+        float reach = 87.5f + garen.CollisionRadius;
+        foreach (var (offset, hit, where) in new (Vector2, bool, string)[]
+        {
+            (new(400, reach - 4), true, "just inside the side"),
+            (new(400, -(reach - 4)), true, "just inside the other side"),
+            (new(400, reach + 4), false, "just outside the side"),
+            (new(700 + reach - 4, 0), true, "just inside the far end"),
+            (new(700 + reach + 4, 0), false, "just past the far end"),
+            (new(-(reach + 4), 0), false, "behind him"),
+        })
+        {
+            _sim.Run(1);
+            WireSim.Place(morde, Spot);
+            WireSim.Place(garen, Spot + offset);
+            _sim.Run(0.1f);
+            Heal(garen);
+            That(Vector2.Distance(garen.Position, Spot + offset) < 2, $"Placed {where}.");
+            // A click well short of the target: the line is 700 long anyway.
+            Cast(Spot + new Vector2(150, 0));
+            _sim.Run(0.7f);
+            That(Lost(garen) > 0 == hit, $"A target {where} is {(hit ? "" : "not ")}hit ({Lost(garen)}).");
+        }
 
         // Stopping in front of him, and towards where he stands when the claws rise.
         Reset(200, garen);
@@ -172,17 +288,7 @@ internal static class ChampionsMaokaiToMordekaiserTests
         _sim.Run(0.3f);
         WireSim.Place(garen, Spot + new Vector2(500, 400));
         _sim.Run(0.7f);
-        That(Lost(garen) == 0, "Leaving the circle in time avoids it.");
-
-        // A click beyond 700: he walks into range and the circle is where he clicked.
-        Reset(1000, garen);
-        e.SetCooldown(0);
-        start = _sim.Log.Count;
-        e.TryCast(null, Ground(garen.Position), Ground(garen.Position));
-        That(Fx(start, "Swain_shadowGrasp_warning_green.troy").Count == 0, "Out of range, nothing yet.");
-        _sim.RunUntil(() => Lost(garen) > 0, 4);
-        That(Vector2.Distance(morde.Position, Spot) > 250, "He walked into range.");
-        WireSim.Stop(morde);
+        That(Lost(garen) == 0, "Leaving the line in time avoids it.");
 
         // A stun after the cast does not stop it; one during the swing does.
         Reset(500, garen);
@@ -191,7 +297,7 @@ internal static class ChampionsMaokaiToMordekaiserTests
         morde.SetStatus(StatusFlags.Stunned, true);
         _sim.Run(0.5f);
         morde.SetStatus(StatusFlags.Stunned, false);
-        That(Lost(garen) > 0, "A stun after the cast does not stop the claws.");
+        That(Lost(garen) > 0, "A stun after the cast does not stop the rift.");
         Reset(500, garen);
         start = _sim.Log.Count;
         Cast(garen.Position);
@@ -200,7 +306,8 @@ internal static class ChampionsMaokaiToMordekaiserTests
         _sim.Run(0.2f);
         morde.SetStatus(StatusFlags.Stunned, false);
         _sim.Run(0.7f);
-        That(Lost(garen) == 0 && Killed(start, Fx(start, "Swain_shadowGrasp_warning_green.troy")), "An interrupted swing raises nothing.");
+        That(Lost(garen) == 0 && Fx(start, "Velkoz_Base_W_Explode.troy").Count == 0, "An interrupted swing raises nothing.");
+        That(Killed(start, Fx(start, "Velkoz_Base_W_Telegraph_Green.troy")) && Destroyed(start, Rifts(start)[0]) == 1, "The marker and rift go.");
 
         // A spell shield blocks both; crowd control immunity only the pull.
         SendAway(garen);
@@ -249,7 +356,7 @@ internal static class ChampionsMaokaiToMordekaiserTests
             _sim.Run(0.1f);
         }
 
-        // Death before the claws.
+        // Death before it erupts.
         Reset(500, garen);
         start = _sim.Log.Count;
         Cast(garen.Position);
@@ -257,7 +364,21 @@ internal static class ChampionsMaokaiToMordekaiserTests
         Die(morde, garen);
         _sim.Run(0.7f);
         That(Lost(garen) == 0 && MathF.Abs(Vector2.Distance(garen.Position, Spot) - 500) < 10, "His death stops damage and pull.");
-        That(Fx(start, "SwainShadowGraspRootTemp.troy").Count == 0 && Killed(start, Fx(start, "Swain_shadowGrasp_warning_green.troy")), "The warning goes, no claws rise.");
+        That(Fx(start, "Velkoz_Base_W_Explode.troy").Count == 0 && Killed(start, Fx(start, "Velkoz_Base_W_Telegraph_Green.troy"))
+            && Destroyed(start, Rifts(start)[0]) == 1, "The marker and rift go, nothing explodes.");
+
+        // None of the old look, to either side, in the whole game.
+        var sentEffects = _sim.Log.Select(s => s.Packet).Concat(enemyLog).OfType<FX_Create_Group>()
+            .SelectMany(p => p.FXCreateGroup).Select(g => g.EffectNameHash).ToHashSet();
+        foreach (string old in new[]
+        {
+            "Swain_shadowGrasp_warning_green.troy", "Swain_shadowGrasp_warning_red.troy", "SwainShadowGraspRootTemp.troy", "Thresh_E_mis.troy",
+            "mordakaiser_siphonOfDestruction_tar.troy", "mordakaiser_siphonOfDestruction_tar_02.troy", "mordekaiser_siphonOfDestruction_cas.troy",
+        })
+        {
+            That(!sentEffects.Contains(HashFunctions.HashString(old)), $"{old} is never sent.");
+        }
+        That(!_sim.Log.Any(s => s.Packet is S2C_PreloadCharacterData { SkinName: "Thresh" or "Swain" }), "Neither Thresh nor Swain is loaded.");
     }
 
     private static void Park(params Champion[] units)

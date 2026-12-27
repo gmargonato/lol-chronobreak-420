@@ -2,9 +2,12 @@
 // (Content/LeagueSandbox-Scripts/Characters/Mordekaiser).
 // Numbers come from the 4.20 spell data: MordekaiserMaceOfSpades.ini, MordekaiserCreepingDeathCast.ini,
 // MordekaiserSyphonOfDestruction.ini, MordekaiserChildrenOfTheGrave.ini.
-// The passive, W and E (claws and pull) are a custom rework, not 4.20.
+// The passive, W and E (rift and pull) are a custom rework, not 4.20.
 // EffectNAmount is 1-based (index 0 is EffectNLevel0Amount).
+using Chronobreak.GameServer.GameObjects.SpellNS;
+using Chronobreak.GameServer.GameObjects.SpellNS.Missile;
 using GameServerCore;
+using GameServerCore.Enums;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 
@@ -144,12 +147,17 @@ namespace Spells
         };
     }
 
-    // E: claws rise in a circle at the mouse and drag enemies towards him.
+    // E: a rift runs along a line from him, then erupts and drags enemies towards him. The look is Vel'Koz's W.
+    // Its data carries VelkozW's huge CastRange and no clamp to it, so that E never walks into range.
     public class MordekaiserSyphonOfDestruction : SpellScript
     {
-        // From the press, so that there is time to step out of the circle.
-        private const float RiseSeconds = 0.5f;
-        private const float ClawSeconds = 0.7f;
+        // From the press, so that there is time to step out of the line.
+        private const float HitSeconds = 0.5f;
+        private const float Length = 700f;
+        private const float HalfWidth = 87.5f; // VelkozW's
+        // Vel'Koz's ground marker reaches 1210 ahead of where it is put (offset 610, half length 600).
+        private const float MarkerScale = Length / 1210f;
+        private const int Explosions = 4;
         private const float PullDistance = 250f;
         private const float PullSpeed = 1000f;
 
@@ -157,14 +165,14 @@ namespace Spells
         private int _swung;
 
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
-            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: RiseSeconds);
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Range: Length, Radius: HalfWidth, Delay: HitSeconds);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
-            // The claws break spell shields when they rise, not when E is cast.
+            // The rift breaks spell shields when it erupts, not when E is cast.
             DoesntBreakShields = true,
         };
 
@@ -178,20 +186,54 @@ namespace Spells
         {
             int cast = ++_casts;
             ObjAIBase morde = owner;
-            Vector3 spot = GetSpellTargetPos(spell);
-            SpellEffectCreate(out var greenWarn, out var redWarn, "Swain_shadowGrasp_warning_green.troy",
-                "Swain_shadowGrasp_warning_red.troy", morde.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, morde, false,
-                default, default, spot, default, default, spot, false, false, false, false, false);
-            CreateTimer(RiseSeconds, () =>
+            Vector2 start = morde.Position;
+            Vector2 aim = GetSpellTargetPos(spell).ToVector2() - start;
+            Vector2 dir = Vector2.Normalize(aim.LengthSquared() > 1f ? aim : new Vector2(morde.Direction.X, morde.Direction.Z));
+            Vector2 end = start + dir * Length;
+
+            var greenMarker = Effect("Velkoz_Base_W_Telegraph_Green.troy", start, dir, morde.Team, MarkerScale);
+            var redMarker = Effect("Velkoz_Base_W_Telegraph_Red.troy", start, dir, morde.Team.GetEnemyTeam(), MarkerScale);
+            GameServerLib.Services.SpecialEffectService.SpawnTeamFx(morde.Team, morde.Team.GetEnemyTeam(),
+                [[greenMarker]], [[redMarker]], morde.NetId);
+            var rift = LaunchRift(morde, start, end);
+
+            CreateTimer(HitSeconds, () =>
             {
-                greenWarn?.SetToRemove();
-                redWarn?.SetToRemove();
+                greenMarker.SetToRemove();
+                redMarker.SetToRemove();
+                rift.SetToRemove();
                 // A swing that was interrupted raises nothing.
                 if (_swung == cast && !morde.Stats.IsDead)
                 {
-                    Rise(spot);
+                    Erupt(start, end, dir);
                 }
             }, false, false);
+        }
+
+        // No caster: the package would take Mordekaiser's skin number, and only Vel'Koz's base skin is preloaded.
+        private static EffectEmitter Effect(string name, Vector2 at, Vector2 dir, TeamId team, float scale = 1f) =>
+            new("Velkoz", name, null!, position: at, orientation: new Vector3(dir.X, 0, dir.Y), targetPosition: at,
+                lifetime: 1f, scriptScale: scale, flags: FXFlags.GivenDirection, team: team);
+
+        // The rift is the model of VelkozWMissile (ExtraSpell4). With no flags it can hit nothing, so none of
+        // Vel'Koz's script runs.
+        private static SpellLineMissile LaunchRift(ObjAIBase morde, Vector2 start, Vector2 end)
+        {
+            var visual = morde.Spells.Extra[3];
+            Vector3 from = new(start.X, morde.Position3D.Y, start.Y);
+            Vector3 to = new(end.X, from.Y, end.Y);
+            var info = new CastInfo
+            {
+                NetId = Chronobreak.GameServer.NetworkId.GetNetId(),
+                Spell = visual, SpellLevel = 1, Caster = morde, SpellChainOwner = morde,
+                IsOverrideCastPosition = true, SpellCastLaunchPosition = from,
+                TargetPosition = to, TargetPositionEnd = to,
+                Targets = [],
+            };
+            var missile = new SpellLineMissile(visual, info, 0);
+            info.Missile = missile;
+            ApiHandlers.AddGameObject(missile);
+            return missile;
         }
 
         public override void SelfExecute()
@@ -199,32 +241,28 @@ namespace Spells
             _swung = _casts;
         }
 
-        private void Rise(Vector3 spot)
+        private void Erupt(Vector2 start, Vector2 end, Vector2 dir)
         {
             ObjAIBase morde = owner;
             int rank = System.Math.Clamp(spell.Level, 1, 5);
             float damage = spell.Data.Effect3Amount[rank] + GetFlatMagicDamageMod(morde) * spell.Data.Coefficient;
 
-            SpellEffectCreate(out var claws, out _, "SwainShadowGraspRootTemp.troy", default, morde.Team, 10, 0,
-                TeamId.TEAM_UNKNOWN, default, morde, false, default, default, spot, default, default, spot,
-                false, false, false, false, false);
-            CreateTimer(ClawSeconds, () => SpellEffectRemove(claws), false, false);
-
-            // Thresh's wave, rolling back towards Mordekaiser. No caster: the package would take Mordekaiser's skin
-            // number, and only Thresh's base skin is preloaded.
-            Vector2 centre = spot.ToVector2();
-            Vector2 back = morde.Position - centre;
-            back = back.LengthSquared() > 1f ? Vector2.Normalize(back) : Vector2.UnitX;
-            var wave = new EffectEmitter("Thresh", "Thresh_E_mis.troy", null!, position: centre,
-                orientation: new Vector3(back.X, 0, back.Y), lifetime: ClawSeconds, flags: FXFlags.GivenDirection,
-                team: morde.Team);
-            GameServerLib.Services.SpecialEffectService.SpawnFx([wave], morde.NetId);
+            for (int i = 1; i <= Explosions; i++)
+            {
+                var explosion = Effect("Velkoz_Base_W_Explode.troy", Vector2.Lerp(start, end, i / (Explosions + 0.5f)), dir, morde.Team);
+                GameServerLib.Services.SpecialEffectService.SpawnFx([explosion], morde.NetId);
+            }
 
             bool hit = false;
             bool feeds = false;
-            foreach (AttackableUnit unit in GetUnitsInArea(morde, spot, spell.Data.CastRadius[0], MordeKit.Enemies, default, true).ToList())
+            Vector2 middle = (start + end) / 2f;
+            // Wide enough for the largest monster touching an end; the line itself is checked per unit.
+            foreach (AttackableUnit unit in GetUnitsInArea(morde, new Vector3(middle.X, morde.Position3D.Y, middle.Y),
+                         Length / 2f + HalfWidth + 300f, MordeKit.Enemies, default, true).ToList())
             {
-                if (!ApiFunctionManager.IsValidEnemyTarget(morde, unit))
+                float reach = HalfWidth + unit.CollisionRadius;
+                if (!ApiFunctionManager.IsValidEnemyTarget(morde, unit)
+                    || VelKoz.VelkozPackage.PointToSegmentDistanceSq(unit.Position, start, end) > reach * reach)
                 {
                     continue;
                 }
@@ -236,8 +274,6 @@ namespace Spells
                 }
                 hit = true;
                 feeds |= MordeKit.FeedsStorm(morde, unit);
-                SpellEffectCreate(out _, out _, "mordakaiser_siphonOfDestruction_tar.troy", default, GetTeamID_CS(morde), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, morde, false, unit, default, default, unit, default, default, true, false, false, false, false);
                 ApplyDamage(morde, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, morde);
                 Pull(morde, unit);
             }
@@ -846,34 +882,67 @@ namespace CharScripts
 {
     public class CharScriptMordekaiser : CharScript
     {
-        private bool _preloaded;
-        private bool _areaSent;
+        private const int ESlot = 2;
+        // 0: the client has not been told how to aim E. 1: told before E was learned. 2: told since.
+        private int _aimSent;
 
+        private static int ClientOf(Champion champion) => ApiHandlers.PlayerManager.GetClientInfoByChampion(champion)?.ClientId ?? -1;
+
+        // E is aimed like Vel'Koz's W: his own client data can only draw a cone. Only the client is told, so the
+        // server's slot keeps his own spell.
         public override void OnUpdateActions()
         {
-            // E's wave is in Thresh's folder, which a client only loads when told. Not in OnActivate: nobody is
-            // connected yet.
-            if (!_preloaded)
+            if (owner is not Champion champion)
             {
-                _preloaded = true;
-                ApiFunctionManager.PreloadCharacter("Thresh", 0);
+                return;
             }
-            var e = owner.Spells.E;
-            if (!_areaSent && e.Level > 0)
+            var e = champion.Spells.E;
+            int stage = e.Level > 0 ? 2 : 1;
+            if (_aimSent >= stage)
             {
-                // The client's data still aims a cone, and only a change is sent.
-                _areaSent = true;
-                e.TargetingType = TargetingType.Cone;
-                e.TargetingType = TargetingType.Area;
+                return;
+            }
+            // The arrow and E's effects are Vel'Koz's, which a client only loads when told, and it needs them before
+            // the slot is renamed. Not in OnActivate: nobody is connected yet.
+            if (_aimSent == 0)
+            {
+                ApiFunctionManager.PreloadCharacter("Velkoz", 0);
+            }
+            _aimSent = stage;
+            int client = ClientOf(champion);
+            if (client < 0)
+            {
+                return;
+            }
+            var send = ApiHandlers.PacketNotifier;
+            send.NotifyChangeSlotSpellData(client, champion, ESlot, ChangeSlotSpellDataType.SpellName, newName: "VelkozW");
+            send.NotifyS2C_SetSpellLevel(client, champion.NetId, ESlot, e.Level);
+            send.NotifyChangeSlotSpellData(client, champion, ESlot, ChangeSlotSpellDataType.RangeDisplay, newDisplayRange: 700f);
+            // VelkozW costs mana and uses charges, and his shield bar is no mana: no cost, always charged.
+            send.NotifyS2C_UnitSetSpellPARCost(champion, ESlot, 2, -1f, client);
+            send.NotifyS2C_AmmoUpdate(champion, ESlot, 2);
+            if (e.CurrentCooldown > 0)
+            {
+                send.NotifyCHAR_SetCooldown(champion, ESlot, e.CurrentCooldown, e.Cooldown, client);
             }
         }
 
-        // A reconnecting client has neither.
+        // A reconnecting client has none of it.
         public override void OnReconnect()
         {
-            _preloaded = false;
-            _areaSent = false;
+            _aimSent = 0;
             OnUpdateActions();
+        }
+
+        // A champion swap: the next champion's E must not keep the arrow's length or the free cost.
+        public override void OnDeactivate()
+        {
+            if (owner is Champion champion && ClientOf(champion) is >= 0 and var client && _aimSent > 0)
+            {
+                var send = ApiHandlers.PacketNotifier;
+                send.NotifyChangeSlotSpellData(client, champion, ESlot, ChangeSlotSpellDataType.RangeDisplay, newDisplayRange: 0f);
+                send.NotifyS2C_UnitSetSpellPARCost(champion, ESlot, 2, 0f, client);
+            }
         }
 
         public override void OnActivate()
