@@ -414,6 +414,8 @@ namespace Buffs
             // Ending it early is free.
             SetPARCostInc(jax, 2, SpellSlotType.SpellSlots, -1000f, PrimaryAbilityResourceType.MANA);
             unsealAt = GetGameTime() + 1f;
+            // The data's cast animation is an idle; Riot's script plays the spin here.
+            PlayAnimation("Spell3", 0, jax, false, false, false);
         }
 
         public override void OnUpdateStats()
@@ -459,7 +461,8 @@ namespace Buffs
             {
                 // The data gives the burst a mana cost of its own; the first cast already paid for it.
                 SetPARCostInc(jax, 3, SpellSlotType.ExtraSlots, -1000f, PrimaryAbilityResourceType.MANA);
-                SpellCast(jax, owner, owner.Position3D, owner.Position3D, 3, SpellSlotType.ExtraSlots, 1, true, true, false, true, false, false);
+                // Not forced: a forced cast leaves the client in the casting pose until his next attack.
+                SpellCast(jax, owner, owner.Position3D, owner.Position3D, 3, SpellSlotType.ExtraSlots, 1, true, true, false, false, false, false);
             }
         }
 

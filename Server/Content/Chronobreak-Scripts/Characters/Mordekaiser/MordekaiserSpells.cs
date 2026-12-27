@@ -2,6 +2,7 @@
 // (Content/LeagueSandbox-Scripts/Characters/Mordekaiser).
 // Numbers come from the 4.20 spell data: MordekaiserMaceOfSpades.ini, MordekaiserCreepingDeathCast.ini,
 // MordekaiserSyphonOfDestruction.ini, MordekaiserChildrenOfTheGrave.ini.
+// The passive and W are a custom rework, not 4.20.
 // EffectNAmount is 1-based (index 0 is EffectNLevel0Amount).
 using GameServerCore;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
@@ -13,6 +14,26 @@ namespace Spells
     {
         public const SpellDataFlags Enemies =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectMinions | SpellDataFlags.AffectNeutral;
+
+        /// <summary>Enemy champions and large or epic monsters feed the passive storm.</summary>
+        public static bool FeedsStorm(ObjAIBase morde, AttackableUnit unit) =>
+            unit is Champion champion ? champion.Team != morde.Team
+            : unit is NeutralMinion && (unit.CharData.UnitTags & (UnitTag.Monster_Large | UnitTag.Monster_Epic)) != 0;
+
+        /// <summary>One stack; three raise the storm, and hits during it keep it up. Call once per attack or cast.</summary>
+        public static void GainStormStack(ObjAIBase morde)
+        {
+            AddBuff(morde, morde, new Buffs.MordekaiserIronMan(), 3, 1, 4f,
+                BuffAddType.STACKS_AND_RENEWS, BuffType.COUNTER, 0, true, false, false);
+            if (GetBuffCountFromCaster(morde, morde, nameof(Buffs.MordekaiserIronMan)) >= 3)
+            {
+                AddBuff(morde, morde, new Buffs.MordekaiserCreepingDeath(), 1, 1, StormSeconds,
+                    BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            }
+        }
+
+        // A hair over 4 s, so the fourth tick lands before the buff ends.
+        public const float StormSeconds = 4.02f;
 
         public static void PayHealth(ObjAIBase unit, float cost)
         {
@@ -84,44 +105,54 @@ namespace Spells
         }
     }
 
+    // W: the resource bar becomes a shield. Pressing again trades what is left of the shield for health.
     public class MordekaiserCreepingDeathCast : SpellScript
     {
+        private static readonly float[] HealShare = { 0f, 0.35f, 0.375f, 0.40f, 0.425f, 0.45f };
+        private Buffs.MordekaiserCreepingDeathShield shield;
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
             DoesntBreakShields = true,
+            NotSingleTargetSpell = true,
         };
 
-        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        // A bot trades the shield back only when it needs the health.
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            Held ? GetHealth(owner) < GetMaxHealth(owner) * 0.7f : null;
+
+        private bool Held => GetBuffCountFromCaster(owner, owner, nameof(Buffs.MordekaiserCreepingDeathShield)) > 0;
+
+        public override void SelfExecute()
         {
-            if (target != null && target.Team != owner.Team)
-            {
-                return;
-            }
             int rank = System.Math.Clamp(level, 1, 5);
-            MordeKit.PayHealth(owner, spell.Data.Effect3Amount[rank]);
-            if (target == null || target == owner)
+            if (Held)
             {
-                AddBuff(owner, owner, new Buffs.MordekaiserCreepingDeath(), 1, 1, 6f,
-                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+                IncHealth(owner, shield.Remaining * HealShare[rank], owner);
+                SpellBuffRemove(owner, nameof(Buffs.MordekaiserCreepingDeathShield), owner);
                 return;
             }
-            SpellCast(owner, target, target.Position3D, target.Position3D, 1, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+
+            float stored = GetPAR(owner, PrimaryAbilityResourceType.Shield);
+            IncPAR(owner, -stored, PrimaryAbilityResourceType.Shield);
+            float amount = System.MathF.Max(stored, GetMaxHealth(owner) * 0.05f);
+            // The cooldown counts from this cast. It waits until the shield is gone, so that W stays pressable.
+            float readyAt = GetGameTime() + owner.Spells.W.CurrentCooldown;
+            owner.Spells.W.SetCooldown(0.25f);
+            shield = new Buffs.MordekaiserCreepingDeathShield(amount, readyAt);
+            AddBuff(owner, owner, shield, 1, 1, 4f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, true);
         }
     }
 
+    // ExtraSpell2: the old ally cast. Kept empty so the older converted script does not take its place.
     public class MordekaiserCreepingDeath : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
         };
-
-        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
-        {
-            AddBuff(owner, target, new Buffs.MordekaiserCreepingDeath(), 1, 1, 6f,
-                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-        }
     }
 
     public class MordekaiserSyphonOfDestruction : SpellScript
@@ -151,7 +182,13 @@ namespace Spells
             forward = Vector2.Normalize(forward);
             float range = spell.Data.CastConeDistance > 0 ? spell.Data.CastConeDistance : 650f;
             float halfAngle = (spell.Data.CastConeAngle > 0 ? spell.Data.CastConeAngle : 25f) * System.MathF.PI / 180f;
+            FaceDirection(owner, owner.Position3D + new Vector3(forward.X, 0, forward.Y) * 100f);
+            // The cone itself shows on every cast, hit or miss.
+            SpellEffectCreate(out _, out _, "mordekaiser_siphonOfDestruction_cas.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false,
+                orientTowards: owner.Position3D + new Vector3(forward.X, 0, forward.Y) * range);
             bool hit = false;
+            bool feeds = false;
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, range, MordeKit.Enemies).ToList())
             {
                 if (!ApiFunctionManager.IsValidEnemyTarget(owner, unit))
@@ -170,6 +207,7 @@ namespace Spells
                     continue;
                 }
                 hit = true;
+                feeds |= MordeKit.FeedsStorm(owner, unit);
                 BreakSpellShields(unit);
                 SpellEffectCreate(out _, out _, "mordakaiser_siphonOfDestruction_tar.troy", default, GetTeamID_CS(owner), 10, 0,
                     TeamId.TEAM_UNKNOWN, default, owner, false, unit, default, default, unit, default, default, true, false, false, false, false);
@@ -179,6 +217,10 @@ namespace Spells
             {
                 AddBuff(owner, owner, new Buffs.MordekaiserSyphonParticle(), 1, 1, 0.5f,
                     BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            }
+            if (feeds)
+            {
+                MordeKit.GainStormStack(owner);
             }
         }
     }
@@ -201,6 +243,7 @@ namespace Spells
             float ap = GetFlatMagicDamageMod(owner);
             float fraction = (spell.Data.Effect1Amount[rank] + ap * spell.Data.Coefficient) / 100f;
             float upfront = fraction * 0.5f * GetMaxHealth(target);
+            MordeKit.GainStormStack(owner);
             BreakSpellShields(target);
             AddBuff(owner, target, new Buffs.MordekaiserCOTGDot(upfront), 1, 1, 10.4f,
                 BuffAddType.REPLACE_EXISTING, BuffType.DAMAGE, 0, true, false, false);
@@ -320,6 +363,12 @@ namespace Buffs
             {
                 damage *= 1.65f;
             }
+            // The swing is an attack, so the passive counts a hit on its target; this is for the splash alone.
+            if (!Spells.MordeKit.FeedsStorm(morde, target) && nearby.OrderBy(unit => Vector2.DistanceSquared(unit.Position, target.Position))
+                    .Take(3).Any(unit => Spells.MordeKit.FeedsStorm(morde, unit)))
+            {
+                Spells.MordeKit.GainStormStack(morde);
+            }
             BreakSpellShields(target);
             ApplyDamage(morde, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, morde);
             if (nearby.Count > 0)
@@ -352,9 +401,10 @@ namespace Buffs
         };
     }
 
+    // The passive storm: the old W cloud around Mordekaiser, one tick a second at W's rank (rank 1 until learned).
     public class MordekaiserCreepingDeath : BuffScript
     {
-        float _next = 1f;
+        float _next;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -364,21 +414,14 @@ namespace Buffs
             AutoBuffActivateAttachBoneName = new[] { "C_BUFFBONE_GLB_CHEST_LOC" },
         };
 
-        public override void OnUpdateStats()
+        public override void OnActivate()
         {
-            if (attacker is not ObjAIBase morde)
-            {
-                return;
-            }
-            int rank = System.Math.Clamp(morde.Spells.W.Level, 1, 5);
-            float defense = morde.Spells.W.Data.Effect1Amount[rank];
-            IncFlatArmorMod(owner, defense);
-            IncFlatSpellBlockMod(owner, defense);
+            _next = GetGameTime() + 1f;
         }
 
         public override void OnUpdateActions()
         {
-            if (lifeTime < _next || attacker is not ObjAIBase morde || owner is not AttackableUnit host)
+            if (GetGameTime() < _next || owner is not ObjAIBase morde || IsDead(morde))
             {
                 return;
             }
@@ -386,7 +429,7 @@ namespace Buffs
             int rank = System.Math.Clamp(morde.Spells.W.Level, 1, 5);
             var data = morde.Spells.W.Data;
             float tick = data.Effect2Amount[rank] + GetFlatMagicDamageMod(morde) * data.Coefficient;
-            foreach (AttackableUnit unit in GetUnitsInArea(host, host.Position3D, 350f, Spells.MordeKit.Enemies).ToList())
+            foreach (AttackableUnit unit in GetUnitsInArea(morde, morde.Position3D, 350f, Spells.MordeKit.Enemies).ToList())
             {
                 if (!ApiFunctionManager.IsValidEnemyTarget(morde, unit))
                 {
@@ -394,6 +437,51 @@ namespace Buffs
                 }
                 ApplyDamage(morde, unit, tick, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, morde);
             }
+        }
+    }
+
+    // W's shield. Its end, by recast, damage, time or death, starts what is left of W's cooldown.
+    public class MordekaiserCreepingDeathShield : BuffScript
+    {
+        readonly float _amount;
+        readonly float _readyAt;
+        Shield _shield;
+
+        public MordekaiserCreepingDeathShield(float amount = 0, float readyAt = 0)
+        {
+            _amount = amount;
+            _readyAt = readyAt;
+        }
+
+        public float Remaining => _shield?.Amount ?? 0f;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "MordekaiserCreepingDeathShield",
+            BuffTextureName = "MordekaiserCreepingDeath.dds",
+            NonDispellable = true,
+        };
+
+        public override void OnActivate()
+        {
+            _shield = ApiFunctionManager.AddShield((ObjAIBase)owner, owner, _amount, true, true);
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (Remaining <= 0f)
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (_shield != null)
+            {
+                ApiFunctionManager.RemoveShield(owner, _shield);
+            }
+            ((ObjAIBase)owner).Spells.W.SetCooldown(System.MathF.Max(0f, _readyAt - GetGameTime()));
         }
     }
 
@@ -473,9 +561,23 @@ namespace Buffs
         float _next = 1f;
         int _ticks;
 
+        EffectEmitter _mark;
+
         public MordekaiserCOTGDot(float upfront = 0)
         {
             _upfront = upfront;
+        }
+
+        // The ghost helmet over the cursed champion.
+        public override void OnActivate()
+        {
+            SpellEffectCreate(out _mark, out _, "mordekeiser_cotg_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SpellEffectRemove(_mark);
         }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -538,6 +640,23 @@ namespace Buffs
 
     public class MordekaiserCOTGPet : BuffScript
     {
+        EffectEmitter _skin;
+        EffectEmitter _ring;
+
+        public override void OnActivate()
+        {
+            SpellEffectCreate(out _skin, out _, "mordekeiser_cotg_skin.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+            SpellEffectCreate(out _ring, out _, "mordekaiser_cotg_ring.troy", default, GetTeamID_CS(owner), 500, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SpellEffectRemove(_skin);
+            SpellEffectRemove(_ring);
+        }
+
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "MordekaiserCOTGPet",
@@ -546,21 +665,39 @@ namespace Buffs
         };
     }
 
+    // The storm stacks, shown under the passive's icon.
     public class MordekaiserIronMan : BuffScript
     {
-        float _next = 1f;
-        int _level = 1;
-
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "MordekaiserIronMan",
             BuffTextureName = "Mordekaiser_IronMan.dds",
+            NonDispellable = true,
+        };
+    }
+
+    // The resource bar stores part of the damage dealt and taken, up to 30% of maximum health, for W.
+    public class MordekaiserBar : BuffScript
+    {
+        const float CapShare = 0.3f;
+        const float DealtShare = 0.45f;
+        const float TakenShare = 0.15f;
+        const float OutOfCombatSeconds = 5f;
+
+        float _cap;
+        float _next = 1f;
+        float _lastCombat = -OutOfCombatSeconds;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "MordekaiserBar",
             NonDispellable = true,
             PersistsThroughDeath = true,
         };
 
         public override void OnActivate()
         {
+            _cap = GetMaxHealth(owner) * CapShare;
             SpendAll();
         }
 
@@ -569,51 +706,61 @@ namespace Buffs
             SpendAll();
         }
 
+        public override void OnUpdateStats()
+        {
+            IncFlatPARPoolMod(owner, _cap - GetMaxPAR(owner, PrimaryAbilityResourceType.Shield), PrimaryAbilityResourceType.Shield);
+        }
+
         public override void OnUpdateActions()
         {
-            // The shield pool grows 30 per level. Several levels can arrive at once, so count them here.
-            int level = GetLevel(owner);
-            if (level > _level)
+            // Measured here, after every health bonus of this tick is in.
+            _cap = GetMaxHealth(owner) * CapShare;
+            if (owner is ObjAIBase morde && morde.Spells.W.Level > 0 && morde.Spells.W.TargetingType != TargetingType.Self)
             {
-                IncPermanentFlatPARPoolMod(owner, 30f * (level - _level), PrimaryAbilityResourceType.Shield);
-                // A bigger pool is not a free shield.
-                IncPAR(owner, -30f * (level - _level), PrimaryAbilityResourceType.Shield);
-                _level = level;
+                // The data aims W at an ally; it is self only now.
+                morde.Spells.W.TargetingType = TargetingType.Self;
             }
-            if (lifeTime < _next || IsDead(owner))
+            if (lifeTime < _next)
             {
                 return;
             }
             _next += 1f;
-            float max = GetMaxPAR(owner, PrimaryAbilityResourceType.Shield);
-            IncPAR(owner, -0.03f * max, PrimaryAbilityResourceType.Shield);
-            SetBuffToolTipVar(1, 90f + 30f * GetLevel(owner));
+            if (!IsDead(owner) && GetGameTime() - _lastCombat >= OutOfCombatSeconds)
+            {
+                IncPAR(owner, -0.03f * _cap, PrimaryAbilityResourceType.Shield);
+            }
         }
 
         public override void OnDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            if (target == owner || damageAmount <= 0f)
+            // His own health costs are damage to himself and count for nothing.
+            if (target != owner && damageAmount > 0f)
             {
-                return;
+                Store(damageAmount * DealtShare);
             }
-            if (damageSource is not (DamageSource.DAMAGE_SOURCE_SPELL or DamageSource.DAMAGE_SOURCE_SPELLAOE or DamageSource.DAMAGE_SOURCE_SPELLPERSIST or DamageSource.DAMAGE_SOURCE_PERIODIC))
-            {
-                return;
-            }
-            float ratio = target is Champion ? 0.35f : 0.175f;
-            IncPAR(owner, damageAmount * ratio, PrimaryAbilityResourceType.Shield);
         }
 
-        public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        public override void OnTakeDamage(ObjAIBase attacker, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            float shield = GetPAR(owner, PrimaryAbilityResourceType.Shield);
-            float absorbed = System.MathF.Min(shield, System.MathF.Max(0f, damageAmount));
-            if (absorbed <= 0f)
+            if (attacker != owner && damageAmount > 0f)
             {
-                return;
+                Store(damageAmount * TakenShare);
             }
-            IncPAR(owner, -absorbed, PrimaryAbilityResourceType.Shield);
-            damageAmount -= absorbed;
+        }
+
+        public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
+        {
+            if (damageSource == DamageSource.DAMAGE_SOURCE_ATTACK && hitResult is not (HitResult.HIT_Miss or HitResult.HIT_Dodge)
+                && owner is ObjAIBase morde && Spells.MordeKit.FeedsStorm(morde, target))
+            {
+                Spells.MordeKit.GainStormStack(morde);
+            }
+        }
+
+        void Store(float amount)
+        {
+            _lastCombat = GetGameTime();
+            IncPAR(owner, amount, PrimaryAbilityResourceType.Shield);
         }
 
         void SpendAll()
@@ -631,7 +778,7 @@ namespace CharScripts
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
-            AddBuff(owner, owner, new Buffs.MordekaiserIronMan(), 1, 1, 25000f,
+            AddBuff(owner, owner, new Buffs.MordekaiserBar(), 1, 1, 25000f,
                 BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
         }
     }

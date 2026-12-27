@@ -202,7 +202,7 @@ namespace Spells
         }
     }
 
-    // R — Sadism (20% current HP cost, 12s regen 40/50/60% max HP + 15/25/35% MS)
+    // R — Sadism (no health cost, 12s regen 40/50/60% max HP + 15/25/35% MS)
     public class Sadism : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -219,10 +219,6 @@ namespace Spells
             float totalHealPct = data.Effect1Amount[rank] / 100f;
             float duration = data.Effect2Amount[rank] > 0f ? data.Effect2Amount[rank] : 12f;
             float speedMod = data.Effect3Amount[rank] / 100f;
-            float currentHpCostPct = (data.Effect4Amount[rank] > 0f ? data.Effect4Amount[rank] : 20f) / 100f;
-
-            float currentHealth = GetHealth(owner, PrimaryAbilityResourceType.MANA);
-            IncHealth(owner, -currentHealth * currentHpCostPct, owner);
 
             AddBuff(owner, owner, new Buffs.Sadism(totalHealPct, duration, speedMod), 1, 1, duration, BuffAddType.REPLACE_EXISTING, BuffType.HASTE, 0, true, false, false);
 

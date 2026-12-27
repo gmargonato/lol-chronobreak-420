@@ -125,6 +125,8 @@ namespace Buffs
             // Six ticks over the 3s spin, the first as it starts.
             if (ticks >= TotalTicks || !Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS.ExecutePeriodically(TickInterval, ref lastTick, true)) return;
             ticks++;
+            // The client plays Spell3 once per request, loop or not: ask again to keep him spinning.
+            if (ticks > 1) PlayAnimation("Spell3", 0, owner, true, false, true);
 
             var originSpell = Buff.OriginSpell;
             if (originSpell == null) return;

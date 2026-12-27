@@ -172,7 +172,10 @@ namespace Spells
             TeamId teamOfOwner = GetTeamID_CS(owner);
             Vector3 targetPos = GetSpellTargetPos(spell);
             Minion marker = SpawnMinion("HiddenMinion", "TestCube", "idle.lua", targetPos, teamOfOwner, false, true, false, true, true, true, 0, false, true);
-            AddBuff(attacker, marker, new Buffs.CannonBarrageBall(), 1, 1, 0.5f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            // The client only draws the cannonball when its effect is sent as Gangplank's, not as the marker's:
+            // the buff's source decides that, and the ball is cast by the marker zone.
+            var gangplank = owner.GetBuffWithName(nameof(Buffs.CannonBarrage))?.SourceUnit ?? attacker;
+            AddBuff(gangplank, marker, new Buffs.CannonBarrageBall(), 1, 1, 0.5f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
     }
 

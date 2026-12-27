@@ -258,7 +258,8 @@ namespace Spells
                     0f);
                 var spot = new JinxKit.PendingMine { Pos = pos, Dummy = dummy };
                 JinxKit.Mines[dummy.NetId] = spot;
-                SpellCast(owner, dummy, pos, pos, 4, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+                // Fired without casting: as three casts in one frame, each would cancel the one before.
+                SpellCast(owner, dummy, pos, pos, 4, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false);
                 CreateTimer(1.25f, () => JinxKit.FinishMine(owner, spot), false);
             }
         }
@@ -319,6 +320,8 @@ namespace Spells
             float ramp = System.Math.Clamp(distance / 1700f, 0f, 1f);
             float missing = System.MathF.Max(0f, GetMaxHealth(target) - GetHealth(target));
             float damage = min + (max - min) * ramp + missing * (data.Effect3Amount[rank] / 100f);
+            SpellEffectCreate(out _, out _, "Jinx_R_Tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN,
+                default, default, false, default, default, target.Position3D, target, default, default, false, false, false, false, false);
             BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
 
@@ -346,6 +349,9 @@ namespace Buffs
             NonDispellable = true,
         };
 
+        private static readonly (string State, string Rocket)[] RocketClips =
+            [("Run", "R_Run"), ("Idle1", "R_idle1"), ("Attack1", "R_Attack1"), ("Attack2", "R_Attack2")];
+
         public override void OnActivate()
         {
             if (owner is not ObjAIBase jinx)
@@ -354,6 +360,12 @@ namespace Buffs
             }
             OverrideAutoAttack(2, SpellSlotType.ExtraSlots, jinx, 1, false);
             SetSlotSpellIcon(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, jinx, 1);
+            // The attack spell alone does not change the weapon she holds: the client's rocket clips do.
+            foreach (var (state, rocket) in RocketClips)
+            {
+                OverrideAnimation(state, rocket, jinx);
+            }
+            PlayAnimation("Minigun_To_Rlauncher", 0, jinx, false, false, false);
         }
 
         public override void OnDeactivate(bool expired)
@@ -363,6 +375,14 @@ namespace Buffs
                 return;
             }
             RemoveOverrideAutoAttack(jinx, false);
+            foreach (var (state, _) in RocketClips)
+            {
+                ClearOverrideAnimation(state, jinx);
+            }
+            if (!IsDead(jinx))
+            {
+                PlayAnimation("Rlauncher_To_Minigun", 0, jinx, false, false, false);
+            }
             SetSlotSpellIcon(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, jinx, 0);
         }
 
@@ -384,10 +404,8 @@ namespace Buffs
             {
                 return;
             }
-            if (GetBuffCountFromCaster(jinx, jinx, nameof(JinxQRamp)) > 0)
-            {
-                SpellBuffRemove(jinx, nameof(JinxQRamp), jinx);
-            }
+            // Only the first rocket keeps the minigun's ramp: drop every stack, not one per rocket.
+            SpellBuffClear(jinx, nameof(JinxQRamp));
             int rank = System.Math.Clamp(jinx.Spells.Q.Level, 1, 5);
             float cost = jinx.Spells.Q.Data.Effect4Amount[rank];
             if (GetPAR(jinx, PrimaryAbilityResourceType.MANA) < cost)

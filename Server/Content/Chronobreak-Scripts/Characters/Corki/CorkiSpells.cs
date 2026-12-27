@@ -207,7 +207,8 @@ namespace Spells
             FaceDirection(owner, targetPos);
             AddBuff(owner, owner, new Buffs.CarpetBombDash(dps), 1, 1, dashDuration,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-            Move(owner, targetPos, speed, 0, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
+            // Gravity gives the flight its arc: the same as the common knock-up, well under Tristana's jump (35).
+            Move(owner, targetPos, speed, 20f, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
                 ForceMovementOrdersType.CANCEL_ORDER, maxRange, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
         }
     }
@@ -623,9 +624,11 @@ namespace Buffs
             float tickDamage = (data.Effect3Amount[r] + bonusAd * 0.4f) * 0.5f;
             float shredPerTick = (data.Effect2Amount[r] > 0 ? data.Effect2Amount[r] : 2f * r) * 0.5f;
 
-            foreach (var unit in GetUnitsInArea(corki, corki.Position3D, 600f, Spells.CorkiKit.Enemies, default, true))
+            // CastConeAngle is the angle to each side of his facing, as the engine's own cone targeting reads it.
+            float halfAngle = data.CastConeAngle * System.MathF.PI / 180f;
+            foreach (var unit in GetUnitsInArea(corki, corki.Position3D, data.CastConeDistance + 200f, Spells.CorkiKit.Enemies, default, true))
             {
-                if (unit == corki || IsDead(unit) || !IsInFront(corki, unit))
+                if (unit == corki || IsDead(unit) || !IsInCone(corki, unit, halfAngle, data.CastConeDistance))
                 {
                     continue;
                 }

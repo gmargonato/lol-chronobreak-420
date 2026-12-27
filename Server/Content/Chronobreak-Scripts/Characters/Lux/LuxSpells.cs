@@ -470,6 +470,8 @@ namespace Buffs
         private readonly float slowPct;
         private float lastTickTime;
         private EffectEmitter? zoneFx;
+        private EffectEmitter? enemyZoneFx;
+        private EffectEmitter? orbFx;
         private Region? vision;
 
         public LuxLightStrikeKugelZone(Vector3 targetPos = default, int rank = 1, float damage = 60f, float slowPct = 0.2f)
@@ -489,7 +491,11 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            SpellEffectCreate(out zoneFx, out _, "LuxLightstrike_tar_green.troy", "LuxLightstrike_tar_red.troy",
+            SpellEffectCreate(out zoneFx, out enemyZoneFx, "LuxLightstrike_tar_green.troy", "LuxLightstrike_tar_red.troy",
+                GetTeamID_CS(owner), 350, 0, TeamId.TEAM_UNKNOWN, default, owner, false, default, default, targetPos,
+                default, default, targetPos, false, false, false, false, false);
+            // The orb stays in the middle of the zone until it bursts.
+            SpellEffectCreate(out orbFx, out _, "LuxLightstrike_mis.troy", default,
                 GetTeamID_CS(owner), 350, 0, TeamId.TEAM_UNKNOWN, default, owner, false, default, default, targetPos,
                 default, default, targetPos, false, false, false, false, false);
 
@@ -529,10 +535,9 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
-            if (zoneFx != null)
-            {
-                SpellEffectRemove(zoneFx);
-            }
+            SpellEffectRemove(zoneFx);
+            SpellEffectRemove(enemyZoneFx);
+            SpellEffectRemove(orbFx);
             if (vision != null)
             {
                 RemovePerceptionBubble(vision);
@@ -544,7 +549,7 @@ namespace Buffs
                 return;
             }
 
-            SpellEffectCreate(out _, out _, "LuxLightstrike_tar.troy", default, GetTeamID_CS(lux), 350, 0,
+            SpellEffectCreate(out _, out _, "LuxBlitz_nova.troy", default, GetTeamID_CS(lux), 350, 0,
                 TeamId.TEAM_UNKNOWN, default, lux, false, default, default, targetPos, default, default, targetPos, true, false, false, false, false);
 
             foreach (AttackableUnit unit in GetUnitsInArea(lux, targetPos, 350f, Spells.LuxKit.Enemies, default, true))
@@ -614,7 +619,7 @@ namespace Buffs
         {
             Lock();
             SpellEffectCreate(out beamFx, out _, "LuxMaliceCannon_beam.troy", default, GetTeamID_CS(owner), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, startPos, default, default, endPos, true, false, false, false, false);
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, startPos, default, default, endPos, false, false, false, false, false);
         }
 
         public override void OnUpdateStats()
@@ -632,14 +637,16 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
-            if (beamFx != null)
-            {
-                SpellEffectRemove(beamFx);
-            }
             if (owner is not ObjAIBase lux || lux.Stats.IsDead)
             {
+                // Broken wind-up: no beam.
+                SpellEffectRemove(beamFx);
                 return;
             }
+
+            // The effect shows its red warning for the first second; the beam follows and needs time to play.
+            AddBuff(lux, lux, new LuxMaliceCannonBeamFade(beamFx), 1, 1, 2.5f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
 
             Vector3 mid = (startPos + endPos) * 0.5f;
             float halfLen = 1750f;
@@ -677,6 +684,24 @@ namespace Buffs
                     TeamId.TEAM_UNKNOWN, default, lux, false, unit, default, default, unit, default, default, true, false, false, false, false);
             }
         }
+    }
+
+    public class LuxMaliceCannonBeamFade : BuffScript
+    {
+        private readonly EffectEmitter? beamFx;
+
+        public LuxMaliceCannonBeamFade(EffectEmitter? beamFx = null)
+        {
+            this.beamFx = beamFx;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnDeactivate(bool expired) => SpellEffectRemove(beamFx);
     }
 }
 

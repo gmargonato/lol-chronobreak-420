@@ -351,8 +351,9 @@ namespace Buffs
             SetCanAttack(owner, false);
             SetCanCast(owner, false);
             SetCanMove(owner, false);
-            Vector3 pos = GetUnitPosition(owner);
-            Move(owner, pos, 150f, 45f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
+            // A move to its own position ends at once and shows no lift: hop 10 units over the whole knock-up.
+            Vector3 pos = GetRandomPointInAreaUnit(owner, 10, 10);
+            Move(owner, pos, 10f / Buff.Duration, 45f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
                 ForceMovementOrdersType.CANCEL_ORDER, 100f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
         }
 
@@ -453,9 +454,12 @@ namespace Buffs
         public override void OnActivate()
         {
             IncreaseShield(owner, shieldHealth, true, true);
-            string fxName = owner is BaseTurret ? "EyeoftheStorm_Tower_buf.troy" : "EyeoftheStorm_buf.troy";
+            bool tower = owner is BaseTurret;
+            string fxName = tower ? "EyeoftheStorm_Tower_buf.troy" : "EyeoftheStorm_buf.troy";
+            // Without a bone the shield is drawn at floor level; turrets keep their own placement.
+            string bone = tower ? "" : "C_BUFFBONE_GLB_CENTER_LOC";
             SpellEffectCreate(out shieldFx, out _, fxName, default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN,
-                default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+                default, owner, false, owner, bone, default, owner, bone, default, false, false, false, false, false);
         }
 
         public override void OnDeactivate(bool expired)

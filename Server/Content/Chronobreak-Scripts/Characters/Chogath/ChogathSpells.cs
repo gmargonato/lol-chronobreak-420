@@ -280,8 +280,9 @@ namespace Buffs
             SetCanAttack(owner, false);
             SetCanCast(owner, false);
             SetCanMove(owner, false);
-            Vector3 pos = GetUnitPosition(owner);
-            Move(owner, pos, 100f, 30f, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 100f, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+            // A short hop timed to the knock-up: with no distance to cover the movement, and the lift, would end at once.
+            Vector3 pos = GetRandomPointInAreaUnit(owner, 10, 10);
+            Move(owner, pos, 10f / Buff.Duration, 30f, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 10f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
         }
 
         public override void OnDeactivate(bool expired)

@@ -299,8 +299,9 @@ namespace Buffs
         public override void OnActivate()
         {
             SetStunned(owner, true);
-            Vector3 pos = GetUnitPosition(owner);
-            Move(owner, pos, 50f, 18f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 50f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
+            // A short hop timed to the knock-up: with no distance to cover the movement, and the lift, would end at once.
+            Vector3 pos = GetRandomPointInAreaUnit(owner, 10, 10);
+            Move(owner, pos, 10f / Buff.Duration, 18f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 10f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
         }
 
         public override void OnDeactivate(bool expired) => SetStunned(owner, false);

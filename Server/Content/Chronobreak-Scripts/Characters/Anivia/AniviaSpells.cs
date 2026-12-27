@@ -169,10 +169,15 @@ namespace Spells
             FaceDirection(owner, targetPos);
             Vector3 facingPoint = GetPointByUnitFacingOffset(owner, 9999f, 0f);
 
-            foreach (Vector3 pos in GetPointsOnLine(ownerPos, targetPos, lineWidth, distance, segments))
+            // The helper starts at one end and stops a step short of the other: shift half a step to centre the wall.
+            Vector3 toTarget = Vector3.Normalize(new Vector3(targetPos.X - ownerPos.X, 0, targetPos.Z - ownerPos.Z));
+            Vector3 halfStep = new Vector3(-toTarget.Z, 0, toTarget.X) * (lineWidth / segments / 2f);
+
+            foreach (Vector3 point in GetPointsOnLine(ownerPos, targetPos, lineWidth, distance, segments))
             {
+                Vector3 pos = point + halfStep;
                 Minion block = SpawnMinion("IceBlock", "AniviaIceblock", "idle.lua", pos, teamID,
-                    true, true, true, true, false, true, 0, false, false);
+                    true, true, true, true, false, false, 0, false, false);
                 block.IsImmovable = true;
                 FaceDirection(block, facingPoint);
                 SetGhostProof(block, true);
@@ -585,8 +590,15 @@ namespace Buffs
 
     public class Crystallize : BuffScript
     {
+        private EffectEmitter? fx;
+
         public override void OnActivate()
         {
+            // The block itself is not rendered: this particle is the ice the players see.
+            SpellEffectCreate(out fx, out _, "cryo_Crystalize.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, default, false, default, default, owner.Position3D, default, default, default,
+                false, false, false, false, false);
+
             SetTargetable(owner, false);
             SetInvulnerable(owner, true);
             SetCanAttack(owner, false);
@@ -605,7 +617,8 @@ namespace Buffs
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectFriends | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, false))
             {
-                if (unit == owner)
+                // The wall does not push its own blocks apart.
+                if (unit == owner || unit.Model == owner.Model)
                 {
                     continue;
                 }
@@ -625,8 +638,41 @@ namespace Buffs
             }
         }
 
+        // Half the 100 between blocks along the wall, and half the wall's thickness.
+        private const float HalfLength = 50f;
+        private const float HalfThickness = 75f;
+
+        // Unit collision alone is a soft push that a walking champion beats, so hold them at the face of the wall.
+        // Dashes and blinks still cross it.
+        public override void OnUpdateActions()
+        {
+            if (owner is not ObjAIBase blockAi)
+            {
+                return;
+            }
+            Vector2 normal = Vector2.Normalize(new Vector2(owner.Direction.X, owner.Direction.Z));
+            Vector2 along = new(-normal.Y, normal.X);
+            foreach (AttackableUnit unit in GetUnitsInArea(blockAi, owner.Position3D, 250f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectFriends | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
+                default, false))
+            {
+                if (unit.Model == owner.Model || unit.MovementParameters != null || !unit.IsDisplaceable)
+                {
+                    continue;
+                }
+                Vector2 offset = unit.Position - owner.Position;
+                float depth = Vector2.Dot(offset, normal);
+                float reach = HalfThickness + unit.CollisionRadius;
+                if (Math.Abs(depth) < reach && Math.Abs(Vector2.Dot(offset, along)) <= HalfLength)
+                {
+                    unit.SetPosition(unit.Position + normal * ((depth >= 0 ? reach : -reach) - depth), false);
+                }
+            }
+        }
+
         public override void OnDeactivate(bool expired)
         {
+            SpellEffectRemove(fx);
             SetInvulnerable(owner, false);
             if (owner is ObjAIBase blockAi)
             {

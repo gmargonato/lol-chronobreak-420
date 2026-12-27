@@ -2,6 +2,7 @@
 using Chronobreak.GameServer.API;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings;
+using Chronobreak.GameServer.GameObjects.SpellNS;
 using GameServerCore;
 using GameServerLib.Services;
 using ValkyrieScripts.Characters.Azir;
@@ -16,6 +17,7 @@ namespace Azir
     {
         internal Minion Unit = null!;
         internal float Remaining;                          // seconds of life left
+        internal EffectEmitter[] Effects = [];
         internal bool Active = true;                       // false while Azir is too far away
         internal bool Marching;                            // moving because of Q
         internal readonly HashSet<uint> QHits = new();     // enemies this soldier already hit during the current Q
@@ -25,6 +27,7 @@ namespace Azir
     internal sealed class Wall
     {
         internal readonly List<Minion> Units = new();
+        internal readonly List<EffectEmitter> Capes = new();
         internal Vector2 Start, Dir, Side;
         internal float HalfWidth, Travel, Elapsed, StandTime, Damage;
         internal readonly HashSet<uint> Hit = new();
@@ -45,11 +48,14 @@ namespace Azir
         internal readonly HashSet<uint> EHits = new();
         internal Wall? Wall;                               // R
         internal bool AttackOverridden;
+        internal EffectEmitter? Beam;                      // basic attack laser of an attack still winding up
+        internal Spell? BeamSpell;
         internal float LastUpdate;
 
         // Passive: Disc of the Sun
         internal readonly List<Vector2> Ruins = new();
         internal readonly List<Minion> Clickers = new();
+        internal readonly List<EffectEmitter> ClickerFx = new();
         internal Minion? SunDisc;
         internal float SunDiscElapsed;
         internal float NextSunDiscTime;
@@ -66,7 +72,7 @@ namespace Azir
         internal const float SunDiscAPRatio = 0.15f;        // Patch 4.20 Sun Disc AP scaling
 
         // W / soldiers
-        internal const int WMaxAmmo = 2;                    // AzirW.ini MaxAmmo
+        private static readonly int[] WMaxCharges = { 2, 2, 3, 3, 4 };
         internal static readonly float[] WAmmoRecharge = { 12f, 11f, 10f, 9f, 8f }; // AzirW.ini AmmoRechargeTime1..5
         internal const float SoldierDuration = 9f;          // W effect1
         internal const float SummonRange = 450f;            // W CastRangeDisplayOverride
@@ -143,6 +149,9 @@ namespace Azir
             return System.Math.Max(0.5f, seconds);
         }
 
+        internal static int WMaxAmmo(ObjAIBase owner) => WMaxCharges[System.Math.Clamp(
+            GetSlotSpellLevel(owner, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5) - 1];
+
         internal static float TurretDamage(ObjAIBase owner)
         {
             int level = System.Math.Clamp(GetLevel(owner), 1, 18);
@@ -201,6 +210,7 @@ namespace Azir
                 targetBoneName: "C_Buffbone_Glb_Chest_Loc", boneName: "Root", position: clicker.Position,
                 orientation: clicker.Direction, team: clicker.Team);
             SpecialEffectService.SpawnFx([idle]);
+            For(owner).ClickerFx.Add(idle);
             return clicker;
         }
 
@@ -214,6 +224,8 @@ namespace Azir
                 }
             }
             s.Clickers.Clear();
+            foreach (var fx in s.ClickerFx) fx.SetToRemove();
+            s.ClickerFx.Clear();
         }
 
         internal static void RaiseSunDisc(ObjAIBase owner, AttackableUnit clicker)
@@ -258,8 +270,8 @@ namespace Azir
                 true, false, false, true, "", true, 1, 0, null, (SpellDataFlags)33554432);
             unit.UpdateMoveOrder(OrderType.Stop);
             FaceDirection(unit, V3(pos + Facing(owner) * 100));
-            AzirFunctions.SoldierSpawnFX(owner, unit);
-            var soldier = new Soldier { Unit = unit, Remaining = SoldierDuration };
+            var effects = AzirFunctions.SoldierSpawnFX(owner, unit);
+            var soldier = new Soldier { Unit = unit, Remaining = SoldierDuration, Effects = effects };
             For(owner).Soldiers.Add(soldier);
             return soldier;
         }
@@ -267,6 +279,7 @@ namespace Azir
         internal static void KillSoldier(ObjAIBase owner, Soldier soldier)
         {
             For(owner).Soldiers.Remove(soldier);
+            foreach (var fx in soldier.Effects) fx.SetToRemove();
             if (soldier.Unit.Stats.IsDead) return;
             AzirFunctions.SoldierDeathFX(owner, soldier.Unit);
             ApplyDamage(soldier.Unit, soldier.Unit, 99999, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 1, 0, 0, true, true);
@@ -377,6 +390,7 @@ namespace CharScripts
             }
 
             GrantOpeningWCharge();
+            ApiEventManager.OnUnitSpellCast.AddListener(this, owner, ShowAttackBeam);
         }
 
         public override void OnLevelUpSpell(int slot)
@@ -384,13 +398,34 @@ namespace CharScripts
             if (slot == 1)
             {
                 GrantOpeningWCharge();
+                // Ranks 3 and 5 make room for another charge.
+                ResumeWRecharge();
             }
         }
 
-        public override void OnResurrect()
+        // The laser leaves as the attack starts; the damage still lands at the end of the wind-up.
+        private void ShowAttackBeam(Spell attack)
+        {
+            if (attack.SpellName is not ("AzirBasicAttack" or "AzirBasicAttack2")
+                || attack.CurrentCastInfo?.Targets.FirstOrDefault()?.Unit is not { } target)
+            {
+                return;
+            }
+            var s = Azir.Kit.For(owner);
+            s.Beam?.SetToRemove();
+            s.BeamSpell = attack;
+            s.Beam = new EffectEmitter("Azir", "Azir_Base_BA_Beam.troy", owner, target, owner,
+                "C_Buffbone_Glb_Chest_Loc", "R_Buffbone_Glb_Hand_Loc", owner.Position, owner.Direction, target.Position,
+                lifetime: 0.35f, team: owner.Team);
+            SpecialEffectService.SpawnFx([s.Beam], owner.NetId);
+        }
+
+        public override void OnResurrect() => ResumeWRecharge();
+
+        private void ResumeWRecharge()
         {
             int rank = GetSlotSpellLevel(owner, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (rank > 0 && Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo
+            if (rank > 0 && Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo(owner)
                 && GetBuffCountFromAll(owner, nameof(Buffs.AzirWRecharge)) == 0)
             {
                 AddBuff(owner, owner, new Buffs.AzirWRecharge(), 1, 1, Azir.Kit.WRechargeSeconds(owner),
@@ -411,6 +446,13 @@ namespace CharScripts
             float now = Azir.Kit.Now;
             float dt = System.Math.Clamp(now - s.LastUpdate, 0, 0.5f);
             s.LastUpdate = now;
+
+            // A cancelled attack takes its laser with it.
+            if (s.Beam is not null && s.BeamSpell?.State != SpellState.CASTING)
+            {
+                s.Beam.SetToRemove();
+                s.Beam = null;
+            }
 
             UpdateSoldiers(s, dt);
             UpdateDash(s, now);
@@ -448,7 +490,7 @@ namespace CharScripts
             {
                 return;
             }
-            AddBuff(owner, owner, new Buffs.AzirW(), Azir.Kit.WMaxAmmo, 1, 25000,
+            AddBuff(owner, owner, new Buffs.AzirW(), Azir.Kit.WMaxAmmo(owner), 1, 25000,
                 BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             AddBuff(owner, owner, new Buffs.AzirWRecharge(), 1, 1, Azir.Kit.WRechargeSeconds(owner),
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
@@ -672,6 +714,7 @@ namespace CharScripts
 
             if (wall.Elapsed >= wall.Travel / Azir.Kit.WallSpeed + wall.StandTime)
             {
+                foreach (var fx in wall.Capes) fx?.SetToRemove();
                 foreach (var u in wall.Units)
                 {
                     if (u.Stats.IsDead) continue;

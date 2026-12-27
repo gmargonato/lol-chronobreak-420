@@ -5,7 +5,7 @@ using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 
 namespace Spells;
 
-// W: Arise! Summons a Sand Soldier (up to 2 charges, recharging over time via Buffs.AzirW / AzirWRecharge).
+// W: Arise! Summons a Sand Soldier (2/2/3/3/4 charges by rank, recharging over time via Buffs.AzirW / AzirWRecharge).
 // Cast on an enemy turret: the soldier is spent to damage the turret instead.
 public class AzirW : SpellScript
 {
@@ -19,7 +19,9 @@ public class AzirW : SpellScript
     {
         TriggersSpellCasts = true,
         IsDamagingSpell = false,
-        OverrideFlags = (SpellDataFlags)262144
+        OverrideFlags = (SpellDataFlags)262144,
+        // Refused for mana or charges, it must not fire later and stop him where he is by then.
+        DropRefusedCast = true,
     };
 
     public override bool CanCast() => Azir.Kit.WCharges(owner) >= 1;
@@ -31,7 +33,7 @@ public class AzirW : SpellScript
             return;
         }
         SpellBuffRemove(owner, nameof(Buffs.AzirW), owner, 0);
-        if (Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo
+        if (Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo(owner)
             && GetBuffCountFromAll(owner, nameof(Buffs.AzirWRecharge)) == 0)
         {
             AddBuff(owner, owner, new Buffs.AzirWRecharge(), 1, 1, Azir.Kit.WRechargeSeconds(owner),

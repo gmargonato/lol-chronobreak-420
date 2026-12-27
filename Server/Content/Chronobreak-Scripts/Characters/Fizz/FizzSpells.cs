@@ -189,6 +189,8 @@ namespace Spells
             FaceDirection(owner, dest);
             SpellEffectCreate(out _, out _, "Fizz_Jump_cas.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true);
+            // The data's Idle3 is a standing idle; each phase of Playful has its own Spell3 clip.
+            PlayAnimation("Spell3a", 0.75f, owner, false, true, false);
 
             owner.DashToLocation(dest.ToVector2(), 1100f, 0, false, false);
 
@@ -232,6 +234,7 @@ namespace Spells
             AddBuff(owner, owner, new Buffs.FizzJumpHop(dest, damage), 1, 1, travelTime,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             SpellBuffRemove(owner, nameof(Buffs.FizzJump), owner, 0);
+            PlayAnimation("Spell3d", 1f, owner, false, true, false);
 
             FaceDirection(owner, dest);
             if (dist > 1f)
@@ -496,6 +499,8 @@ namespace Buffs
             SetCanAttack(owner, false);
             SetCanMove(owner, false);
             SetGhosted(owner, true);
+            // Perched on the trident once the hop's clip runs out.
+            OverrideAnimation("Idle1", "Spell3b", owner);
             SetSpell((ObjAIBase)owner, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.FizzJumpTwo));
             SetSlotSpellCooldownTimeVer2(0.05f, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, (ObjAIBase)owner, false);
         }
@@ -503,12 +508,14 @@ namespace Buffs
         public override void OnDeactivate(bool expired)
         {
             var fizz = (ObjAIBase)owner;
+            ClearOverrideAnimation("Idle1", owner);
             SetSpell(fizz, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.FizzJump));
             SetSlotSpellCooldownTimeVer2(Math.Max(0.5f, cooldown), 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, fizz, false);
 
             if (expired && !owner.Stats.IsDead)
             {
                 Vector3 pos = GetUnitPosition(owner);
+                PlayAnimation("Spell3c", 0, owner, false, false, false);
                 SpellEffectCreate(out _, out _, "Fizz_TrickSlam.troy", default, GetTeamID_CS(fizz), 10, 0,
                     TeamId.TEAM_UNKNOWN, default, fizz, false, default, default, pos, default, default, pos, true);
                 foreach (AttackableUnit unit in GetUnitsInArea(fizz, pos, 330f, Spells.FizzKit.Enemies, default, true))
@@ -752,10 +759,9 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            Vector3 pos = GetUnitPosition(owner);
-            pos.X += 15f;
-            pos.Z += 15f;
-            Move(owner, pos, 100f, 35f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 100f);
+            // A short hop timed to the knock-up: with no distance to cover the movement, and the lift, would end at once.
+            Vector3 pos = GetRandomPointInAreaUnit(owner, 10, 10);
+            Move(owner, pos, 10f / Buff.Duration, 35f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 10f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
             SetStunned(owner, true);
             ApplyAssistMarker(attacker, owner, 10f);
         }

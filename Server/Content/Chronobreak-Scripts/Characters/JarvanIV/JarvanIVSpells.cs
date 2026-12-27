@@ -385,8 +385,9 @@ namespace Buffs
             SetCanAttack(owner, false);
             SetCanCast(owner, false);
             SetCanMove(owner, false);
-            Vector3 pos = GetUnitPosition(owner);
-            Move(owner, pos, 150f, 45f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
+            // A move to its own position ends at once and shows no lift: hop 10 units over the whole knock-up.
+            Vector3 pos = GetRandomPointInAreaUnit(owner, 10, 10);
+            Move(owner, pos, 10f / Buff.Duration, 45f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
                 ForceMovementOrdersType.CANCEL_ORDER, 100f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
         }
 
@@ -693,6 +694,13 @@ namespace Buffs
         private float castTime;
         private EffectEmitter? soundFx;
 
+        private const float ArenaRadius = 350f;
+        // A longer step than this in one tick was not walked: a blink, which crosses the ring.
+        private const float LongestStep = 60f;
+        private Vector2? arenaCenter;
+        // Where each nearby unit was on the last tick: that says which side of the ring it is on.
+        private Dictionary<uint, Vector2> lastPositions = new();
+
         public JarvanIVCataclysm(int rank = 1)
         {
             this.rank = rank;
@@ -760,28 +768,16 @@ namespace Buffs
             SpellEffectCreate(out _, out _, "JarvanCataclysm_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN,
                 default, ai, false, ai, "weapon_C", default, ai, default, default, false, false, false, false, false);
 
-            foreach (Vector3 pos in GetPointsAroundCircle(centerPos, 350f, 12))
+            foreach (Vector3 pos in GetPointsAroundCircle(centerPos, ArenaRadius, 12))
             {
                 Minion wall = SpawnMinion("JarvanIVWall", "JarvanIVWall", "idle.lua", pos, teamID,
-                    true, true, true, true, true, true, 0, false, false, (Champion)ai);
+                    true, true, true, true, true, false, 0, false, false, (Champion)ai);
                 wall.IsImmovable = true;
                 FaceDirection(wall, centerPos);
                 SetGhostProof(wall, true);
                 walls.Add(wall);
-
-                foreach (AttackableUnit unit in GetUnitsInArea(ai, wall.Position3D, 100f,
-                    SpellDataFlags.AffectEnemies | SpellDataFlags.AffectFriends | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.NotAffectSelf,
-                    default, false))
-                {
-                    if (unit == wall) continue;
-                    float pushDist = unit is Champion ? 110f : 125f;
-                    Vector3 pushPos = IsInFront(wall, unit)
-                        ? GetPointByUnitFacingOffset(wall, pushDist, 0f)
-                        : GetPointByUnitFacingOffset(wall, pushDist, 180f);
-                    AddBuff(ai, unit, new JarvanIVWallPush(pushPos), 1, 1, 0.25f,
-                        BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-                }
             }
+            arenaCenter = new Vector2(centerPos.X, centerPos.Z);
 
             foreach (AttackableUnit unit in GetUnitsInArea(ai, centerPos, 1200f,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectFriends | SpellDataFlags.AffectHeroes, default, true))
@@ -790,8 +786,56 @@ namespace Buffs
             }
         }
 
+        // Unit collision alone is a soft push that a walking champion beats, so the walls are held as one closed
+        // ring: who is inside stays inside, who is outside stays outside. Dashes and blinks still cross it.
+        public override void OnUpdateActions()
+        {
+            if (arenaCenter is not Vector2 center || owner is not ObjAIBase ai || walls.Count == 0)
+            {
+                return;
+            }
+            float halfThickness = walls[0].CollisionRadius;
+            var seen = new Dictionary<uint, Vector2>();
+            foreach (AttackableUnit unit in GetUnitsInArea(ai, new Vector3(center.X, ai.Position3D.Y, center.Y), ArenaRadius + 400f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectFriends | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectUntargetable,
+                default, false))
+            {
+                // A unit mid-dash is left out, so that it counts from wherever it lands.
+                if (unit.MovementParameters != null || !unit.IsDisplaceable || Spells.JarvanIVKit.IsStructureOrWard(unit)
+                    || (unit is Minion && !unit.Status.HasFlag(StatusFlags.Targetable)))
+                {
+                    continue;
+                }
+                Vector2 position = unit.Position;
+                bool walked = lastPositions.TryGetValue(unit.NetId, out Vector2 last) && Vector2.Distance(last, position) <= LongestStep;
+                Vector2 offset = position - center;
+                float distance = offset.Length();
+                bool inside = Vector2.Distance(walked ? last : position, center) < ArenaRadius;
+                float reach = halfThickness + unit.CollisionRadius;
+                float face = inside ? ArenaRadius - reach : ArenaRadius + reach;
+                if (inside ? distance > face : distance < face)
+                {
+                    Vector2 held = center + (distance > 1f ? offset / distance : Vector2.UnitX) * face;
+                    if (IsPathable(new Vector3(held.X, unit.Position3D.Y, held.Y)))
+                    {
+                        unit.SetPosition(held, false);
+                        position = held;
+                    }
+                    // No room at the face: refuse only a step towards the ring, so terrain never traps the unit.
+                    else if (walked && MathF.Abs(distance - ArenaRadius) < MathF.Abs(Vector2.Distance(last, center) - ArenaRadius))
+                    {
+                        unit.SetPosition(last, false);
+                        position = last;
+                    }
+                }
+                seen[unit.NetId] = position;
+            }
+            lastPositions = seen;
+        }
+
         public override void OnDeactivate(bool expired)
         {
+            arenaCenter = null;
             if (soundFx != null) SpellEffectRemove(soundFx);
             foreach (Minion wall in walls)
             {
@@ -815,22 +859,6 @@ namespace Buffs
                 float cd = baseCd * (1f + GetPercentCooldownMod(ai)) - (GetGameTime() - castTime);
                 SetSlotSpellCooldownTimeVer2(cd, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, ai, true);
             }
-        }
-    }
-
-    public class JarvanIVWallPush : BuffScript
-    {
-        private readonly Vector3 targetPos;
-
-        public JarvanIVWallPush(Vector3 targetPos = default)
-        {
-            this.targetPos = targetPos;
-        }
-
-        public override void OnActivate()
-        {
-            Move(owner, targetPos, 600f, 0f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
-                ForceMovementOrdersType.POSTPONE_CURRENT_ORDER, 250f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
         }
     }
 }

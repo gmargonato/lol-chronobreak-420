@@ -19,6 +19,23 @@ namespace Spells
         public static readonly Dictionary<uint, float> ShieldBase = new();
         public static readonly Dictionary<uint, Shield> Shields = new();
         public static readonly HashSet<uint> PoppedMissiles = new();
+
+        // The trails that draw the crescent, and the extra slot each is cast from (only Outer is in Diana.ini).
+        public static readonly (int Slot, string Spell)[] ArcTrails =
+        {
+            (4, nameof(DianaArcThrowInner)), (5, nameof(DianaArcThrowInner2)), (7, nameof(DianaArcThrowInner3)),
+            (8, nameof(DianaArcThrowInner4)), (9, nameof(DianaArcThrowInner5)), (6, nameof(DianaArcThrowOuter)),
+            (10, nameof(DianaArcThrowOuter2)), (11, nameof(DianaArcThrowOuter3)),
+        };
+
+        static float SpinOf(ObjAIBase diana, int extraSlot) =>
+            diana.Spells[(int)SpellSlotType.ExtraSlots + extraSlot].Data.CircleMissileAngularVelocity;
+
+        // How far round its circle a trail goes: in proportion to its spin, so all reach the cursor with the bolt.
+        public static float ArcAngle(ObjAIBase diana, int extraSlot) =>
+            DianaArc.SweepAngle * SpinOf(diana, extraSlot) / SpinOf(diana, 0);
+
+        public static float ArcTime(ObjAIBase diana) => DianaArc.SweepAngle / SpinOf(diana, 0);
     }
 
     public class DianaPassive : SpellScript
@@ -46,7 +63,8 @@ namespace Spells
         };
     }
 
-    // Q — Crescent Strike. ExtraSpell1 is the sweeping bolt. ExtraSpell7 is a visual outer band.
+    // Q — Crescent Strike. ExtraSpell1 is the sweeping bolt, the only one that hits. The Inner and Outer trails
+    // start and end with it but bulge less and more, which fills out the crescent.
     public class DianaArc : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -71,20 +89,28 @@ namespace Spells
             }
             FaceDirection(owner, end);
 
+            Vector3 chord = end - start;
+            Throw(0, SweepAngle);
+            foreach ((int slot, _) in DianaKit.ArcTrails)
+            {
+                Throw(slot, DianaKit.ArcAngle(owner, slot));
+            }
+
             // A circle missile orbits the point it is cast at, so aim it at the centre of the circle that runs
             // through Diana and the cursor. The centre lies left of the line: the bolt bulges out to her right.
-            Vector3 chord = end - start;
-            float height = 0.5f / MathF.Tan(SweepAngle / 2f);
-            Vector3 centre = start + chord * 0.5f + new Vector3(-chord.Z, 0f, chord.X) * height;
-            SpellCast(owner, default, centre, centre, 0, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
-            SpellCast(owner, default, centre, centre, 6, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+            void Throw(int slot, float angle)
+            {
+                float height = 0.5f / MathF.Tan(angle / 2f);
+                Vector3 centre = start + chord * 0.5f + new Vector3(-chord.Z, 0f, chord.X) * height;
+                SpellCast(owner, default, centre, centre, slot, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
+            }
         }
 
         // How far round the circle the bolt travels before it reaches the cursor.
         public const float SweepAngle = 2f * MathF.PI / 3f;
 
-        public static bool SweepDone(SpellMissile missile) =>
-            missile.TimeSinceCreation * missile.SpellOrigin.Data.CircleMissileAngularVelocity >= SweepAngle;
+        public static bool SweepDone(ObjAIBase diana, SpellMissile missile) =>
+            missile.TimeSinceCreation >= DianaKit.ArcTime(diana);
     }
 
     public class DianaArcThrow : SpellScript
@@ -116,7 +142,7 @@ namespace Spells
                 AddBuff(owner, unit, new Buffs.DianaMoonlight(), 1, 1, data.Effect4Amount[rank],
                     BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
             }
-            if (DianaArc.SweepDone(missile))
+            if (DianaArc.SweepDone(owner, missile))
             {
                 DestroyMissile(missile);
             }
@@ -124,20 +150,37 @@ namespace Spells
 
         public override void OnMissileEnd(string spellName, Vector3 missileEndPosition)
         {
+            SpellEffectCreate(out _, out _, "Diana_Base_Q_End.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, default, false, default, default, missileEndPosition, default, default,
+                missileEndPosition, true);
             AddPosPerceptionBubble(owner.Team, 400f, missileEndPosition, 2f, null, false);
         }
     }
 
-    public class DianaArcThrowOuter : SpellScript
+    public abstract class DianaArcTrail : SpellScript
     {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+        };
+
         public override void OnMissileUpdate(SpellMissile missile)
         {
-            if (DianaArc.SweepDone(missile))
+            if (DianaArc.SweepDone(owner, missile))
             {
                 DestroyMissile(missile);
             }
         }
     }
+
+    public class DianaArcThrowInner : DianaArcTrail { }
+    public class DianaArcThrowInner2 : DianaArcTrail { }
+    public class DianaArcThrowInner3 : DianaArcTrail { }
+    public class DianaArcThrowInner4 : DianaArcTrail { }
+    public class DianaArcThrowInner5 : DianaArcTrail { }
+    public class DianaArcThrowOuter : DianaArcTrail { }
+    public class DianaArcThrowOuter2 : DianaArcTrail { }
+    public class DianaArcThrowOuter3 : DianaArcTrail { }
 
     // W — Pale Cascade. Three orbs are circle missiles parked around Diana.
     public class DianaOrbs : SpellScript
@@ -159,10 +202,13 @@ namespace Spells
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             AddBuff(owner, owner, new Buffs.DianaShield(shield), 1, 1, data.Effect1Amount[rank],
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            SpellEffectCreate(out _, out _, "Diana_Base_W_Cas.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true);
             for (int i = 0; i < 3; i++)
             {
+                // Launched from its place on the ring, orbiting Diana.
                 Vector3 pos = GetPointByUnitFacingOffset(owner, 150f, i * 120f);
-                SpellCast(owner, owner, pos, pos, 3, SpellSlotType.ExtraSlots, level, true, true, false, false, false, true, pos);
+                SpellCast(owner, owner, owner.Position3D, owner.Position3D, 3, SpellSlotType.ExtraSlots, level, true, true, false, false, false, true, pos);
             }
         }
     }
@@ -484,6 +530,10 @@ namespace CharScripts
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
             AddBuff(owner, owner, new Buffs.DianaPassive(), 1, 1, 25000, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+            foreach ((int slot, string spell) in Spells.DianaKit.ArcTrails)
+            {
+                SetSpell(owner, slot, SpellSlotType.ExtraSlots, SpellbookType.SPELLBOOK_CHAMPION, spell);
+            }
         }
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)

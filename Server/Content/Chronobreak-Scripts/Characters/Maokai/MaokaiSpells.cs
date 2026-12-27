@@ -157,7 +157,8 @@ namespace Spells
     // E — Sapling Toss. Lobbed sapling: landing dmg + 35s chasing sapling -> AoE explosion + 50% slow.
     public class MaokaiSapling2 : SpellScript
     {
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1750, Delay: 0.25f);
+        // The sapling flies a fixed 0.85 s whatever the distance.
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 1.1f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -180,7 +181,6 @@ namespace Spells
                 dist = range;
             }
 
-            float travelTime = System.Math.Clamp(dist / 1750f, 0.25f, 0.75f);
             Minion landingMarker = SpawnMinion(
                 "HiddenMinion",
                 "TestCube",
@@ -201,8 +201,8 @@ namespace Spells
             SetInvulnerable(landingMarker, true);
             SetNoRender(landingMarker, true);
 
-            AddBuff(owner, landingMarker, new Buffs.MaokaiSaplingFlight(rank), 1, 1, travelTime,
-                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            // ExtraSpell3 throws the real sapling missile at the spot; it lands when that arrives.
+            SpellCast(owner, landingMarker, targetPos, targetPos, 2, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false);
         }
     }
 
@@ -214,6 +214,56 @@ namespace Spells
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
         };
+
+        public override void OnMissileEnd(SpellMissile missile)
+        {
+            if (missile.CastInfo.Target?.Unit is { } marker)
+            {
+                Land(marker, System.Math.Clamp(missile.CastInfo.SpellLevel, 1, 5));
+            }
+        }
+
+        private void Land(AttackableUnit marker, int rank)
+        {
+            Vector3 pos = marker.Position3D;
+            var data = owner.Spells.E.Data;
+            float landingDmg = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float lifeDuration = data.Effect4Amount[rank] > 0 ? data.Effect4Amount[rank] : 35f;
+
+            SpellEffectCreate(out _, out _, "Maokai_Base_E_Tar.troy", default, owner.Team, 225, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, pos, default, default, default, true, false, false, false, false);
+
+            foreach (var unit in GetUnitsInArea(owner, pos, 225f, MaokaiKit.Enemies, default, true))
+            {
+                if (unit == owner || IsDead(unit)) continue;
+                BreakSpellShields(unit);
+                ApplyDamage(owner, unit, landingDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, owner);
+            }
+
+            Minion sapling = SpawnMinion(
+                "Sapling",
+                "MaokaiSproutling",
+                "idle.lua",
+                pos,
+                owner.Team,
+                false,
+                true,
+                false,
+                true,
+                true,
+                true,
+                0f,
+                false,
+                false,
+                owner as Champion);
+            SetTargetable(sapling, false);
+            SetInvulnerable(sapling, true);
+            AddBuff(owner, sapling, new Buffs.MaokaiSaplingAI(rank), 1, 1, lifeDuration,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+
+            MaokaiKit.KillUnit(marker, owner);
+        }
     }
 
     // R — Vengeful Maelstrom (4.11 rework: mobile 20% DR aura centered on Maokai, up to 10s, releases stored dmg on end).
@@ -426,9 +476,10 @@ namespace Buffs
         {
             lastTime = GetGameTime();
             SetTargetable(owner, false);
-            SetNoRender(owner, true);
             SetGhosted(owner, true);
             Lock();
+            // He stays in sight and travels in his burrowing pose.
+            PlayAnimation("Spell2c_BASE", 0, owner, true, true, true);
             SpellEffectCreate(out travelFx, out _, "Maokai_Base_W_mis.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
         }
@@ -477,8 +528,12 @@ namespace Buffs
         {
             if (travelFx != null) SpellEffectRemove(travelFx);
             SetTargetable(owner, true);
-            SetNoRender(owner, false);
             SetGhosted(owner, false);
+            UnlockAnimation(owner, false);
+            if (arrived && !IsDead(owner))
+            {
+                PlayAnimation("Spell2b", 0.25f, owner, false, true, false);
+            }
         }
 
         private void OnArrive()
@@ -525,66 +580,12 @@ namespace Buffs
         public override void OnUpdateStats() => SetRooted(owner, true);
     }
 
-    // E — Sapling Toss flight -> landing damage + spawns chasing MaokaiSproutling.
-    public class MaokaiSaplingFlight : BuffScript
-    {
-        private readonly int rank;
-
-        public MaokaiSaplingFlight(int rank = 1)
-        {
-            this.rank = rank;
-        }
-
-        public override void OnDeactivate(bool expired)
-        {
-            Vector3 pos = owner.Position3D;
-            int r = System.Math.Clamp(rank, 1, 5);
-            var data = attacker.Spells.E.Data;
-            float landingDmg = data.Effect1Amount[r] + GetFlatMagicDamageMod(attacker) * data.Coefficient;
-            float lifeDuration = data.Effect4Amount[r] > 0 ? data.Effect4Amount[r] : 35f;
-
-            SpellEffectCreate(out _, out _, "Maokai_Base_E_Tar.troy", default, attacker.Team, 225, 0,
-                TeamId.TEAM_UNKNOWN, default, attacker, false, default, default, pos, default, default, default, true, false, false, false, false);
-
-            foreach (var unit in GetUnitsInArea(attacker, pos, 225f, Spells.MaokaiKit.Enemies, default, true))
-            {
-                if (unit == attacker || IsDead(unit)) continue;
-                BreakSpellShields(unit);
-                ApplyDamage(attacker, unit, landingDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                    1, 0, 0, false, false, attacker);
-            }
-
-            Minion sapling = SpawnMinion(
-                "Sapling",
-                "MaokaiSproutling",
-                "idle.lua",
-                pos,
-                attacker.Team,
-                false,
-                true,
-                false,
-                true,
-                true,
-                true,
-                0f,
-                false,
-                false,
-                attacker as Champion);
-            SetTargetable(sapling, false);
-            SetInvulnerable(sapling, true);
-            AddBuff(attacker, sapling, new MaokaiSaplingAI(r), 1, 1, lifeDuration,
-                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-
-            Spells.MaokaiKit.KillUnit(owner, attacker);
-        }
-    }
-
+    // E — the landed sapling: stands, then chases the nearest enemy and bursts.
     public class MaokaiSaplingAI : BuffScript
     {
         private readonly int rank;
         private AttackableUnit? chaseTarget;
         private float chaseStarted;
-        private float lastTime;
         private bool exploded;
         private Region? visionBubble;
 
@@ -595,7 +596,6 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            lastTime = GetGameTime();
             visionBubble = AddUnitPerceptionBubble(attacker.Team, 500f, owner, 35f, default, attacker, false);
         }
 
@@ -603,11 +603,15 @@ namespace Buffs
         {
             if (exploded || IsDead(owner)) return;
             float now = GetGameTime();
-            float dt = System.Math.Max(0f, now - lastTime);
-            lastTime = now;
 
             if (chaseTarget == null || IsDead(chaseTarget))
             {
+                if (chaseTarget != null)
+                {
+                    chaseTarget = null;
+                    StopMoveBlock(owner);
+                    UnlockAnimation(owner, false);
+                }
                 float bestDist = float.MaxValue;
                 foreach (var unit in GetUnitsInArea(attacker, owner.Position3D, 500f, Spells.MaokaiKit.Enemies, default, true))
                 {
@@ -622,6 +626,9 @@ namespace Buffs
                 if (chaseTarget != null)
                 {
                     chaseStarted = now;
+                    // A followed dash, so the client sees it run instead of jumping from spot to spot.
+                    MoveToUnit(owner, chaseTarget, 450f, 0f, ForceMovementOrdersType.CANCEL_ORDER, 0f, 0f, 0f, 0f);
+                    PlayAnimation("Run", 0, owner, true, true, false);
                 }
                 return;
             }
@@ -629,15 +636,10 @@ namespace Buffs
             // Chase target for up to 2.5s; explode within 150 range.
             Vector3 delta = chaseTarget.Position3D - owner.Position3D;
             delta.Y = 0;
-            float dist = delta.Length();
-            if (dist <= 150f || now - chaseStarted >= 2.5f)
+            if (delta.Length() <= 150f || now - chaseStarted >= 2.5f)
             {
                 Explode();
-                return;
             }
-            Vector3 nextPos = owner.Position3D + Vector3.Normalize(delta) * (450f * dt);
-            TeleportToPosition(owner, nextPos);
-            FaceDirection(owner, chaseTarget.Position3D);
         }
 
         public override void OnDeactivate(bool expired)
@@ -658,6 +660,8 @@ namespace Buffs
 
             SpellEffectCreate(out _, out _, "Maokai_Base_E_Explo.troy", default, attacker.Team, 225, 0,
                 TeamId.TEAM_UNKNOWN, default, attacker, false, default, default, owner.Position3D, default, default, default, true, false, false, false, false);
+            StopMoveBlock(owner);
+            SetNoRender(owner, true);
 
             foreach (var unit in GetUnitsInArea(attacker, owner.Position3D, 225f, Spells.MaokaiKit.Enemies, default, true))
             {
@@ -713,6 +717,8 @@ namespace Buffs
         private float drFraction;
         private float lastTick;
         private EffectEmitter? auraFx;
+        private EffectEmitter? ringFx;
+        private EffectEmitter? enemyRingFx;
 
         public MaokaiDrain3(int rank = 1)
         {
@@ -736,6 +742,10 @@ namespace Buffs
             lastTick = GetGameTime();
 
             SpellEffectCreate(out auraFx, out _, "Maokai_Base_R_Aura.troy", default, maokai.Team, 475, 0,
+                TeamId.TEAM_UNKNOWN, default, maokai, false, maokai, default, default, maokai, default, default, false, false, false, false, false);
+
+            // The edge of the area: blue to his team, red to the enemy.
+            SpellEffectCreate(out ringFx, out enemyRingFx, "Maokai_Base_R_TeamID_Blue.troy", "Maokai_Base_R_TeamID_Red.troy", maokai.Team, 475, 0,
                 TeamId.TEAM_UNKNOWN, default, maokai, false, maokai, default, default, maokai, default, default, false, false, false, false, false);
 
             SetSpell(maokai, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.MaokaiDrain3Toggle));
@@ -777,6 +787,8 @@ namespace Buffs
         public override void OnDeactivate(bool expired)
         {
             if (auraFx != null) SpellEffectRemove(auraFx);
+            if (ringFx != null) SpellEffectRemove(ringFx);
+            if (enemyRingFx != null) SpellEffectRemove(enemyRingFx);
             if (owner is not ObjAIBase maokai) return;
 
             int r = System.Math.Clamp(rank, 1, 3);

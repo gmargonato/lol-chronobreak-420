@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using GameServerCore;
+using Chronobreak.GameServer.GameObjects;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
@@ -382,6 +383,7 @@ namespace Buffs
         private bool refundedEnergy;
         private float lastTickTime;
         private EffectEmitter? rushFx;
+        private Fade? modelFade;
 
         public KennenLightningRush(int rank = 1, float damage = 85f)
         {
@@ -399,6 +401,9 @@ namespace Buffs
         {
             SetGhosted(owner, true);
             SetCanAttack(owner, false);
+            // Only the lightning ball shows: the model fades out, its effects keep rendering.
+            SetForceRenderParticles(owner, true);
+            modelFade = PushCharacterFade(owner, 0f, 0.1f);
 
             SpellEffectCreate(out rushFx, out _, "kennen_lr_buf.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
@@ -415,6 +420,12 @@ namespace Buffs
         {
             SetGhosted(owner, false);
             SetCanAttack(owner, true);
+            SetForceRenderParticles(owner, false);
+            if (modelFade != null)
+            {
+                // Passing the fade's handle back with amount 0 fades him in over that time (PopCharacterFade takes 1 s).
+                PushCharacterFade(owner, 0f, 0.1f, modelFade);
+            }
 
             if (rushFx != null)
             {

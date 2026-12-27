@@ -42,6 +42,10 @@ namespace Spells
     // W — Divine Blessing. Heal plus a short move-speed buff.
     public class JudicatorDivineBlessing : SpellScript
     {
+        // Bots: it only ever lands on Kayle, whoever the generic rules picked.
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            owner.Stats.CurrentHealth < owner.Stats.HealthPoints.Total * 0.85f;
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -133,6 +137,11 @@ namespace Spells
     // R — Intervention. Effect1 is the invulnerability duration (2 / 2.5 / 3).
     public class JudicatorIntervention : SpellScript
     {
+        // Bots: a save for Kayle herself, so only when low with an enemy champion near.
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            owner.Stats.CurrentHealth < owner.Stats.HealthPoints.Total * 0.35f
+            && GetUnitsInArea(owner, owner.Position3D, 900, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true).Any();
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -322,6 +331,30 @@ namespace CharScripts
 {
     public class CharScriptKayle : CharScript
     {
+        private static readonly int[] SelfOnlySlots = { 1, 3 };
+
+        // W and R only ever target Kayle: the key casts at once. Checked every update so it holds from the first rank.
+        public override void OnUpdateActions()
+        {
+            foreach (int slot in SelfOnlySlots)
+            {
+                if (owner.Spells[slot].Level > 0)
+                {
+                    SetTargetingType(slot, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, TargetingType.Self, owner);
+                }
+            }
+        }
+
+        // A reconnecting client reloads the spell data's targeting; only a change is sent, so change it twice.
+        public override void OnReconnect()
+        {
+            foreach (int slot in SelfOnlySlots)
+            {
+                owner.Spells[slot].TargetingType = TargetingType.Target;
+            }
+            OnUpdateActions();
+        }
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

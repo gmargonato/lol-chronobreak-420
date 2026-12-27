@@ -107,6 +107,10 @@ namespace Spells
                 {
                     SetSpell(caster, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(GragasQToggle));
                     SetSlotSpellCooldownTimeVer2(0f, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, caster, false);
+                    // Index 1 is the recast icon (GragasQCrit): the toggle lists only InventoryIcon1 and 2.
+                    SetSlotSpellIcon(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, caster, 1);
+                    AddBuff(caster, caster, new Buffs.GragasQ(), 1, 1, 8f,
+                        BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
                 }
             }, false, false);
         }
@@ -144,6 +148,8 @@ namespace Spells
             if (!GragasQ.InFlight.Remove(owner.NetId, out var pending)) return;
             if (IsDead(owner))
             {
+                SetSlotSpellIcon(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner, 0);
+                SpellBuffClear(owner, nameof(Buffs.GragasQ));
                 SetSpell(owner, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(GragasQ));
                 return;
             }
@@ -506,10 +512,23 @@ namespace Buffs
             float finalCd = baseCd * (1f + cdr);
             CreateTimer(0.05f, () =>
             {
+                SetSlotSpellIcon(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, gragas, 0);
+                SpellBuffClear(gragas, nameof(Buffs.GragasQ));
                 SetSpell(gragas, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.GragasQ));
                 SetSlotSpellCooldownTimeVer2(finalCd, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, gragas, false);
             }, false, false);
         }
+    }
+
+    // Lights the Q button while it can be recast, as Ashe's Frost Shot does: the client looks up its own
+    // script by the buff's name (the class name), and its GragasQ script marks slot 1 as toggled.
+    public class GragasQ : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "GragasQ",
+            BuffTextureName = "GragasBarrelRoll.dds",
+        };
     }
 
     public class GragasQSlow : BuffScript

@@ -59,13 +59,14 @@ namespace Spells
             SetTargetable(marker, false);
             SetInvulnerable(marker, true);
 
-            // Team-colored portal VFX at both endpoints
-            SpellEffectCreate(out _, out _, "AlzaharVoidPortal_flat_green.troy", "AlzaharVoidPortal_flat_red.troy",
-                team, 200, 0, team, default, default, false, default, default, leftPos, default, default, leftPos,
-                true, false, false, false, false);
-            SpellEffectCreate(out _, out _, "AlzaharVoidPortal_flat_green.troy", "AlzaharVoidPortal_flat_red.troy",
-                team, 200, 0, team, default, default, false, default, default, rightPos, default, default, rightPos,
-                true, false, false, false, false);
+            // The two portals the missiles leave from, green to allies and red to enemies; they end on their own.
+            // (The flat "AlzaharVoidPortal" effects are Null Zone's floor.)
+            SpellEffectCreate(out _, out _, "voidportal_green.troy", "voidportal_red.troy",
+                team, 200, 0, TeamId.TEAM_UNKNOWN, default, default, false, default, default, leftPos, default, default, leftPos,
+                false, false, false, false, false);
+            SpellEffectCreate(out _, out _, "voidportal_green.troy", "voidportal_red.troy",
+                team, 200, 0, TeamId.TEAM_UNKNOWN, default, default, false, default, default, rightPos, default, default, rightPos,
+                false, false, false, false, false);
 
             var data = spell.Data;
             float ap = GetFlatMagicDamageMod(owner);

@@ -18,6 +18,11 @@ namespace Spells
 
         public override void SelfExecute()
         {
+            // The instant cast shows no animation of its own. Death Lotus keeps its pose if it is still channelling.
+            if (owner.ChannelSpell?.SpellName != nameof(KatarinaR))
+            {
+                PlayAnimation("Spell2", 0, owner, false, true);
+            }
             SpellEffectCreate(out _, out _, "katarina_W_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 true, false, false, false, false);

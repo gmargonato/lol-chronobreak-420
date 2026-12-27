@@ -33,6 +33,10 @@ namespace Spells
         public static readonly Dictionary<uint, CastContext> SeduceContext = new();
         public static readonly Dictionary<uint, CastContext> TumbleContext = new();
 
+        // Game time each Ahri's orb was last seen away from her hand.
+        public static readonly Dictionary<uint, float> OrbAway = new();
+        public static void MarkOrbAway(ObjAIBase ahri) => OrbAway[ahri.NetId] = GetGameTime();
+
         public static bool IsBuilding(AttackableUnit target) =>
             target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding;
 
@@ -175,6 +179,7 @@ namespace Spells
 
             AhriKit.OrbOutContext[owner.NetId] = new AhriKit.CastContext();
             AhriKit.OrbReturnContext[owner.NetId] = new AhriKit.CastContext();
+            AhriKit.MarkOrbAway(owner);
 
             SpellEffectCreate(out _, out _, "Ahri_Orb_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
@@ -219,6 +224,8 @@ namespace Spells
             SpellEffectCreate(out _, out _, "Ahri_Orb_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, target, false, target, default, default, target, default, default, true, false, false, false, false);
         }
+
+        public override void OnMissileUpdate(SpellMissile missile) => AhriKit.MarkOrbAway(owner);
 
         public override void OnMissileEnd(string spellName, Vector3 missileEndPosition)
         {
@@ -267,6 +274,7 @@ namespace Spells
                 DestroyMissile(missile);
                 return;
             }
+            AhriKit.MarkOrbAway(owner);
             AhriKit.HitAlongReturn(owner, missile);
 
             if (DistanceBetweenPoints(missile.Position3D, GetUnitPosition(owner)) <= 90f)
@@ -311,6 +319,7 @@ namespace Spells
 
         public override void OnMissileUpdate(SpellMissile missile)
         {
+            AhriKit.MarkOrbAway(owner);
             AhriKit.HitAlongReturn(owner, missile);
         }
 
@@ -804,6 +813,37 @@ namespace Buffs
         }
     }
 
+    // The orb in her hand: gone while it flies as Q and while she is dead.
+    public class AhriIdleParticle : BuffScript
+    {
+        private EffectEmitter? orb;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "AhriIdleParticle",
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnUpdate()
+        {
+            // The grace covers the tick between the outgoing missile and the returning one.
+            bool held = !owner.Stats.IsDead && (!Spells.AhriKit.OrbAway.TryGetValue(owner.NetId, out float away)
+                || GetGameTime() - away > 0.1f);
+            if (held && orb == null)
+            {
+                SpellEffectCreate(out orb, out _, "Ahri_Orb.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                    TeamId.TEAM_UNKNOWN, default, owner, false, owner, "BUFFBONE_GLB_WEAPON_1", default, owner, default, default, false, false, false, false, false);
+            }
+            else if (!held && orb != null)
+            {
+                SpellEffectRemove(orb);
+                orb = null;
+            }
+        }
+
+        public override void OnDeactivate(bool expired) => SpellEffectRemove(orb);
+    }
+
     // Spirit Rush multi-cast window (10s, up to 3 casts total, free mana on 2nd/3rd cast).
     public class AhriTumble : BuffScript
     {
@@ -852,6 +892,8 @@ namespace CharScripts
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
+            AddBuff(owner, owner, new Buffs.AhriIdleParticle(), 1, 1, 25000f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
     }
 }

@@ -275,10 +275,14 @@ namespace Buffs
                 {
                     damage += minionBonus;
                 }
-                if (critChance > 0 && Random.Shared.NextDouble() < critChance)
+                bool crit = critChance > 0 && Random.Shared.NextDouble() < critChance;
+                if (crit)
                 {
                     damage += GetTotalAttackDamage(yi) * critRatio;
                 }
+                // The damage lands here, not on a missile, so no hit effect would show by itself.
+                SpellEffectCreate(out _, out _, crit ? "MasterYi_Base_Q_Crit_tar.troy" : "MasterYi_Base_Q_Tar.troy", default, yi.Team, 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, yi, false, unit, default, default, unit, default, default, true, false, false, false, false);
                 Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.BreakSpellShields(unit);
                 ApplyDamage(yi, unit, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, true, yi);
             }

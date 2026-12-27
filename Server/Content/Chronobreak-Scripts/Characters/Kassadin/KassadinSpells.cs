@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using Chronobreak.GameServer.API;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 // Patch 4.20 Gold Standard implementation for Kassadin (4.4 rework).
 // Verified against 4.20 INI data (NullLance.ini, NetherBlade.ini, ForcePulse.ini,
@@ -356,6 +358,8 @@ namespace Buffs
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
+            // The glow is a second blade: it sits on the idle blade's bone (Kassadin.ini, IdleParticles).
+            AutoBuffActivateAttachBoneName = new[] { "R_hand" },
             AutoBuffActivateEffect = new[] { "Kassadin_Base_W_buf.troy" },
             BuffName = "NetherBlade",
             BuffTextureName = "Kassadin_W.dds",
@@ -374,7 +378,7 @@ namespace Buffs
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            BuffName = "ForcePulseCounter",
+            BuffName = "ForcePulseTracker",
             BuffTextureName = "Kassadin_E.dds",
             NonDispellable = true,
             PersistsThroughDeath = true,
@@ -451,6 +455,15 @@ namespace Buffs
 
         private void UpdateState(ObjAIBase kass)
         {
+            // The count the player sees: one stack per charge.
+            if (charges == 0)
+            {
+                SpellBuffClear(kass, nameof(ForcePulseCounter));
+            }
+            else
+            {
+                AddBuff(kass, kass, new ForcePulseCounter(), 6, 1, 25000, BuffAddType.STACKS_AND_RENEWS, BuffType.AURA, 0, true, false, false);
+            }
             SealSpellSlot(2, SpellSlotType.SpellSlots, kass, charges < 6, SpellbookType.SPELLBOOK_CHAMPION);
             if (charges >= 6 && readyFx == null)
             {
@@ -465,6 +478,17 @@ namespace Buffs
         }
     }
 
+    public class ForcePulseCounter : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "ForcePulseCounter",
+            BuffTextureName = "Kassadin_ForcePulse_Charging.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+    }
+
     public class ForcePulseSensor : BuffScript
     {
         private readonly ForcePulseTracker? tracker;
@@ -474,13 +498,31 @@ namespace Buffs
             this.tracker = tracker;
         }
 
-        public override void OnSpellCast(Spell spell, string spellName, SpellScriptMetadata spellVars)
+        // The engine only raises a unit's cast event for spells that set TriggersSpellCasts, which many champion
+        // abilities leave off. Those are heard from the spell itself, when its cast ends.
+        private readonly HashSet<Spell> heard = new();
+
+        public override void OnUpdateActions()
         {
-            if (spellVars != null && !spellVars.TriggersSpellCasts)
+            if (owner is not ObjAIBase champion) return;
+            for (int slot = 0; slot < 4; slot++)
             {
-                return;
+                if (champion.Spells[slot] is { } spell && heard.Add(spell))
+                {
+                    ApiEventManager.OnSpellPostCast.AddListener(this, spell, cast =>
+                    {
+                        if (!cast.Script.MetaData.TriggersSpellCasts) Count(cast);
+                    });
+                }
             }
-            if (spellName == nameof(Spells.ForcePulse))
+        }
+
+        public override void OnSpellCast(Spell spell, string spellName, SpellScriptMetadata spellVars) => Count(spell);
+
+        // Any champion's Q, W, E or R; the slot keeps out attacks, items, summoner spells and extra spells.
+        private void Count(Spell spell)
+        {
+            if (spell.Slot > 3 || spell.SpellName == nameof(Spells.ForcePulse))
             {
                 return;
             }

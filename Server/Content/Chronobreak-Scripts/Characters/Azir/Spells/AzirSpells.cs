@@ -152,6 +152,7 @@ namespace Spells
             // Only one wall at a time (the cooldown makes overlap unlikely anyway).
             if (s.Wall is { } old)
             {
+                foreach (var fx in old.Capes) fx?.SetToRemove();
                 foreach (var u in old.Units)
                     if (!u.Stats.IsDead) ApplyDamage(u, u, 99999, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 1, 0, 0, true, true);
             }
@@ -177,13 +178,21 @@ namespace Spells
                 unit.UpdateMoveOrder(OrderType.Stop);
                 FaceDirection(unit, Azir.Kit.V3(end));
                 unit.PlayAnimation("Run", 1f, flags: AnimationFlags.Override);
-                Azir.Kit.Fx(owner, "Azir_Base_R_SoldierCape.troy", unit, lifetime: wall.Travel / Azir.Kit.WallSpeed + wall.StandTime);
+                SpellEffectCreate(out var cape, out var enemyCape, "Azir_Base_R_SoldierCape.troy", "Azir_Base_R_SoldierCape_Enemy.troy",
+                    owner.Team, 0, FXFlags.BindDirection, TeamId.TEAM_UNKNOWN, default, default, false, unit, default, default,
+                    unit, default, default, false, false, false, false, false);
+                wall.Capes.Add(cape);
+                if (enemyCape is not null) wall.Capes.Add(enemyCape);
                 Move(unit, Azir.Kit.V3(end), Azir.Kit.WallSpeed, 0, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
                     ForceMovementOrdersType.CANCEL_ORDER, wall.Travel, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
                 wall.Units.Add(unit);
             }
             s.Wall = wall;
-            Azir.Kit.Fx(owner, "Azir_Base_R_Ult_Cas_01.troy", owner, lifetime: 1.5f);
+            // One sand wave per rank, each wider. It is laid out along the cast direction and stays where it was
+            // cast: bound to Azir it turned and travelled with him.
+            SpellEffectCreate(out _, out _, $"Azir_Base_R_Ult_Cas_0{rank + 1}.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, default, false, default, default, Azir.Kit.V3(from), default, default, default,
+                false, false, false, false, false, orientTowards: Azir.Kit.V3(from + dir * 100f));
         }
     }
 }
@@ -252,12 +261,12 @@ namespace Buffs
                 return;
             }
             var azir = (ObjAIBase)owner;
-            if (Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo)
+            if (Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo(azir))
             {
-                AddBuff(azir, owner, new AzirW(), Azir.Kit.WMaxAmmo, 1, 25000,
+                AddBuff(azir, owner, new AzirW(), Azir.Kit.WMaxAmmo(azir), 1, 25000,
                     BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
-            if (Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo)
+            if (Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo(azir))
             {
                 AddBuff(azir, owner, new AzirWRecharge(), 1, 1, Azir.Kit.WRechargeSeconds(azir),
                     BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);

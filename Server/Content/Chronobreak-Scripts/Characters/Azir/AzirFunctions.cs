@@ -5,7 +5,8 @@ namespace ValkyrieScripts.Characters.Azir;
 
 public class AzirFunctions
 {
-    public static void SoldierSpawnFX(ObjAIBase azir, Minion soldier)
+    /// The handles are the caller's to remove: links, cape and weapon glow never end by themselves.
+    public static EffectEmitter[] SoldierSpawnFX(ObjAIBase azir, Minion soldier)
     {
         EffectEmitter[] weapon =
         [
@@ -53,14 +54,16 @@ public class AzirFunctions
         ];
         SpecialEffectService.SpawnFx([soldierIndicator]);
         SpecialEffectService.SpawnFx([weapon, spawnIn, bib, cape], azir.NetId);
+        return [.. soldierIndicator, .. weapon, .. spawnIn, .. bib, .. cape];
     }
 
     public static void SoldierDeathFX(ObjAIBase azir, Minion soldier)
     {
         SpecialEffectService.SpawnFx(
         [
-            new EffectEmitter("Azir", "Azir_Base_W_Soldier_Dissipate.troy", azir, soldier, azir,
-            "C_Buffbone_Glb_Chest_Loc", "Pelvis", soldier.Position, team: azir.Team)
+            // Unbound: the sand falls where the soldier stood (binding it to Azir drew it on him).
+            new EffectEmitter("Azir", "Azir_Base_W_Soldier_Dissipate.troy", azir,
+                position: soldier.Position, team: azir.Team)
         ]);
     }
 
