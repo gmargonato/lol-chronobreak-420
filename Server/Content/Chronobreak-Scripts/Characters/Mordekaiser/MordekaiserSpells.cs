@@ -2,7 +2,7 @@
 // (Content/LeagueSandbox-Scripts/Characters/Mordekaiser).
 // Numbers come from the 4.20 spell data: MordekaiserMaceOfSpades.ini, MordekaiserCreepingDeathCast.ini,
 // MordekaiserSyphonOfDestruction.ini, MordekaiserChildrenOfTheGrave.ini.
-// The passive and W are a custom rework, not 4.20.
+// The passive, W and E (claws and pull) are a custom rework, not 4.20.
 // EffectNAmount is 1-based (index 0 is EffectNLevel0Amount).
 using GameServerCore;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
@@ -35,15 +35,6 @@ namespace Spells
         // A hair over 4 s, so the fourth tick lands before the buff ends.
         public const float StormSeconds = 4.02f;
 
-        public static void PayHealth(ObjAIBase unit, float cost)
-        {
-            float pay = System.MathF.Min(cost, System.MathF.Max(0f, GetHealth(unit) - 1f));
-            if (pay > 0f)
-            {
-                ApplyDamage(unit, unit, pay, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_RAW, 1, 0, 0, true, true, unit);
-            }
-        }
-
         public static void Leech(ObjAIBase morde, AttackableUnit victim, float amount)
         {
             float before = GetHealth(victim);
@@ -68,8 +59,6 @@ namespace Spells
 
         public override void SelfExecute()
         {
-            int rank = System.Math.Clamp(level, 1, 5);
-            MordeKit.PayHealth(owner, spell.Data.Effect3Amount[rank]);
             CancelAutoAttack(owner, true);
             AddBuff(owner, owner, new Buffs.MordekaiserMaceOfSpades(), 1, 1, 10f,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
@@ -155,72 +144,135 @@ namespace Spells
         };
     }
 
+    // E: claws rise in a circle at the mouse and drag enemies towards him.
     public class MordekaiserSyphonOfDestruction : SpellScript
     {
+        // From the press, so that there is time to step out of the circle.
+        private const float RiseSeconds = 0.5f;
+        private const float ClawSeconds = 0.7f;
+        private const float PullDistance = 250f;
+        private const float PullSpeed = 1000f;
+
+        private int _casts;
+        private int _swung;
+
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: RiseSeconds);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
+            // The claws break spell shields when they rise, not when E is cast.
+            DoesntBreakShields = true,
         };
+
+        public override void Init(Chronobreak.GameServer.GameObjects.SpellNS.Spell spell, ObjAIBase owner)
+        {
+            base.Init(spell, owner);
+            ApiEventManager.OnSpellCast.AddListener(this, spell, _ => Press());
+        }
+
+        private void Press()
+        {
+            int cast = ++_casts;
+            ObjAIBase morde = owner;
+            Vector3 spot = GetSpellTargetPos(spell);
+            SpellEffectCreate(out var greenWarn, out var redWarn, "Swain_shadowGrasp_warning_green.troy",
+                "Swain_shadowGrasp_warning_red.troy", morde.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, morde, false,
+                default, default, spot, default, default, spot, false, false, false, false, false);
+            CreateTimer(RiseSeconds, () =>
+            {
+                greenWarn?.SetToRemove();
+                redWarn?.SetToRemove();
+                // A swing that was interrupted raises nothing.
+                if (_swung == cast && !morde.Stats.IsDead)
+                {
+                    Rise(spot);
+                }
+            }, false, false);
+        }
 
         public override void SelfExecute()
         {
-            int rank = System.Math.Clamp(level, 1, 5);
-            MordeKit.PayHealth(owner, spell.Data.Effect1Amount[rank]);
-            float ap = GetFlatMagicDamageMod(owner);
-            float damage = spell.Data.Effect3Amount[rank] + ap * spell.Data.Coefficient;
-            Vector2 forward = GetCastSpellTargetPos(spell).ToVector2() - owner.Position;
-            if (forward.LengthSquared() < 1f)
-            {
-                forward = owner.Direction.ToVector2();
-            }
-            if (forward.LengthSquared() < 0.0001f)
-            {
-                forward = Vector2.UnitX;
-            }
-            forward = Vector2.Normalize(forward);
-            float range = spell.Data.CastConeDistance > 0 ? spell.Data.CastConeDistance : 650f;
-            float halfAngle = (spell.Data.CastConeAngle > 0 ? spell.Data.CastConeAngle : 25f) * System.MathF.PI / 180f;
-            FaceDirection(owner, owner.Position3D + new Vector3(forward.X, 0, forward.Y) * 100f);
-            // The cone itself shows on every cast, hit or miss.
-            SpellEffectCreate(out _, out _, "mordekaiser_siphonOfDestruction_cas.troy", default, GetTeamID_CS(owner), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false,
-                orientTowards: owner.Position3D + new Vector3(forward.X, 0, forward.Y) * range);
+            _swung = _casts;
+        }
+
+        private void Rise(Vector3 spot)
+        {
+            ObjAIBase morde = owner;
+            int rank = System.Math.Clamp(spell.Level, 1, 5);
+            float damage = spell.Data.Effect3Amount[rank] + GetFlatMagicDamageMod(morde) * spell.Data.Coefficient;
+
+            SpellEffectCreate(out var claws, out _, "SwainShadowGraspRootTemp.troy", default, morde.Team, 10, 0,
+                TeamId.TEAM_UNKNOWN, default, morde, false, default, default, spot, default, default, spot,
+                false, false, false, false, false);
+            CreateTimer(ClawSeconds, () => SpellEffectRemove(claws), false, false);
+
+            // Thresh's wave, rolling back towards Mordekaiser. No caster: the package would take Mordekaiser's skin
+            // number, and only Thresh's base skin is preloaded.
+            Vector2 centre = spot.ToVector2();
+            Vector2 back = morde.Position - centre;
+            back = back.LengthSquared() > 1f ? Vector2.Normalize(back) : Vector2.UnitX;
+            var wave = new EffectEmitter("Thresh", "Thresh_E_mis.troy", null!, position: centre,
+                orientation: new Vector3(back.X, 0, back.Y), lifetime: ClawSeconds, flags: FXFlags.GivenDirection,
+                team: morde.Team);
+            GameServerLib.Services.SpecialEffectService.SpawnFx([wave], morde.NetId);
+
             bool hit = false;
             bool feeds = false;
-            foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, range, MordeKit.Enemies).ToList())
+            foreach (AttackableUnit unit in GetUnitsInArea(morde, spot, spell.Data.CastRadius[0], MordeKit.Enemies, default, true).ToList())
             {
-                if (!ApiFunctionManager.IsValidEnemyTarget(owner, unit))
+                if (!ApiFunctionManager.IsValidEnemyTarget(morde, unit))
                 {
                     continue;
                 }
-                Vector2 to = unit.Position - owner.Position;
-                float dist = to.Length();
-                if (dist < 1f || dist > range)
-                {
-                    continue;
-                }
-                float angle = System.MathF.Acos(System.Math.Clamp(Vector2.Dot(to / dist, forward), -1f, 1f));
-                if (angle > halfAngle)
+                // A spell shield refuses the marker, and with it blocks the damage and the pull.
+                BreakSpellShields(unit);
+                if (!HasBuff(unit, "SpellShieldMarker"))
                 {
                     continue;
                 }
                 hit = true;
-                feeds |= MordeKit.FeedsStorm(owner, unit);
-                BreakSpellShields(unit);
-                SpellEffectCreate(out _, out _, "mordakaiser_siphonOfDestruction_tar.troy", default, GetTeamID_CS(owner), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, owner, false, unit, default, default, unit, default, default, true, false, false, false, false);
-                ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
+                feeds |= MordeKit.FeedsStorm(morde, unit);
+                SpellEffectCreate(out _, out _, "mordakaiser_siphonOfDestruction_tar.troy", default, GetTeamID_CS(morde), 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, morde, false, unit, default, default, unit, default, default, true, false, false, false, false);
+                ApplyDamage(morde, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, morde);
+                Pull(morde, unit);
             }
             if (hit)
             {
-                AddBuff(owner, owner, new Buffs.MordekaiserSyphonParticle(), 1, 1, 0.5f,
+                AddBuff(morde, morde, new Buffs.MordekaiserSyphonParticle(), 1, 1, 0.5f,
                     BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
             if (feeds)
             {
-                MordeKit.GainStormStack(owner);
+                MordeKit.GainStormStack(morde);
+            }
+        }
+
+        // Towards where he stands now, stopping at his edge.
+        private void Pull(ObjAIBase morde, AttackableUnit unit)
+        {
+            if (IsDead(unit) || !unit.IsDisplaceable || ApiFunctionManager.IsWard(unit)
+                || (unit.CharData.UnitTags & UnitTag.Monster_Epic) != 0)
+            {
+                return;
+            }
+            Vector2 to = morde.Position - unit.Position;
+            float gap = to.Length();
+            float distance = System.MathF.Min(PullDistance, gap - morde.CollisionRadius - unit.CollisionRadius);
+            if (distance <= 0f)
+            {
+                return;
+            }
+            // Units immune to crowd control refuse the knock and stay.
+            AddBuff(morde, unit, new Buffs.MordekaiserSyphonPull(), 1, 1, distance / PullSpeed,
+                BuffAddType.REPLACE_EXISTING, BuffType.KNOCKBACK, 0, true, false, true);
+            if (HasBuff(unit, nameof(Buffs.MordekaiserSyphonPull)))
+            {
+                unit.DashToLocation(unit.Position + to / gap * distance, PullSpeed, 0, false, false);
             }
         }
     }
@@ -401,9 +453,13 @@ namespace Buffs
         };
     }
 
-    // The passive storm: the old W cloud around Mordekaiser, one tick a second at W's rank (rank 1 until learned).
+    // The passive storm: the old W cloud around Mordekaiser, one tick a second that grows with his level.
     public class MordekaiserCreepingDeath : BuffScript
     {
+        const float FirstLevelDamage = 24f;
+        const float LastLevelDamage = 80f;
+        const float SpeedBonus = 0.05f;
+
         float _next;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -419,6 +475,11 @@ namespace Buffs
             _next = GetGameTime() + 1f;
         }
 
+        public override void OnUpdateStats()
+        {
+            IncPercentMovementSpeedMod(owner, SpeedBonus);
+        }
+
         public override void OnUpdateActions()
         {
             if (GetGameTime() < _next || owner is not ObjAIBase morde || IsDead(morde))
@@ -426,9 +487,9 @@ namespace Buffs
                 return;
             }
             _next += 1f;
-            int rank = System.Math.Clamp(morde.Spells.W.Level, 1, 5);
-            var data = morde.Spells.W.Data;
-            float tick = data.Effect2Amount[rank] + GetFlatMagicDamageMod(morde) * data.Coefficient;
+            int level = morde is Champion champion ? System.Math.Clamp(champion.Experience.Level, 1, 18) : 1;
+            float tick = FirstLevelDamage + (level - 1) * (LastLevelDamage - FirstLevelDamage) / 17f
+                + GetFlatMagicDamageMod(morde) * morde.Spells.W.Data.Coefficient;
             foreach (AttackableUnit unit in GetUnitsInArea(morde, morde.Position3D, 350f, Spells.MordeKit.Enemies).ToList())
             {
                 if (!ApiFunctionManager.IsValidEnemyTarget(morde, unit))
@@ -483,6 +544,16 @@ namespace Buffs
             }
             ((ObjAIBase)owner).Spells.W.SetCooldown(System.MathF.Max(0f, _readyAt - GetGameTime()));
         }
+    }
+
+    // E's knock. Refused by whoever is immune to crowd control, who is then not pulled.
+    public class MordekaiserSyphonPull : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "MordekaiserSyphonPull",
+            BuffTextureName = "MordekaiserSiphonOfDestruction.dds",
+        };
     }
 
     public class MordekaiserSyphonParticle : BuffScript
@@ -681,6 +752,8 @@ namespace Buffs
     {
         const float CapShare = 0.3f;
         const float DealtShare = 0.45f;
+        // Minions and other small targets fill the bar much more slowly.
+        const float SmallDealtShare = 0.15f;
         const float TakenShare = 0.15f;
         const float OutOfCombatSeconds = 5f;
 
@@ -733,10 +806,9 @@ namespace Buffs
 
         public override void OnDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            // His own health costs are damage to himself and count for nothing.
-            if (target != owner && damageAmount > 0f)
+            if (target != owner && damageAmount > 0f && owner is ObjAIBase morde)
             {
-                Store(damageAmount * DealtShare);
+                Store(damageAmount * (Spells.MordeKit.FeedsStorm(morde, target) ? DealtShare : SmallDealtShare));
             }
         }
 
@@ -774,6 +846,36 @@ namespace CharScripts
 {
     public class CharScriptMordekaiser : CharScript
     {
+        private bool _preloaded;
+        private bool _areaSent;
+
+        public override void OnUpdateActions()
+        {
+            // E's wave is in Thresh's folder, which a client only loads when told. Not in OnActivate: nobody is
+            // connected yet.
+            if (!_preloaded)
+            {
+                _preloaded = true;
+                ApiFunctionManager.PreloadCharacter("Thresh", 0);
+            }
+            var e = owner.Spells.E;
+            if (!_areaSent && e.Level > 0)
+            {
+                // The client's data still aims a cone, and only a change is sent.
+                _areaSent = true;
+                e.TargetingType = TargetingType.Cone;
+                e.TargetingType = TargetingType.Area;
+            }
+        }
+
+        // A reconnecting client has neither.
+        public override void OnReconnect()
+        {
+            _preloaded = false;
+            _areaSent = false;
+            OnUpdateActions();
+        }
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

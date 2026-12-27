@@ -728,6 +728,12 @@ namespace Chronobreak.GameServer.API
         }
 
         /// <summary>
+        /// Makes connected clients load a character's assets, for a script that shows another champion's effects.
+        /// </summary>
+        public static void PreloadCharacter(string model, int skinId) =>
+            Game.PacketNotifier.NotifyS2C_PreloadCharacterData(model, skinId);
+
+        /// <summary>
         /// Creates a new instance of a GameScriptTimer with the specified arguments.
         /// </summary>
         /// <param name="duration">Time till the timer ends.</param>

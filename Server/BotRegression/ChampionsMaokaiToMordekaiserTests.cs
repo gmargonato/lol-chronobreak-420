@@ -1,13 +1,18 @@
 using System.Numerics;
 using Chronobreak.GameServer.GameObjects.AttackableUnits;
+using Chronobreak.GameServer;
+using Chronobreak.GameServer.GameObjects;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
+using Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.AnimatedBuildings;
+using Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using GameServerCore.Content;
 using GameServerCore.Enums;
 using LeaguePackets.Game;
+using LeaguePackets.Game.Common;
 using static Check;
 
-/// <summary>Maokai W/E/R, Master Yi Q, Miss Fortune E/R and Mordekaiser's effects and custom passive and W.</summary>
+/// <summary>Maokai W/E/R, Master Yi Q, Miss Fortune E/R and Mordekaiser's custom passive, W, E and R effects.</summary>
 internal static class ChampionsMaokaiToMordekaiserTests
 {
     private static readonly Vector2 Spot = new(6900, 6900);
@@ -41,10 +46,218 @@ internal static class ChampionsMaokaiToMordekaiserTests
         MakeItRain(mf);
         BulletTime(mf);
         Park(mf);
-        MordeEffects(morde);
         MordeBar(morde);
         MordeStorm(morde);
         MordeChildren(morde);
+        // Its own game, with Mordekaiser as the viewer, to see what is sent to him.
+        MordeSyphon();
+    }
+
+    private static LaneMinion LaneMinionAt(TeamId team, Vector2 at)
+    {
+        var minion = new LaneMinion("t" + Guid.NewGuid(), team == TeamId.TEAM_ORDER ? "SRU_OrderMinionMelee" : "SRU_ChaosMinionMelee",
+            at, Barrack.Manager[team][0], new MinionData(), 0, 1);
+        Game.ObjectManager.AddObject(minion);
+        return minion;
+    }
+
+    private static NeutralMinion MonsterAt(string model, Vector2 at)
+    {
+        var ground = new Vector3(at.X, 0, at.Y);
+        var camp = new NeutralMinionCamp("TestCamp_" + model, ground, "Camp", "Camp", 900);
+        Game.ObjectManager.AddObject(camp);
+        var monster = new NeutralMinion("Test_" + model, model, ground, ground + new Vector3(1, 0, 0), camp);
+        camp.Minions.Add(monster);
+        Game.ObjectManager.AddObject(monster);
+        return monster;
+    }
+
+    private static void MordeSyphon()
+    {
+        _sim = new WireSim(("Mordekaiser", "BLUE"), ("Garen", "RED"), ("Sivir", "RED"), ("Olaf", "RED"));
+        var morde = WireSim.Champion("Mordekaiser");
+        var garen = WireSim.Champion("Garen", TeamId.TEAM_CHAOS);
+        var sivir = WireSim.Champion("Sivir", TeamId.TEAM_CHAOS);
+        var olaf = WireSim.Champion("Olaf", TeamId.TEAM_CHAOS);
+        foreach (var dummy in new[] { garen, sivir, olaf }) WireSim.MakeDummy(dummy);
+        var parked = new Vector2(10500, 2500);
+        Champion[] targets = [garen, sivir, olaf];
+        void SendAway(Champion unit) => WireSim.Place(unit, parked + new Vector2(0, 600 * Array.IndexOf(targets, unit)));
+        foreach (var unit in targets) SendAway(unit);
+        WireSim.Place(morde, Spot);
+        _sim.Run(1);
+
+        int Preloads() => _sim.Log.Count(s => s.Packet is S2C_PreloadCharacterData { SkinName: "Thresh", SkinID: 0 });
+        int Areas(int from) => _sim.Log.Skip(from).Select(s => s.Packet).OfType<ChangeSlotSpellData>().Count(p =>
+            p.ChangeSpellData is ChangeSpellDataTargetingType t && t.SpellSlot == 2 && t.TargetingType == (byte)TargetingType.Area);
+        That(Preloads() == 1, $"Thresh is preloaded once ({Preloads()}).");
+        That(Areas(0) == 0, "No area targeting before E is learned.");
+        var e = WireSim.Learn(morde, 2);
+        _sim.Run(0.2f);
+        That(e.TargetingType == TargetingType.Area && Areas(0) == 1, $"E is announced as an area spell ({Areas(0)}).");
+        e.SetLevel(2);
+        e.SetLevel(1);
+        _sim.Run(0.2f);
+        int start = _sim.Log.Count;
+        That(Areas(0) == 1, "A rank-up says nothing new.");
+        Game.ObjectManager.OnReconnect(0, morde.Team, true);
+        That(Areas(start) == 1, "A reconnecting client is told again.");
+        That(Preloads() == 2, "And preloads Thresh again.");
+
+        var profile = Chronobreak.GameServer.Scripting.CSharp.GenericBot.ProfileOf(e)!;
+        That(profile.Shape == Chronobreak.GameServer.Scripting.CSharp.ShotShape.Ground && profile.Delay == 0.5f,
+            $"Bots aim a delayed ground spell ({profile.Shape}, {profile.Delay}).");
+
+        var data = e.Data;
+        float Damage(AttackableUnit unit) => AfterResist(data.Effect3Amount[1] + morde.Stats.AbilityPower.Total * data.Coefficient, unit.Stats.MagicResist.Total);
+        float Gap(AttackableUnit unit) => Vector2.Distance(unit.Position, morde.Position);
+        Vector3 Ground(Vector2 at) => new(at.X, morde.Position3D.Y, at.Y);
+        void Cast(Vector2 at)
+        {
+            WireSim.Stop(morde);
+            e.SetCooldown(0);
+            _sim.Run(0.05f);
+            That(e.TryCast(null, Ground(at), Ground(at)), "E casts.");
+        }
+        void Reset(float distance, Champion unit)
+        {
+            _sim.Run(1);
+            WireSim.Place(morde, Spot);
+            WireSim.Place(unit, Spot + new Vector2(distance, 0));
+            _sim.Run(0.1f);
+            Heal(unit);
+        }
+
+        // Timing, visuals and the pull from afar.
+        Reset(600, garen);
+        start = _sim.Log.Count;
+        float health = morde.Stats.CurrentHealth;
+        Cast(garen.Position);
+        var warning = Fx(start, "Swain_shadowGrasp_warning_green.troy");
+        That(warning.Count == 1 && Fx(start, "Swain_shadowGrasp_warning_red.troy").Count == 0, "His team sees the green circle at once.");
+        _sim.Run(0.45f);
+        That(Lost(garen) == 0 && MathF.Abs(Gap(garen) - 600) < 5, "Nothing happens before 0.5 s.");
+        That(Fx(start, "SwainShadowGraspRootTemp.troy").Count == 0, "No claws yet.");
+        _sim.Run(0.5f);
+        That(MathF.Abs(Lost(garen) - Damage(garen)) < 1, $"The claws deal {Damage(garen):0.0} ({Lost(garen):0.0}).");
+        That(MathF.Abs(Gap(garen) - 350) < 15, $"A target at 600 ends 250 closer ({Gap(garen)}).");
+        var claws = Fx(start, "SwainShadowGraspRootTemp.troy");
+        var wave = Fx(start, "Thresh_E_mis.troy");
+        That(claws.Count == 1 && wave.Count == 1, $"Claws and wave are sent once ({claws.Count}, {wave.Count}).");
+        var sent = _sim.Log.Skip(start).Select(s => s.Packet).OfType<FX_Create_Group>().SelectMany(p => p.FXCreateGroup)
+            .First(g => g.EffectNameHash == HashFunctions.HashString("Thresh_E_mis.troy"));
+        That(sent.PackageHash == HashFunctions.HashStringNorm("[Character]Thresh00"), "The wave comes from Thresh's package.");
+        That(sent.FXCreateData[0].OrientationVector.X < -0.99f, "The wave faces Mordekaiser.");
+        _sim.Run(0.5f);
+        That(Killed(start, warning) && Killed(start, claws) && Killed(start, wave), "Warning, claws and wave are removed.");
+        That(Fx(start, "mordekaiser_siphonOfDestruction_cas.troy").Count == 0, "No cone.");
+        That(_sim.Log.Skip(start).Count(s => s.Packet is NPC_CastSpellAns a && a.CastInfo.SpellSlot == 2) == 1, "The cast, and with it his swing, is sent once.");
+        That(morde.Stats.CurrentHealth >= health, "E costs no health.");
+
+        // Stopping in front of him, and towards where he stands when the claws rise.
+        Reset(200, garen);
+        Cast(garen.Position);
+        _sim.Run(1);
+        That(MathF.Abs(Gap(garen) - morde.CollisionRadius - garen.CollisionRadius) < 10, $"A close target stops in front of him ({Gap(garen)}).");
+        Reset(500, garen);
+        Cast(garen.Position);
+        _sim.Run(0.3f);
+        WireSim.Place(morde, Spot + new Vector2(500, 500));
+        _sim.Run(0.7f);
+        That(garen.Position.Y > Spot.Y + 200 && MathF.Abs(garen.Position.X - Spot.X - 500) < 15, $"The pull follows him ({garen.Position}).");
+
+        // Stepping out in time.
+        Reset(500, garen);
+        Cast(garen.Position);
+        _sim.Run(0.3f);
+        WireSim.Place(garen, Spot + new Vector2(500, 400));
+        _sim.Run(0.7f);
+        That(Lost(garen) == 0, "Leaving the circle in time avoids it.");
+
+        // A click beyond 700: he walks into range and the circle is where he clicked.
+        Reset(1000, garen);
+        e.SetCooldown(0);
+        start = _sim.Log.Count;
+        e.TryCast(null, Ground(garen.Position), Ground(garen.Position));
+        That(Fx(start, "Swain_shadowGrasp_warning_green.troy").Count == 0, "Out of range, nothing yet.");
+        _sim.RunUntil(() => Lost(garen) > 0, 4);
+        That(Vector2.Distance(morde.Position, Spot) > 250, "He walked into range.");
+        WireSim.Stop(morde);
+
+        // A stun after the cast does not stop it; one during the swing does.
+        Reset(500, garen);
+        Cast(garen.Position);
+        _sim.Run(0.35f);
+        morde.SetStatus(StatusFlags.Stunned, true);
+        _sim.Run(0.5f);
+        morde.SetStatus(StatusFlags.Stunned, false);
+        That(Lost(garen) > 0, "A stun after the cast does not stop the claws.");
+        Reset(500, garen);
+        start = _sim.Log.Count;
+        Cast(garen.Position);
+        _sim.Run(0.1f);
+        morde.SetStatus(StatusFlags.Stunned, true);
+        _sim.Run(0.2f);
+        morde.SetStatus(StatusFlags.Stunned, false);
+        _sim.Run(0.7f);
+        That(Lost(garen) == 0 && Killed(start, Fx(start, "Swain_shadowGrasp_warning_green.troy")), "An interrupted swing raises nothing.");
+
+        // A spell shield blocks both; crowd control immunity only the pull.
+        SendAway(garen);
+        Reset(500, sivir);
+        WireSim.Learn(sivir, 2).TryCast(null, sivir.Position3D, sivir.Position3D);
+        _sim.Run(0.1f);
+        Cast(sivir.Position);
+        _sim.Run(1);
+        That(Lost(sivir) == 0 && MathF.Abs(Gap(sivir) - 500) < 10, $"A spell shield blocks damage and pull ({Lost(sivir)}, {Gap(sivir)}).");
+        That(!sivir.HasBuff("Spell Shield"), "And is used up.");
+        SendAway(sivir);
+        Reset(500, olaf);
+        WireSim.Learn(olaf, 3).TryCast(null, olaf.Position3D, olaf.Position3D);
+        _sim.Run(0.3f);
+        That(olaf.HasBuff("OlafRagnarok"), "Olaf is immune.");
+        Cast(olaf.Position);
+        _sim.Run(1);
+        That(Lost(olaf) > 0 && MathF.Abs(Gap(olaf) - 500) < 10, $"An immune target is hurt but not pulled ({Lost(olaf)}, {Gap(olaf)}).");
+        SendAway(olaf);
+
+        // Minions and camp monsters move, the dragon does not.
+        foreach (var (name, make, moves) in new (string, Func<Vector2, AttackableUnit>, bool)[]
+        {
+            ("A minion", at => LaneMinionAt(TeamId.TEAM_CHAOS, at), true),
+            ("A camp monster", at => MonsterAt("SRU_Razorbeak", at), true),
+            ("The dragon", at => MonsterAt("SRU_Dragon", at), false),
+        })
+        {
+            _sim.Run(1);
+            WireSim.Place(morde, Spot);
+            var unit = make(Spot + new Vector2(600, 0));
+            _sim.Run(0.1f);
+            unit.Stats.HealthPoints.FlatBonus = 100000;
+            unit.Stats.CurrentHealth = unit.Stats.HealthPoints.Total;
+            unit.Stats.HealthRegeneration.BaseValue = 0;
+            WireSim.Place(unit, Spot + new Vector2(600, 0));
+            Cast(unit.Position);
+            _sim.Run(0.45f);
+            var before = unit.Position;
+            float hp = unit.Stats.CurrentHealth;
+            _sim.Run(0.35f);
+            float moved = Vector2.Distance(before, unit.Position);
+            That(hp - unit.Stats.CurrentHealth >= Damage(unit) - 1, $"{name} takes the damage.");
+            That(moves ? moved > 200 : moved < 80, $"{name} moved {moved}.");
+            unit.SetToRemove();
+            _sim.Run(0.1f);
+        }
+
+        // Death before the claws.
+        Reset(500, garen);
+        start = _sim.Log.Count;
+        Cast(garen.Position);
+        _sim.Run(0.35f);
+        Die(morde, garen);
+        _sim.Run(0.7f);
+        That(Lost(garen) == 0 && MathF.Abs(Vector2.Distance(garen.Position, Spot) - 500) < 10, "His death stops damage and pull.");
+        That(Fx(start, "SwainShadowGraspRootTemp.troy").Count == 0 && Killed(start, Fx(start, "Swain_shadowGrasp_warning_green.troy")), "The warning goes, no claws rise.");
     }
 
     private static void Park(params Champion[] units)
@@ -321,22 +534,6 @@ internal static class ChampionsMaokaiToMordekaiserTests
         morde.Stats.CurrentMana = 0;
     }
 
-    private static void MordeEffects(Champion morde)
-    {
-        var e = WireSim.Learn(morde, 2);
-        WireSim.Place(_enemy, Away + new Vector2(8000, 0));
-        WireSim.Place(_other, Away + new Vector2(8000, 3000));
-        WireSim.Place(morde, Spot);
-        _sim.Run(1);
-        int start = _sim.Log.Count;
-        var ground = new Vector3(Spot.X + 400, morde.Position3D.Y, Spot.Y);
-        That(e.TryCast(null, ground, ground), "Mordekaiser casts E at nothing.");
-        _sim.Run(0.6f);
-        That(Fx(start, "mordekaiser_siphonOfDestruction_cas.troy").Count == 1, "The cone shows on a miss.");
-        That(!morde.HasBuff("MordekaiserIronMan"), "A miss gives no stack.");
-        Heal(morde);
-    }
-
     private static void MordeBar(Champion morde)
     {
         var w = WireSim.Learn(morde, 1);
@@ -363,13 +560,29 @@ internal static class ChampionsMaokaiToMordekaiserTests
         _sim.Run(4);
         That(morde.Stats.CurrentMana < full - 1, "It drains slowly out of combat.");
 
-        // Q and E health costs are not damage taken.
-        float bar = morde.Stats.CurrentMana;
+        // Q and E cost no health.
         Heal(morde);
-        morde.Spells.E.SetCooldown(0);
-        morde.Spells.E.TryCast(null, new Vector3(Spot.X + 400, 0, Spot.Y), new Vector3(Spot.X + 400, 0, Spot.Y));
+        morde.Stats.HealthRegeneration.BaseValue = 0;
+        float healthBefore = morde.Stats.CurrentHealth = morde.Stats.HealthPoints.Total - 100;
+        var q = WireSim.Learn(morde, 0);
+        _sim.Run(0.1f);
+        That(q.TryCast(null, morde.Position3D, morde.Position3D), "Q casts.");
+        WireSim.Learn(morde, 2);
+        _sim.Run(0.1f);
+        var aim = new Vector3(Spot.X + 400, 0, Spot.Y);
+        That(morde.Spells.E.TryCast(null, aim, aim), "E casts at nothing.");
         _sim.Run(1.2f);
-        That(morde.Stats.CurrentMana <= bar, "Health costs store nothing.");
+        That(MathF.Abs(morde.Stats.CurrentHealth - healthBefore) < 0.5f, $"Q and E cost no health ({healthBefore - morde.Stats.CurrentHealth}).");
+        SpellRemove(morde, "MordekaiserMaceOfSpades");
+        _sim.Run(0.2f);
+
+        // Small targets fill the bar at 15%.
+        var minion = LaneMinionAt(TeamId.TEAM_CHAOS, Spot + new Vector2(2000, 0));
+        _sim.Step();
+        morde.Stats.CurrentMana = 0;
+        minion.TakeDamage(morde, 100, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_SPELL, false);
+        That(MathF.Abs(morde.Stats.CurrentMana - 15) < 0.5f, $"15% of damage to a minion is stored ({morde.Stats.CurrentMana}).");
+        minion.SetToRemove();
 
         // Shield, recast heal, cooldown from the first cast.
         Heal(morde);
@@ -412,7 +625,7 @@ internal static class ChampionsMaokaiToMordekaiserTests
 
     private static void MordeStorm(Champion morde)
     {
-        var e = morde.Spells.E;
+        var e = WireSim.Learn(morde, 2);
         var ground = new Vector3(Spot.X + 300, 0, Spot.Y);
         WireSim.Place(morde, Spot);
         WireSim.Place(_enemy, Spot + new Vector2(200, 0));
@@ -424,8 +637,11 @@ internal static class ChampionsMaokaiToMordekaiserTests
             Heal(morde);
             e.SetCooldown(0);
             WireSim.Place(morde, Spot);
+            // E drags them in: put them back.
+            WireSim.Place(_enemy, Spot + new Vector2(200, 0));
+            if (Vector2.Distance(_other.Position, Spot) < 1000) WireSim.Place(_other, Spot + new Vector2(250, 0));
             That(e.TryCast(null, ground, ground), "E casts.");
-            _sim.Run(0.5f);
+            _sim.Run(0.6f);
         }
         CastE();
         That(Stacks() == 1, $"A spell hit on a champion gives one stack ({Stacks()}).");
@@ -445,15 +661,18 @@ internal static class ChampionsMaokaiToMordekaiserTests
         var aura = Fx(start, "mordekaiser_creepingDeath_aura.troy");
         That(aura.Count == 1, "With the old cloud visual.");
 
-        // Storm damage: W rank 1, once a second, and no stacks or renewal from itself.
+        // Storm damage: by level, once a second, and no stacks or renewal from itself. 5% movement speed with it.
         Heal(_enemy);
         _sim.Run(1.05f);
+        float fast = morde.Stats.MoveSpeed.Total;
         var data = morde.Spells.W.Data;
-        float tick = AfterResist(data.Effect2Amount[1] + morde.Stats.AbilityPower.Total * data.Coefficient, _enemy.Stats.MagicResist.Total);
-        That(MathF.Abs(Lost(_enemy) - tick) < 2, $"One tick of {tick:0.0} a second ({Lost(_enemy):0.0}).");
+        float Tick(float raw) => AfterResist(raw + morde.Stats.AbilityPower.Total * data.Coefficient, _enemy.Stats.MagicResist.Total);
+        That(morde.Experience.Level == 1 && MathF.Abs(Lost(_enemy) - Tick(24)) < 1, $"One tick of {Tick(24):0.0} at level 1 ({Lost(_enemy):0.0}).");
         _sim.Run(4);
         That(!morde.HasBuff("MordekaiserCreepingDeath") && Stacks() == 0, "The storm does not keep itself up.");
         That(Killed(start, aura), "Its visual goes with it.");
+        float normal = morde.Stats.MoveSpeed.Total;
+        That(MathF.Abs(fast - normal * 1.05f) < 1, $"5% movement speed only during the storm ({fast} / {normal}).");
 
         // New hits refresh it.
         CastE();
@@ -474,6 +693,15 @@ internal static class ChampionsMaokaiToMordekaiserTests
         _sim.RunUntil(() => Stacks() == 1, 3);
         WireSim.Stop(morde);
         That(Stacks() == 1, "A basic attack gives a stack.");
+        _sim.Run(4.2f);
+
+        morde.Experience.LevelUp(17);
+        CastE();
+        CastE();
+        CastE();
+        Heal(_enemy);
+        _sim.Run(1.05f);
+        That(morde.Experience.Level == 18 && MathF.Abs(Lost(_enemy) - Tick(80)) < 1, $"One tick of {Tick(80):0.0} at level 18 ({Lost(_enemy):0.0}).");
         _sim.Run(4.2f);
     }
 
