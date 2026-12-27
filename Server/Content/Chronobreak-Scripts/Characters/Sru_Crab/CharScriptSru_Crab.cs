@@ -98,7 +98,7 @@ public class CharScriptSru_Crab : CharScript
 
         float expiresAtMs = Chronobreak.GameServer.Game.Time.GameTime + ShrineDurationSeconds * 1000f;
         GameScriptTimer? timer = null;
-        timer = CreateTimer(ShrineTickSeconds, () =>
+        timer = Chronobreak.GameServer.API.ApiFunctionManager.CreateTimer(ShrineTickSeconds, () =>
         {
             if (Chronobreak.GameServer.Game.Time.GameTime >= expiresAtMs)
             {

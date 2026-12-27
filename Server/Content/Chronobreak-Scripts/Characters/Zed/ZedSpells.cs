@@ -253,6 +253,18 @@ namespace Buffs
         static readonly Dictionary<uint, Volley> Volleys = new();
         static readonly Dictionary<uint, Volley> Slashes = new();
 
+        static ZedState()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                W.Remove(c.NetId);
+                R.Remove(c.NetId);
+                ArmedW.Remove(c.NetId);
+                Volleys.Remove(c.NetId);
+                Slashes.Remove(c.NetId);
+            };
+        }
+
         static ShadowSlot Slot(Dictionary<uint, ShadowSlot> map, uint id)
         {
             if (!map.TryGetValue(id, out var slot))

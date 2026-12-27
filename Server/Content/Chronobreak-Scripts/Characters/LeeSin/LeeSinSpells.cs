@@ -31,6 +31,11 @@ namespace Spells
 
         private static readonly Dictionary<uint, State> States = new();
 
+        static LeeSinKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => States.Remove(c.NetId);
+        }
+
         public static State For(ObjAIBase unit)
         {
             if (!States.TryGetValue(unit.NetId, out var s))

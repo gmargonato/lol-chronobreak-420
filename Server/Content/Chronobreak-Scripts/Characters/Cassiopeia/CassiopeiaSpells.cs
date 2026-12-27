@@ -348,6 +348,11 @@ namespace Buffs
 
         private static readonly Dictionary<uint, CassiopeiaDeadlyCadence> Instances = new();
 
+        static CassiopeiaDeadlyCadence()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
+        }
+
         public int Stacks { get; private set; }
         private int lastTier;
 

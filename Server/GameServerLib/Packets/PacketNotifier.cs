@@ -1654,7 +1654,7 @@ namespace PacketDefinitions420
         /// <param name="userId">UserId to send the packet to. If not specified or zero, the packet is broadcasted to all players that have vision of the specified unit.</param>
         /// <param name="partial">Whether or not the packet should only include stats marked as changed.</param>
         /// TODO: Replace with LeaguePackets and preferably move all uses of this function to a central EventHandler class (if one is fully implemented).
-        public void NotifyOnReplication(AttackableUnit u, int userId = -1, bool partial = true)
+        public void NotifyOnReplication(AttackableUnit u, int userId = -1, bool partial = true, bool reliable = false)
         {
             if (u.Replication != null)
             {
@@ -1667,13 +1667,14 @@ namespace PacketDefinitions420
                     }
                 };
                 var channel = Channel.CHL_LOW_PRIORITY;
+                var flags = reliable ? PacketFlags.RELIABLE : PacketFlags.UNSEQUENCED;
                 if (userId < 0)
                 {
-                    VisionService.BroadCastVisionPacket(u, us, channel, PacketFlags.UNSEQUENCED);
+                    VisionService.BroadCastVisionPacket(u, us, channel, flags);
                 }
                 else
                 {
-                    _packetHandlerManager.SendPacket(userId, us, channel, PacketFlags.UNSEQUENCED);
+                    _packetHandlerManager.SendPacket(userId, us, channel, flags);
                 }
             }
         }
@@ -2310,6 +2311,7 @@ namespace PacketDefinitions420
         {
             var packet = new S2C_UnlockAnimation()
             {
+                SenderNetID = obj.NetId,
                 AnimationName = name
             };
             //TODO: Handle animation like fades

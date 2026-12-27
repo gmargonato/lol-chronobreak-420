@@ -20,6 +20,17 @@ namespace Spells
         public static readonly Dictionary<uint, Shield> Shields = new();
         public static readonly HashSet<uint> PoppedMissiles = new();
 
+        static DianaKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                ArcHits.Remove(c.NetId);
+                OrbsPopped.Remove(c.NetId);
+                ShieldBase.Remove(c.NetId);
+                Shields.Remove(c.NetId);
+            };
+        }
+
         // The trails that draw the crescent, and the extra slot each is cast from (only Outer is in Diana.ini).
         public static readonly (int Slot, string Spell)[] ArcTrails =
         {

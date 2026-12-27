@@ -38,6 +38,17 @@ namespace Spells
 
         private static readonly Dictionary<uint, State> States = new();
 
+        static OriannaKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                if (States.Remove(c.NetId, out var s))
+                {
+                    s.GroundBallFx?.SetToRemove();
+                }
+            };
+        }
+
         public static State For(ObjAIBase ori)
         {
             if (!States.TryGetValue(ori.NetId, out var s))

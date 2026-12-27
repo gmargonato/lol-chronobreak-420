@@ -198,6 +198,11 @@ namespace Buffs
     public class VeigarBalefulStrikePassive : BuffScript
     {
         private static readonly Dictionary<uint, VeigarBalefulStrikePassive> Instances = new();
+
+        static VeigarBalefulStrikePassive()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
+        }
         private float bonusAp;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()

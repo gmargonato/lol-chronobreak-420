@@ -469,6 +469,29 @@ internal class ContentManager
         LoadChampionAssets(player.Champion, player.Skin);
     }
 
+    internal static IReadOnlyList<string> GetChampionFormModels(string canonicalId)
+    {
+        if (string.IsNullOrWhiteSpace(canonicalId) || !Directory.Exists(CharactersPath))
+        {
+            return [];
+        }
+
+        var forms = new List<string>();
+        foreach (string dir in Directory.EnumerateDirectories(CharactersPath, $"{canonicalId}*", SearchOption.TopDirectoryOnly))
+        {
+            string name = Path.GetFileName(dir);
+            if (string.Equals(name, canonicalId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (File.Exists(Path.Join(dir, $"{name}.ini")))
+            {
+                forms.Add(name);
+            }
+        }
+        return forms;
+    }
+
     internal static void LoadChampionAssets(string championName, int skinId)
     {
         if (string.IsNullOrWhiteSpace(championName) || !Directory.Exists(CharactersPath))
@@ -476,7 +499,7 @@ internal class ContentManager
             return;
         }
 
-        var charDirs = Directory.EnumerateDirectories(CharactersPath, $"{championName}*", SearchOption.AllDirectories);
+        var charDirs = Directory.EnumerateDirectories(CharactersPath, $"{championName}*", SearchOption.TopDirectoryOnly);
         Parallel.ForEach(charDirs, characterPath =>
         {
             string charName = Path.GetFileName(characterPath);
@@ -487,24 +510,19 @@ internal class ContentManager
             }
 
             //Skin
-            string skinsPath = Path.Join(characterPath, "Skins");
-            if (!Directory.Exists(skinsPath))
+            string skinsRoot = Path.Join(characterPath, "Skins");
+            if (!Directory.Exists(skinsRoot))
             {
-                skinsPath = Path.Combine(characterPath, "skins");
-                if (!Directory.Exists(skinsPath))
+                skinsRoot = Path.Combine(characterPath, "skins");
+                if (!Directory.Exists(skinsRoot))
                 {
-                    goto GetParticles;
+                    return;
                 }
             }
 
-            if (skinId > 0)
-            {
-                skinsPath = Path.Combine(skinsPath, $"Skin{skinId:D2}");
-            }
-            else
-            {
-                skinsPath = Path.Combine(skinsPath, "Base");
-            }
+            string skinsPath = skinId > 0
+                ? Path.Combine(skinsRoot, $"Skin{skinId:D2}")
+                : Path.Combine(skinsRoot, "Base");
 
             // Not every form has every skin (NasusUlt has no Skin04).
             if (Directory.Exists(skinsPath))
@@ -516,8 +534,11 @@ internal class ContentManager
                 }
             }
 
-        GetParticles:
             var partDirPath = Path.Join(skinsPath, "Particles");
+            if (!Directory.Exists(partDirPath))
+            {
+                partDirPath = Path.Join(skinsRoot, "Base", "Particles");
+            }
             if (Directory.Exists(partDirPath))
             {
                 foreach (string file in Directory.EnumerateFiles(partDirPath, "*.troy"))

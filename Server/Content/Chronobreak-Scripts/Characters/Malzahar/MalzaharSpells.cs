@@ -291,6 +291,11 @@ namespace Buffs
     public class AlZaharSummonVoidling : BuffScript
     {
         private static readonly Dictionary<uint, AlZaharSummonVoidling> Instances = new();
+
+        static AlZaharSummonVoidling()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
+        }
         private EffectEmitter? readyFx;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()

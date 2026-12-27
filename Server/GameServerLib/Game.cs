@@ -392,6 +392,21 @@ namespace Chronobreak.GameServer
             _gameScriptTimers.Add(timer);
         }
 
+        /// <summary>
+        /// Cancels all pending timers owned by the given unit without invoking their callbacks.
+        /// </summary>
+        internal static void CancelTimersForOwner(uint ownerNetId)
+        {
+            for (int i = _gameScriptTimers.Count - 1; i >= 0; i--)
+            {
+                if (_gameScriptTimers[i].OwnerNetId == ownerNetId)
+                {
+                    _gameScriptTimers[i].EndTimerWithoutCallback();
+                    _gameScriptTimers.RemoveAt(i);
+                }
+            }
+        }
+
         //TODO: Remove?
         /// <summary>
         /// Unused function meant to get the instances of a specific type who rely on Game as a parameter.

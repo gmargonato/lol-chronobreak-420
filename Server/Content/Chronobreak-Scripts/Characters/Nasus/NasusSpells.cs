@@ -177,6 +177,15 @@ namespace Buffs
     {
         private static readonly Dictionary<uint, int> QStacks = new();
 
+        static NasusPassive()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                QStacks.Remove(c.NetId);
+                Strikes.Remove(c.NetId);
+            };
+        }
+
         public static int GetStacks(uint netId) => QStacks.TryGetValue(netId, out int s) ? s : 0;
 
         public static int AddStacks(ObjAIBase nasus, int delta)

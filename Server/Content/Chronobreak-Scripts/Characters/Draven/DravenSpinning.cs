@@ -121,6 +121,10 @@ namespace Draven
     internal static class AxeStates
     {
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ObjAIBase, AxeState> States = new();
+        static AxeStates()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => States.Remove(c);
+        }
         internal static AxeState For(ObjAIBase owner) => States.GetValue(owner, _ => new AxeState());
     }
 }

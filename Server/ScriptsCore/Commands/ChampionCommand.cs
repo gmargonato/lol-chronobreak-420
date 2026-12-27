@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Chronobreak.GameServer;
+using Chronobreak.GameServer.Scripting.CSharp;
 
 namespace Commands;
 
@@ -8,6 +10,9 @@ public class ChampionCommand(CommandManager commandManager) : CommandBase(comman
 {
     public override string Command => "champion";
     public override string Syntax => $"{Command} <championName> [skinId]";
+
+    private static readonly Dictionary<int, GameScriptTimer> PendingSwaps = new();
+    private const float PreloadSettleSeconds = 0.15f;
 
     public override void Execute(Champion champion, int clientId, bool hasReceivedArguments, string arguments = "")
     {
@@ -52,7 +57,34 @@ public class ChampionCommand(CommandManager commandManager) : CommandBase(comman
             return;
         }
 
-        if (!champion.SwapChampion(canonicalId, skinId))
+        if (PendingSwaps.TryGetValue(clientId, out var existing))
+        {
+            existing.EndTimerWithoutCallback();
+            PendingSwaps.Remove(clientId);
+        }
+
+        // Preload target champion + alternate forms first so the client has assets ready before the model swap.
+        ApiHandlers.PreloadChampion(canonicalId, skinId);
+
+        if (ApiHandlers.HasPacketSink)
+        {
+            // Wire tests run synchronously without waiting for a timer tick.
+            CommitSwap(champion, canonicalId, skinId);
+            return;
+        }
+
+        var timer = new GameScriptTimer(PreloadSettleSeconds, () =>
+        {
+            PendingSwaps.Remove(clientId);
+            CommitSwap(champion, canonicalId, skinId);
+        }, executeImmediately: false, repeat: false);
+        PendingSwaps[clientId] = timer;
+        Game.AddGameScriptTimer(timer);
+    }
+
+    private void CommitSwap(Champion champion, string canonicalId, int skinId)
+    {
+        if (!champion.SwapChampion(canonicalId, skinId, alreadyPreloaded: true))
         {
             Error($"Failed to load champion data for '{canonicalId}'.");
             return;

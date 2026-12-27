@@ -113,11 +113,11 @@ namespace Spells
         {
             Aatrox.Kit.For(owner).BloodPrice = bloodPrice;
             SpellBuffRemove(owner, removeBuff, owner, 0);
-            CreateTimer(0.05f, () =>
+            Chronobreak.GameServer.API.ApiFunctionManager.CreateTimer(0.05f, () =>
             {
                 if (Aatrox.Kit.For(owner).BloodPrice == bloodPrice)
                     owner.SetSpell(nextSpell, 1, true, networkOld: true);
-            }, false, false);
+            }, false, false, owner.NetId);
         }
     }
 

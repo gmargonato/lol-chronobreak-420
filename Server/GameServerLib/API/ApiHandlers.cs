@@ -24,6 +24,21 @@ public class ApiHandlers
         => Content.ContentManager.TryResolveChampion(input, out canonicalId, out suggestions);
     public static IReadOnlyList<int> GetValidChampionSkins(string canonicalId)
         => Content.ContentManager.GetValidSkins(canonicalId);
+    public static IReadOnlyList<string> GetChampionFormModels(string canonicalId)
+        => Content.ContentManager.GetChampionFormModels(canonicalId);
+    public static bool HasPacketSink => Game.PacketServer?.PacketHandlerManager?.PacketSink is not null;
+    public static void PreloadChampion(string canonicalId, int skinId)
+    {
+        Content.ContentManager.LoadChampionAssets(canonicalId, skinId);
+        if (Game.PacketNotifier is not null)
+        {
+            Game.PacketNotifier.NotifyS2C_PreloadCharacterData(canonicalId, skinId);
+            foreach (string form in Content.ContentManager.GetChampionFormModels(canonicalId))
+            {
+                Game.PacketNotifier.NotifyS2C_PreloadCharacterData(form, skinId);
+            }
+        }
+    }
     public static PacketNotifier PacketNotifier => Game.PacketNotifier;
     public static PlayerManager PlayerManager => Game.PlayerManager;
 

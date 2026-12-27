@@ -42,6 +42,16 @@ namespace Spells
         // Where each Lux's Lucent Singularity lies, for the bot's second press.
         public static readonly Dictionary<uint, Vector3> Zones = new();
 
+        static LuxKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                BindingContexts.Remove(c.NetId);
+                ShieldContexts.Remove(c.NetId);
+                Zones.Remove(c.NetId);
+            };
+        }
+
         public static bool IsBuilding(AttackableUnit target) =>
             target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding;
 

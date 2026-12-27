@@ -740,9 +740,9 @@ namespace Chronobreak.GameServer.API
         /// <param name="callback">Action to perform when the timer ends.</param>
         /// <returns>New GameScriptTimer instance.</returns>
         [Obsolete]
-        public static GameScriptTimer CreateTimer(float duration, Action callback, bool executeImmediately = true, bool repeat = false)
+        public static GameScriptTimer CreateTimer(float duration, Action callback, bool executeImmediately = true, bool repeat = false, uint? ownerNetId = null)
         {
-            var newTimer = new GameScriptTimer(duration, callback, executeImmediately, repeat);
+            var newTimer = new GameScriptTimer(duration, callback, executeImmediately, repeat, ownerNetId);
             Game.AddGameScriptTimer(newTimer);
 
             return newTimer;

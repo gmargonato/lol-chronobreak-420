@@ -121,6 +121,17 @@ namespace Azir
 
         private static readonly Dictionary<uint, State> States = new();
 
+        static Kit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                lock (States)
+                {
+                    States.Remove(c.NetId);
+                }
+            };
+        }
+
         internal static State For(AttackableUnit unit)
         {
             lock (States)

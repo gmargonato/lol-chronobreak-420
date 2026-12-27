@@ -28,6 +28,11 @@ namespace Spells
 
         public static readonly Dictionary<uint, List<TrailNode>> DuskTrails = new();
 
+        static NocturneKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => DuskTrails.Remove(c.NetId);
+        }
+
         public static bool IsStructureOrWard(AttackableUnit unit) =>
             ApiFunctionManager.IsStructure(unit) || ApiFunctionManager.IsWard(unit);
 

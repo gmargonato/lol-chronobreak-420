@@ -35,6 +35,19 @@ namespace Spells
 
         // Game time each Ahri's orb was last seen away from her hand.
         public static readonly Dictionary<uint, float> OrbAway = new();
+
+        static AhriKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                OrbOutContext.Remove(c.NetId);
+                OrbReturnContext.Remove(c.NetId);
+                FoxFireContext.Remove(c.NetId);
+                SeduceContext.Remove(c.NetId);
+                TumbleContext.Remove(c.NetId);
+                OrbAway.Remove(c.NetId);
+            };
+        }
         public static void MarkOrbAway(ObjAIBase ahri) => OrbAway[ahri.NetId] = GetGameTime();
 
         public static bool IsBuilding(AttackableUnit target) =>

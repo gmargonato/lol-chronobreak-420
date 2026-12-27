@@ -24,6 +24,15 @@ namespace Spells
         // Tracks active H-28G Evolution Turrets per Heimerdinger (max 3).
         private static readonly Dictionary<uint, List<Minion>> ActiveTurrets = new();
 
+        static HeimerdingerKit()
+        {
+            ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                ActiveTurrets.Remove(c.NetId);
+                RocketHits.Remove(c);
+            };
+        }
+
         public static void RegisterTurret(ObjAIBase heimer, Minion turret)
         {
             if (!ActiveTurrets.TryGetValue(heimer.NetId, out var list))
@@ -632,6 +641,11 @@ namespace Buffs
         };
 
         private static readonly Dictionary<uint, HeimerdingerQAmmo> Instances = new();
+
+        static HeimerdingerQAmmo()
+        {
+            ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
+        }
         private int kits = 1;
         private float lastRecharge;
 
@@ -935,6 +949,11 @@ namespace Buffs
         };
 
         private static readonly Dictionary<uint, HeimerdingerR> Instances = new();
+
+        static HeimerdingerR()
+        {
+            ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
+        }
         private readonly int rank;
         public bool ConsumedBySpell;
 

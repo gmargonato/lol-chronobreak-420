@@ -503,6 +503,11 @@ namespace Buffs
             && Vector2.Distance(orb.flashMissileId.Position, unit.Position) <= 170f + unit.CollisionRadius;
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AttackableUnit, FlashFrost> Orbs = new();
 
+        static FlashFrost()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Orbs.Remove(c);
+        }
+
         public override void OnLaunchMissile(SpellMissile missileId)
         {
             if (flashMissileId == null)

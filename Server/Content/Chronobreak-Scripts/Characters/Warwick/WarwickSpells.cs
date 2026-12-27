@@ -262,6 +262,11 @@ namespace Buffs
     public class EternalThirst : BuffScript
     {
         private static readonly Dictionary<uint, EternalThirst> Instances = new();
+
+        static EternalThirst()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
+        }
         private static readonly float[] PerStackByLevel =
         {
             3.0f, 3.5f, 4.0f, 4.5f, 5.0f, 5.5f, 6.0f, 6.5f, 7.0f,

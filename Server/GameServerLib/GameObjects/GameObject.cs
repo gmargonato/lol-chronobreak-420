@@ -132,6 +132,23 @@ public class GameObject
         return false;
     }
 
+    internal void ResetFades()
+    {
+        _fades.Clear();
+        _previousFade = null;
+        _currentFade = _defaultFade;
+        _currentFadeStartOpacity = 1;
+        _lastFadeSeenByPlayer.Clear();
+        if (Game.PacketNotifier is not null)
+        {
+            foreach (int userId in _spawnedForPlayers)
+            {
+                Game.PacketNotifier.NotifyS2C_SetFadeOut(this, 1f, 0f, userId);
+                _lastFadeSeenByPlayer[userId] = _defaultFade;
+            }
+        }
+    }
+
     /// <summary>
     /// Instantiation of an object which represents the base class for all objects in League of Legends.
     /// </summary>

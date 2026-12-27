@@ -206,6 +206,11 @@ namespace Buffs
     {
         private static readonly Dictionary<uint, HashSet<uint>> ActiveSummons = new();
 
+        static YorickUnholySymbiosis()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => ActiveSummons.Remove(c.NetId);
+        }
+
         public static void Reset(uint yorickNetId) => ActiveSummons[yorickNetId] = new HashSet<uint>();
 
         public static void RegisterSummon(uint yorickNetId, uint summonNetId)

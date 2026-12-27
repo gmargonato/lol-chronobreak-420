@@ -33,6 +33,22 @@ namespace Katarina
         private static readonly ConcurrentDictionary<(uint KatId, uint VictimId), float> LastVoracityTrigger = new();
         private static readonly ConcurrentDictionary<uint, KatarinaQChain> ActiveQChains = new();
 
+        static KatarinaPackage()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                ActiveQChains.TryRemove(c.NetId, out _);
+                foreach (var key in RecentChampDamage.Keys)
+                {
+                    if (key.KatId == c.NetId) RecentChampDamage.TryRemove(key, out _);
+                }
+                foreach (var key in LastVoracityTrigger.Keys)
+                {
+                    if (key.KatId == c.NetId) LastVoracityTrigger.TryRemove(key, out _);
+                }
+            };
+        }
+
         public static void RecordChampionDamage(ObjAIBase katarina, AttackableUnit victim)
         {
             RecentChampDamage[(katarina.NetId, victim.NetId)] = GetGameTime();

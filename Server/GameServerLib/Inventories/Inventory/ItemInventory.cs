@@ -206,10 +206,24 @@ namespace Chronobreak.GameServer.Inventory
         }
 
         /// <summary>
-        /// Re-applies stat modifiers and passive scripts for all items currently held in base inventory slots (0..6),
-        /// preserving existing active-item spell slots and cooldowns.
+        /// Force-removes all base inventory items matching any of the specified item IDs.
         /// </summary>
-        internal void ReapplyBaseItems()
+        internal void RemoveBaseItemsByIds(params int[] itemIds)
+        {
+            for (byte slot = 0; slot < BASE_INVENTORY_SIZE; slot++)
+            {
+                var item = Items[slot];
+                if (item is not null && Array.IndexOf(itemIds, item.ItemData.Id) >= 0)
+                {
+                    RemoveItem(slot, item.StackCount, force: true);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Re-applies stat modifiers for all items currently held in base inventory slots (0..6) without activating scripts.
+        /// </summary>
+        internal void ReapplyBaseItemStats()
         {
             for (byte slot = 0; slot < BASE_INVENTORY_SIZE; slot++)
             {
@@ -220,8 +234,34 @@ namespace Chronobreak.GameServer.Inventory
                 }
 
                 Owner.AddStatModifier(item.ItemData);
+            }
+        }
+
+        /// <summary>
+        /// Activates passive scripts for all items currently held in base inventory slots (0..6).
+        /// </summary>
+        internal void ActivateBaseItemScripts()
+        {
+            for (byte slot = 0; slot < BASE_INVENTORY_SIZE; slot++)
+            {
+                var item = Items[slot];
+                if (item is null)
+                {
+                    continue;
+                }
+
                 ActivateItemScript(item.ItemData);
             }
+        }
+
+        /// <summary>
+        /// Re-applies stat modifiers and passive scripts for all items currently held in base inventory slots (0..6),
+        /// preserving existing active-item spell slots and cooldowns.
+        /// </summary>
+        internal void ReapplyBaseItems()
+        {
+            ReapplyBaseItemStats();
+            ActivateBaseItemScripts();
         }
 
         /// <summary>

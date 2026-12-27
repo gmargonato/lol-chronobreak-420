@@ -37,6 +37,11 @@ namespace Spells
 
         internal static readonly Dictionary<uint, PendingCast> InFlight = new();
 
+        static GragasQ()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => InFlight.Remove(c.NetId);
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -414,6 +419,11 @@ namespace Buffs
     public class GragasQBarrel : BuffScript
     {
         private static readonly Dictionary<uint, GragasQBarrel> Active = new();
+
+        static GragasQBarrel()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Active.Remove(c.NetId);
+        }
 
         private readonly int rank;
         private readonly Vector3 pos;

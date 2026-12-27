@@ -509,6 +509,11 @@ namespace Buffs
     {
         private static readonly Dictionary<uint, XerathLocusOfPower2> Active = new();
 
+        static XerathLocusOfPower2()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Active.Remove(c.NetId);
+        }
+
         private readonly int rank;
         private readonly float damage;
         private readonly float range;

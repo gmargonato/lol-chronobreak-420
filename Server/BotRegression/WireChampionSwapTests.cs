@@ -35,6 +35,7 @@ internal static class WireChampionSwapTests
         NameAndSkinResolution();
         SwapPreservesStateAndRecomputesStats(sim, player);
         TeardownRemovesBuffsSummonsAndListeners(sim, player);
+        HardPurgeReEntrantBuffsTimersAndVisuals(sim, player);
         DeadChampionRevivesOnSwap(sim, player);
         BackToBackResourceAndSpecialSwaps(sim, player);
         CommandParsingMultiWordAndSkin(sim, player);
@@ -183,6 +184,25 @@ internal static class WireChampionSwapTests
         That(packets.OfType<S2C_SetSpellLevel>().Count(p => p.SenderNetID == player.NetId) >= 4, "S2C_SetSpellLevel sent for Q/W/E/R.");
         That(idxSkillPts > idxChange && idxRepl > idxChange, "Skill points and full replication sent after swap.");
 
+        // Model swap must happen before new champion CharScript buffs/FX are sent.
+        int firstNewBuffAfterStart = packets.FindIndex(p => p is NPC_BuffAdd2 b && b.SenderNetID == player.NetId);
+        if (firstNewBuffAfterStart >= 0)
+        {
+            That(firstNewBuffAfterStart > idxChange,
+                $"New champion NPC_BuffAdd2({firstNewBuffAfterStart}) arrives after ChangeCharacterData({idxChange}).");
+        }
+        int firstNewFx = packets.FindIndex(p => p is FX_Create_Group fx && fx.SenderNetID == player.NetId);
+        if (firstNewFx >= 0)
+        {
+            That(firstNewFx > idxChange,
+                $"New champion FX_Create_Group({firstNewFx}) arrives after ChangeCharacterData({idxChange}).");
+        }
+
+        // SummonerSpellsEnabled must only set bits 4 and 5 (0x30), not garbage bits 8 and 9.
+        That((player.Stats.SummonerSpellsEnabled & ~0x30UL) == 0,
+            $"SummonerSpellsEnabled has no garbage bits (0x{player.Stats.SummonerSpellsEnabled:X}).");
+        That(!player.Spells.D.Sealed && !player.Spells.F.Sealed, "Summoner spells are unsealed after swap.");
+
         // Ensure level-up and casting work on the new champion.
         That(player.LevelUpSpell(0) is not null && player.Spells.Q.Level == 1 && !player.Spells.Q.Sealed,
             "Player can spend refunded skill points on Ahri's Q.");
@@ -196,6 +216,132 @@ internal static class WireChampionSwapTests
             BuffName = "TestPersistentSwapBuff",
             PersistsThroughDeath = true,
         };
+    }
+
+    private sealed class TestReEntrantBuff : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "TestReEntrantSwapBuff",
+        };
+
+        public override void OnDeactivate(bool expired)
+        {
+            Buff.TargetUnit.Buffs.Add(Buff.SourceUnit, new TestPersistentBuff(), 1, 1, 60f, BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER);
+        }
+    }
+
+    private sealed class TestSourceBuff : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "TestSourceSwapBuff",
+        };
+    }
+
+    private static void HardPurgeReEntrantBuffsTimersAndVisuals(WireSim sim, Champion player)
+    {
+        // Re-entrant buff that tries to add another buff on deactivate.
+        player.Buffs.Add(player, new TestReEntrantBuff(), 1, 1, 60f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL);
+        // Set animation override, fade, sealed summoner spell, and AllCharVars component.
+        player.SetAnimStates("Idle1", "idle1_BothArms");
+        player.FadeOut(0.2f, 5f);
+        player.Spells.D.Sealed = true;
+        player.Spells.F.Sealed = true;
+        var vars = player.GetComponent<ScriptsCore.AllCharVars>();
+        vars.Count = 42;
+        player.BBAvatarVars["TestVar"] = 99;
+
+        // Place a buff sourced by player on a third-party unit (Owner == null so PurgeOwnedObjects does not delete it).
+        var other = new Minion(null!, player.Position + new Vector2(200, 0), "SightWard", "DummyTarget", TeamId.TEAM_CHAOS, isWard: false);
+        Game.ObjectManager.AddObject(other);
+        other.Buffs.Add(player, new TestSourceBuff(), 1, 1, 60f, BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER);
+
+        // Launch an in-flight missile from Ezreal's Q and verify OnMissileEnd does NOT fire when purged on swap.
+        player.LevelUpSpell(0);
+        var aimPos = new Vector3(player.Position.X + 500, 0, player.Position.Y);
+        player.Spells.Q.TryCast(null, aimPos, aimPos, overrideCoolDownCheck: true, fireWithoutCasting: true);
+        sim.Run(0.05f);
+        var activeMissile = Game.ObjectManager.GetObjects().Values
+            .OfType<Chronobreak.GameServer.GameObjects.SpellNS.Missile.SpellMissile>()
+            .FirstOrDefault(m => m.CastInfo.Caster == player);
+        bool missileEndFired = false;
+        if (activeMissile is not null)
+        {
+            ApiEventManager.OnSpellMissileEnd.AddListener(activeMissile, activeMissile, _ => missileEndFired = true);
+        }
+
+        // Schedule a timer owned by player.
+        bool timerFired = false;
+        ApiFunctionManager.CreateTimer(0.1f, () => timerFired = true, executeImmediately: false, repeat: false, ownerNetId: player.NetId);
+
+        int swapEvents = 0;
+        Action<Champion> onSwap = c => { if (c == player) swapEvents++; };
+        ApiEventManager.OnAnyChampionSwap += onSwap;
+
+        int logStart = sim.Log.Count;
+        try
+        {
+            That(player.SwapChampion("Viktor", 0), "Swap to Viktor succeeded.");
+            if (!player.ItemInventory.HasItem(3200))
+            {
+                That(player.ItemInventory.AddItem(ContentManager.GetItemData(3200)!), "Added Prototype Hex Core (3200).");
+            }
+            That(player.ItemInventory.HasItem(3200), "Viktor holds Prototype Hex Core (3200).");
+            That(!player.HasBuff(nameof(TestReEntrantBuff)) && !player.HasBuff(nameof(TestPersistentBuff)),
+                "Re-entrant buff and its spawned follow-up were suppressed on swap.");
+            That(Game.ObjectManager.GetObjectById(other.NetId) is not null,
+                "Third-party unit itself remains in ObjectManager after swap.");
+            That(!other.HasBuff(nameof(TestSourceBuff)),
+                "Buff sourced by swapping champion on a third-party unit was purged immediately.");
+            if (activeMissile is not null)
+            {
+                That(Game.ObjectManager.GetObjectById(activeMissile.NetId) is null,
+                    "In-flight SpellMissile cast by old champion removed on swap.");
+                That(!missileEndFired,
+                    "Purged SpellMissile used SetToRemoveBlocked and did not fire OnMissileEnd.");
+            }
+            That(player.GetComponent<ScriptsCore.AllCharVars>().Count == 0,
+                "AllCharVars component was cleared on swap.");
+            That(player.BBAvatarVars["TestVar"] is null,
+                "BBAvatarVars was cleared on swap.");
+            That(player.AnimationStates.Count == 0, "AnimationStates cleared on swap.");
+            That(MathF.Abs(player.GetOpacity() - 1f) < 0.01f, "Fade reset to full opacity on swap.");
+            That(!player.Spells.D.Sealed && !player.Spells.F.Sealed, "Sealed summoner spells unsealed on swap.");
+            That(swapEvents == 1, "OnAnyChampionSwap fired once.");
+
+            var packets = sim.Log.Skip(logStart).Select(s => s.Packet).ToList();
+            That(packets.Any(p => p is S2C_SetAnimStates a && a.SenderNetID == player.NetId && a.AnimationOverrides.Count == 0),
+                "Empty S2C_SetAnimStates broadcast on swap.");
+            That(packets.Any(p => p is S2C_StopAnimation st && st.SenderNetID == player.NetId && st.StopAll),
+                "S2C_StopAnimation(stopAll: true) broadcast on swap.");
+            That(packets.Any(p => p is S2C_UnlockAnimation ul && ul.SenderNetID == player.NetId),
+                "S2C_UnlockAnimation broadcast on swap.");
+
+            sim.Run(0.3f);
+            That(!timerFired, "Owned GameScriptTimer was cancelled on swap and never fired.");
+
+            // Swapping off Viktor must remove Hex Core (3200).
+            That(player.SwapChampion("Garen", 0), "Swap Viktor -> Garen succeeded.");
+            That(!player.ItemInventory.HasItem(3200), "Viktor Hex Core (3200) removed when swapping away.");
+
+            // Swapping off Annie while Tibbers is alive must NOT overwrite the new champion's R next tick.
+            That(player.SwapChampion("Annie", 0), "Swap Garen -> Annie succeeded.");
+            player.LevelUpSpell(3);
+            var tibbersPos = new Vector3(player.Position.X + 150, 0, player.Position.Y);
+            player.Spells.R.TryCast(null, tibbersPos, tibbersPos, overrideCoolDownCheck: true, fireWithoutCasting: true);
+            sim.Run(0.1f);
+            That(player.SwapChampion("Ahri", 0), "Swap Annie (with Tibbers) -> Ahri succeeded.");
+            sim.Run(0.3f);
+            That(player.Spells.R.SpellName == "AhriTumble",
+                $"Tibbers teardown did not overwrite Ahri's R (got {player.Spells.R.SpellName}).");
+
+            Game.ObjectManager.RemoveObject(other);
+        }
+        finally
+        {
+            ApiEventManager.OnAnyChampionSwap -= onSwap;
+        }
     }
 
     private static void TeardownRemovesBuffsSummonsAndListeners(WireSim sim, Champion player)
@@ -225,7 +371,15 @@ internal static class WireChampionSwapTests
         That(player.HasBuff(nameof(TestPersistentBuff)), "Persistent buff active before swap.");
         That(player.TotalShield >= 250f, "Shield active before swap.");
 
+        int swapLogStart = sim.Log.Count;
         That(player.SwapChampion("Ezreal", 0), "Swap Ahri -> Ezreal succeeded.");
+        var swapPackets = sim.Log.Skip(swapLogStart).Select(s => s.Packet).ToList();
+        That(swapPackets.OfType<NPC_Die_Broadcast>().Any(p => p.SenderNetID == summon.NetId),
+            "Removed summon sent NPC_Die_Broadcast to despawn on clients.");
+        That(swapPackets.OfType<NPC_Die_Broadcast>().Any(p => p.SenderNetID == trap.NetId),
+            "Removed trap sent NPC_Die_Broadcast to despawn on clients.");
+        That(!swapPackets.OfType<NPC_Die_Broadcast>().Any(p => p.SenderNetID == ward.NetId),
+            "Preserved placed ward did not receive NPC_Die_Broadcast.");
         sim.Run(0.1f);
 
         That(!player.HasBuff(nameof(TestPersistentBuff)), "Death-persistent old buff removed on swap.");
@@ -289,10 +443,15 @@ internal static class WireChampionSwapTests
         var manager = new CommandManager(cheatsEnabled: true);
         var cmd = manager.GetCommand("champion")!;
 
-        // Multi-word name with valid skin ID.
+        // Multi-word name with valid skin ID (must send PreloadCharacterData once, not duplicated).
+        int cmdLogStart = sim.Log.Count;
         cmd.Execute(player, player.ClientId, true, "champion lee sin 4");
         That(player.Model == "LeeSin" && player.SkinID == 4,
             $"!champion lee sin 4 swapped to LeeSin skin 4 (got {player.Model} skin {player.SkinID}).");
+        int leePreloads = sim.Log.Skip(cmdLogStart).Select(s => s.Packet)
+            .OfType<S2C_PreloadCharacterData>()
+            .Count(p => p.SkinName == "LeeSin" && p.SkinID == 4);
+        That(leePreloads == 1, $"!champion sent S2C_PreloadCharacterData for LeeSin exactly once (got {leePreloads}).");
 
         // Alias with default skin.
         cmd.Execute(player, player.ClientId, true, "champion wukong");

@@ -333,6 +333,7 @@ public class ObjAIBase : AttackableUnit
             {
                 _logger.Error(null, e);
             }
+            (CharScript as Chronobreak.GameServer.Scripting.CSharp.Converted.CInstance)?.Cleanup();
             ApiEventManager.RemoveAllListenersForOwner(CharScript);
         }
 
@@ -1863,6 +1864,7 @@ public class ObjAIBase : AttackableUnit
             {
                 _logger.Error(null, e);
             }
+            (CharScript as Chronobreak.GameServer.Scripting.CSharp.Converted.CInstance)?.Cleanup();
             ApiEventManager.RemoveAllListenersForOwner(CharScript);
             CharScript = null;
         }
@@ -1888,16 +1890,26 @@ public class ObjAIBase : AttackableUnit
         DeactivateRange((int)SpellSlotType.BasicAttackNormalSlots, (int)SpellSlotType.BasicAttackCriticalSlots + 8);
     }
 
+    protected void ResetTransientAIState()
+    {
+        AutoAttackOn = true;
+        _previousCanAttack = true;
+        _delayedMovementOrder = default;
+        _delayedCastOrder = default;
+        LastIssueMoveOrder = OrderType.OrderNone;
+        LastIssueOrderPosition = null;
+    }
+
     protected void RebuildCharacterSpells()
     {
-        // SpellSlots 0 - 3
+        // SpellSlots 0 - 3 (Spell ctor already runs LoadScript -> Activate).
         for (int i = 0; i < 4; i++)
         {
             string spellName = i < CharData.SpellNames.Length && !string.IsNullOrEmpty(CharData.SpellNames[i])
                 ? CharData.SpellNames[i]
                 : "BaseSpell";
             Spells[i] = new Spell(this, spellName, (byte)i);
-            Spells[i].Activate();
+            Spells[i].Sealed = true;
         }
 
         // ExtraSpells 45 - 60
@@ -1909,7 +1921,6 @@ public class ObjAIBase : AttackableUnit
             int slot = i + (int)SpellSlotType.ExtraSlots;
             Spells[slot] = new Spell(this, extraSpellName, (byte)slot);
             Spells[slot].LevelUp();
-            Spells[slot].Activate();
         }
 
         // Passive 63
@@ -1918,7 +1929,6 @@ public class ObjAIBase : AttackableUnit
             CharData.PassiveData.PassiveLuaName,
             (int)SpellSlotType.PassiveSpellSlot
         );
-        Spells[(int)SpellSlotType.PassiveSpellSlot].Activate();
 
         // Clear all BasicAttack slots (64 - 81) before populating the new champion's attacks.
         for (int slot = (int)SpellSlotType.BasicAttackNormalSlots; slot <= (int)SpellSlotType.BasicAttackCriticalSlots + 8; slot++)

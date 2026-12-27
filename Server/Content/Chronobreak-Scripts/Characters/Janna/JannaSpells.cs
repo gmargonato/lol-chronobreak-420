@@ -26,6 +26,11 @@ namespace Spells
 
         public static readonly Dictionary<uint, GaleData> ActiveGale = new();
 
+        static JannaKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => ActiveGale.Remove(c.NetId);
+        }
+
         public static bool IsBuilding(AttackableUnit target) =>
             target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding;
     }

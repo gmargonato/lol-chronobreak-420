@@ -21,6 +21,16 @@ namespace Spells
         public static readonly Dictionary<uint, Vector3> WReturnPos = new();
         public static readonly Dictionary<uint, Vector3> RWReturnPos = new();
 
+        static LeblancKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                LastMimicSpell.Remove(c.NetId);
+                WReturnPos.Remove(c.NetId);
+                RWReturnPos.Remove(c.NetId);
+            };
+        }
+
         public static bool IsBuilding(AttackableUnit unit) =>
             unit is BaseTurret || unit is ObjBuilding;
 

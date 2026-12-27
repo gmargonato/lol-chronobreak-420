@@ -19,6 +19,19 @@ namespace Spells
         public static readonly Dictionary<uint, HashSet<uint>> SpikeHits = new();
         public static readonly Dictionary<uint, EffectEmitter[]> SpikeFx = new();
 
+        static EvelynnKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                LastVictim.Remove(c.NetId);
+                SpikeHits.Remove(c.NetId);
+                if (SpikeFx.Remove(c.NetId, out var fxs) && fxs is not null)
+                {
+                    foreach (var fx in fxs) fx?.SetToRemove();
+                }
+            };
+        }
+
         public static float StealthDelay(AttackableUnit unit) => 6f;
 
         public static void GrantDarkFrenzyStack(ObjAIBase owner, AttackableUnit target)

@@ -675,6 +675,11 @@ namespace Buffs
         };
 
         private static readonly Dictionary<uint, MissileBarrageAmmo> Instances = new();
+
+        static MissileBarrageAmmo()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
+        }
         private int charges = 7;
         private int shotsFired;
         private float lastRecharge;

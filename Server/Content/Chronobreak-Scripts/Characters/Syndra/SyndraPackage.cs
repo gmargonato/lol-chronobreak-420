@@ -28,6 +28,15 @@ namespace Syndra
         private static readonly ConcurrentDictionary<uint, List<Minion>> ActiveSpheres = new();
         private static readonly ConcurrentDictionary<uint, SyndraWState> WStates = new();
 
+        static SyndraPackage()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                ActiveSpheres.TryRemove(c.NetId, out _);
+                WStates.TryRemove(c.NetId, out _);
+            };
+        }
+
         public static bool IsQMaxRank(ObjAIBase syndra) =>
             GetSlotSpellLevel(syndra, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) >= 5;
 

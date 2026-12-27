@@ -1176,6 +1176,7 @@ public partial class Spell : IEventSource
     public void Deactivate()
     {
         TryCatch(() => Script.OnDeactivate());
+        (Script as CInstance)?.Cleanup();
         //Console.WriteLine($"{Slot} OnDeactivate");
         ApiEventManager.RemoveAllListenersForOwner(Script);
     }

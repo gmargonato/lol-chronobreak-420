@@ -1843,6 +1843,26 @@ public class AttackableUnit : GameObject, IGoldOwner
         Game.PacketNotifier.NotifyS2C_SetAnimStates(this);
     }
 
+    internal void ResetVisualsForSwap()
+    {
+        AnimationStates.Clear();
+        if (Game.PacketNotifier is not null)
+        {
+            Game.PacketNotifier.NotifyS2C_SetAnimStates(this);
+            StopAnimation("", stopAll: true, fade: false, ignoreLock: true);
+            UnlockAnimation();
+            PauseAnimation(false);
+        }
+        ResetFades();
+        IconInfo.ResetIcon();
+        IconInfo.ResetBorder();
+    }
+
+    internal void ResetComponents()
+    {
+        components.Clear();
+    }
+
     Dictionary<Type, object> components = [];
     public T GetComponent<T>()
     {

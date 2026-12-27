@@ -457,6 +457,11 @@ namespace Buffs
     {
         private static readonly Dictionary<uint, float> BonusHpMap = new();
 
+        static SionPassive()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => BonusHpMap.Remove(c.NetId);
+        }
+
         public static void Reset(uint netId) => BonusHpMap[netId] = 0f;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -512,6 +517,11 @@ namespace Buffs
     public class SionPassiveZombie : BuffScript
     {
         private static readonly Dictionary<uint, SionPassiveZombie> Active = new();
+
+        static SionPassiveZombie()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Active.Remove(c.NetId);
+        }
 
         private float nextDrainTime;
         private int drainTicks;
@@ -625,6 +635,11 @@ namespace Buffs
     public class SionWShield : BuffScript
     {
         private static readonly Dictionary<uint, SionWShield> Active = new();
+
+        static SionWShield()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Active.Remove(c.NetId);
+        }
 
         private readonly int rank;
         private readonly float amount;
@@ -763,6 +778,11 @@ namespace Buffs
     public class SionRCharge : BuffScript
     {
         private static readonly Dictionary<uint, SionRCharge> Active = new();
+
+        static SionRCharge()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Active.Remove(c.NetId);
+        }
 
         private readonly int rank;
         private readonly Vector3 dir;

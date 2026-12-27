@@ -385,6 +385,11 @@ namespace Buffs
         };
 
         private static readonly Dictionary<uint, ForcePulseTracker> Instances = new();
+
+        static ForcePulseTracker()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
+        }
         private int charges;
         private float lastSensorPulse;
         private EffectEmitter? readyFx;

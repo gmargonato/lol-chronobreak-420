@@ -46,6 +46,11 @@ namespace Aatrox
 
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AttackableUnit, State> States = new();
 
+        static Kit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => States.Remove(c);
+        }
+
         internal static State For(AttackableUnit unit) => States.GetValue(unit, _ => new State());
 
         internal static float Now => Time.GameTime / 1000f;

@@ -597,7 +597,7 @@ namespace Buffs
                 return;
             }
             SetNoRender(unit, true);
-            CreateTimer(0.25f, () =>
+            Chronobreak.GameServer.API.ApiFunctionManager.CreateTimer(0.25f, () =>
             {
                 SetInvulnerable(unit, false);
                 ApplyDamage(unit, unit, 10000f, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW,

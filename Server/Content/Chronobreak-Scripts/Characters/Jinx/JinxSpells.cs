@@ -25,6 +25,11 @@ namespace Spells
 
         public static readonly Dictionary<uint, PendingMine> Mines = new();
 
+        static JinxKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Mines.Remove(c.NetId);
+        }
+
         public static void FinishMine(ObjAIBase jinx, PendingMine spot)
         {
             if (spot == null || spot.Done)
