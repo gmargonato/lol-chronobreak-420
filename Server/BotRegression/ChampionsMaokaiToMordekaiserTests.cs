@@ -101,25 +101,24 @@ internal static class ChampionsMaokaiToMordekaiserTests
         List<float> Ranges(int from) => _sim.Log.Skip(from).Select(s => s.Packet).OfType<ChangeSlotSpellData>()
             .Where(p => p.SenderNetID == morde.NetId && p.ChangeSpellData is ChangeSpellDataRangeDisplay { SpellSlot: 2 })
             .Select(p => ((ChangeSpellDataRangeDisplay)p.ChangeSpellData).OverrideCastRangeDisplay).ToList();
-        List<float> Costs(int from) => _sim.Log.Skip(from).Select(s => s.Packet).OfType<S2C_UnitSetSpellPARCost>()
-            .Where(p => p.SenderNetID == morde.NetId && p.SpellSlot == 2 && p.CostType == 2).Select(p => p.Amount).ToList();
         void Told(int from, string when)
         {
             var packets = _sim.Log.Skip(from).Select(s => s.Packet).ToList();
             int name = packets.FindLastIndex(p => p is ChangeSlotSpellData { ChangeSpellData: ChangeSpellDataSpellName { SpellSlot: 2 } });
             int range = packets.FindLastIndex(p => p is ChangeSlotSpellData { ChangeSpellData: ChangeSpellDataRangeDisplay { SpellSlot: 2 } });
-            That(Names(from).LastOrDefault() == "VelkozW" && Ranges(from).LastOrDefault() == 700 && range > name,
-                $"{when}: the slot is VelkozW, shown 700 long ({string.Join(",", Names(from))}; {string.Join(",", Ranges(from))}).");
-            That(Costs(from).LastOrDefault() == -1 && packets.OfType<S2C_AmmoUpdate>().Any(p => p.SenderNetID == morde.NetId && p.SpellSlot == 2 && p.CurrentAmmo == 2),
-                $"{when}: it costs nothing and is charged.");
+            int line = packets.FindLastIndex(p => p is ChangeSlotSpellData { ChangeSpellData: ChangeSpellDataTargetingType
+                { SpellSlot: 2, TargetingType: (byte)TargetingType.Location } });
+            That(Names(from).LastOrDefault() == "MordekaiserSyphonOfDestruction" && Ranges(from).LastOrDefault() == 700 && line > name && range > name,
+                $"{when}: his own spell, aimed as a line, shown 700 long ({string.Join(",", Names(from))}; {string.Join(",", Ranges(from))}).");
+            That(!packets.OfType<S2C_AmmoUpdate>().Any(p => p.SenderNetID == morde.NetId && p.SpellSlot == 2), $"{when}: no charges.");
             That(morde.Spells.E.SpellName == "MordekaiserSyphonOfDestruction", $"{when}: the server keeps his own E.");
         }
         void PreloadedFirst(int from, string when)
         {
             var packets = _sim.Log.Skip(from).Select(s => s.Packet).ToList();
             int preload = packets.FindIndex(p => p is S2C_PreloadCharacterData { SkinName: "Velkoz", SkinID: 0 });
-            int name = packets.FindIndex(p => p is ChangeSlotSpellData { ChangeSpellData: ChangeSpellDataSpellName { SpellName: "VelkozW" } });
-            That(preload >= 0 && preload < name, $"{when}: Vel'Koz is loaded before the rename ({preload}, {name}).");
+            int aim = packets.FindIndex(p => p is ChangeSlotSpellData { ChangeSpellData: ChangeSpellDataRangeDisplay { SpellSlot: 2, OverrideCastRangeDisplay: 700 } });
+            That(preload >= 0 && preload < aim, $"{when}: Vel'Koz is loaded before the aim is sent ({preload}, {aim}).");
         }
 
         That(Preloads() == 1 && Names(0).Count == 1, $"Told once at match start ({Preloads()}, {Names(0).Count}).");
@@ -143,9 +142,9 @@ internal static class ChampionsMaokaiToMordekaiserTests
         start = _sim.Log.Count;
         That(morde.SwapChampion("Garen", 0), "Swap Mordekaiser -> Garen.");
         _sim.Run(0.5f);
-        That(Names(start).LastOrDefault() == morde.Spells.E.SpellName && morde.Spells.E.SpellName != "VelkozW",
+        That(Names(start).LastOrDefault() == morde.Spells.E.SpellName && morde.Spells.E.SpellName != "MordekaiserSyphonOfDestruction",
             $"Garen has his own E ({string.Join(",", Names(start))}).");
-        That(Ranges(start).LastOrDefault() == 0 && Costs(start).LastOrDefault() == 0, "The arrow's length and the free cost are undone.");
+        That(Ranges(start).LastOrDefault() == 0, "The arrow's length is undone.");
         start = _sim.Log.Count;
         // With a skin, to see that Vel'Koz's effects still come from his base package.
         That(morde.SwapChampion("Mordekaiser", 1), "Swap back to Mordekaiser.");
@@ -373,7 +372,7 @@ internal static class ChampionsMaokaiToMordekaiserTests
         foreach (string old in new[]
         {
             "Swain_shadowGrasp_warning_green.troy", "Swain_shadowGrasp_warning_red.troy", "SwainShadowGraspRootTemp.troy", "Thresh_E_mis.troy",
-            "mordakaiser_siphonOfDestruction_tar.troy", "mordakaiser_siphonOfDestruction_tar_02.troy", "mordekaiser_siphonOfDestruction_cas.troy",
+            "mordakaiser_siphonOfDestruction_self.troy", "mordakaiser_siphonOfDestruction_tar.troy", "mordakaiser_siphonOfDestruction_tar_02.troy", "mordekaiser_siphonOfDestruction_cas.troy",
         })
         {
             That(!sentEffects.Contains(HashFunctions.HashString(old)), $"{old} is never sent.");

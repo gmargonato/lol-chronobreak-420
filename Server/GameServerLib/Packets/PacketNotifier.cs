@@ -779,20 +779,6 @@ namespace PacketDefinitions420
             _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_S2C);
         }
 
-        /// <summary>For a slot that shows another spell's data on the client: the amount is not read from a server spell.</summary>
-        public void NotifyS2C_UnitSetSpellPARCost(ObjAIBase unit, int slot, int costType, float amount, int userId)
-        {
-            var packet = new S2C_UnitSetSpellPARCost()
-            {
-                SenderNetID = unit.NetId,
-                SpellSlot = slot,
-                CostType = (byte)costType,
-                Amount = amount
-            };
-
-            _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_S2C);
-        }
-
         /// <summary>
         /// Sends a packet to the specified user that highlights the specified GameObject.
         /// </summary>
@@ -1919,20 +1905,6 @@ namespace PacketDefinitions420
 
                 _packetHandlerManager.SendPacket(ch.ClientId, packet, Channel.CHL_S2C);
             }
-        }
-
-        /// <summary>For a slot that shows a charged spell on the client while the server's own spell has no charges.</summary>
-        public void NotifyS2C_AmmoUpdate(Champion champion, int slot, int ammo)
-        {
-            var packet = new S2C_AmmoUpdate
-            {
-                SpellSlot = slot,
-                CurrentAmmo = ammo,
-                MaxAmmo = -1,
-                SenderNetID = champion.NetId
-            };
-
-            _packetHandlerManager.SendPacket(champion.ClientId, packet, Channel.CHL_S2C);
         }
 
         /// <summary>

@@ -253,7 +253,6 @@ namespace Spells
                 GameServerLib.Services.SpecialEffectService.SpawnFx([explosion], morde.NetId);
             }
 
-            bool hit = false;
             bool feeds = false;
             Vector2 middle = (start + end) / 2f;
             // Wide enough for the largest monster touching an end; the line itself is checked per unit.
@@ -272,15 +271,9 @@ namespace Spells
                 {
                     continue;
                 }
-                hit = true;
                 feeds |= MordeKit.FeedsStorm(morde, unit);
                 ApplyDamage(morde, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, morde);
                 Pull(morde, unit);
-            }
-            if (hit)
-            {
-                AddBuff(morde, morde, new Buffs.MordekaiserSyphonParticle(), 1, 1, 0.5f,
-                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
             if (feeds)
             {
@@ -592,17 +585,6 @@ namespace Buffs
         };
     }
 
-    public class MordekaiserSyphonParticle : BuffScript
-    {
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            BuffName = "MordekaiserSyphonParticle",
-            BuffTextureName = "MordekaiserSiphonOfDestruction.dds",
-            AutoBuffActivateEffect = new[] { "mordakaiser_siphonOfDestruction_self.troy" },
-            AutoBuffActivateAttachBoneName = new[] { "BUFFBONE_CSTM_WEAPON_1" },
-        };
-    }
-
     public class MordekaiserChildrenOfTheGrave : BuffScript
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -888,8 +870,7 @@ namespace CharScripts
 
         private static int ClientOf(Champion champion) => ApiHandlers.PlayerManager.GetClientInfoByChampion(champion)?.ClientId ?? -1;
 
-        // E is aimed like Vel'Koz's W: his own client data can only draw a cone. Only the client is told, so the
-        // server's slot keeps his own spell.
+        // His client data aims E as a cone. The client is told to aim it as a line, 700 long.
         public override void OnUpdateActions()
         {
             if (owner is not Champion champion)
@@ -902,8 +883,7 @@ namespace CharScripts
             {
                 return;
             }
-            // The arrow and E's effects are Vel'Koz's, which a client only loads when told, and it needs them before
-            // the slot is renamed. Not in OnActivate: nobody is connected yet.
+            // E's effects are Vel'Koz's, which a client only loads when told. Not in OnActivate: nobody is connected yet.
             if (_aimSent == 0)
             {
                 ApiFunctionManager.PreloadCharacter("Velkoz", 0);
@@ -915,12 +895,11 @@ namespace CharScripts
                 return;
             }
             var send = ApiHandlers.PacketNotifier;
-            send.NotifyChangeSlotSpellData(client, champion, ESlot, ChangeSlotSpellDataType.SpellName, newName: "VelkozW");
+            // Naming the spell again first, because a targeting change alone only showed after the first cast.
+            send.NotifyChangeSlotSpellData(client, champion, ESlot, ChangeSlotSpellDataType.SpellName, newName: e.SpellName);
             send.NotifyS2C_SetSpellLevel(client, champion.NetId, ESlot, e.Level);
+            send.NotifyChangeSlotSpellData(client, champion, ESlot, ChangeSlotSpellDataType.TargetingType, targetingType: e.TargetingType);
             send.NotifyChangeSlotSpellData(client, champion, ESlot, ChangeSlotSpellDataType.RangeDisplay, newDisplayRange: 700f);
-            // VelkozW costs mana and uses charges, and his shield bar is no mana: no cost, always charged.
-            send.NotifyS2C_UnitSetSpellPARCost(champion, ESlot, 2, -1f, client);
-            send.NotifyS2C_AmmoUpdate(champion, ESlot, 2);
             if (e.CurrentCooldown > 0)
             {
                 send.NotifyCHAR_SetCooldown(champion, ESlot, e.CurrentCooldown, e.Cooldown, client);
@@ -934,14 +913,12 @@ namespace CharScripts
             OnUpdateActions();
         }
 
-        // A champion swap: the next champion's E must not keep the arrow's length or the free cost.
+        // A champion swap: the next champion's E must not keep the arrow's length.
         public override void OnDeactivate()
         {
             if (owner is Champion champion && ClientOf(champion) is >= 0 and var client && _aimSent > 0)
             {
-                var send = ApiHandlers.PacketNotifier;
-                send.NotifyChangeSlotSpellData(client, champion, ESlot, ChangeSlotSpellDataType.RangeDisplay, newDisplayRange: 0f);
-                send.NotifyS2C_UnitSetSpellPARCost(champion, ESlot, 2, 0f, client);
+                ApiHandlers.PacketNotifier.NotifyChangeSlotSpellData(client, champion, ESlot, ChangeSlotSpellDataType.RangeDisplay, newDisplayRange: 0f);
             }
         }
 
