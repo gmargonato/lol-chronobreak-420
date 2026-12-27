@@ -60,6 +60,9 @@ internal sealed class WireSim
                 ["talents"] = new JObject()
             }))
         };
+        // Both are static: without this, the champions of an earlier simulation would still be in the game.
+        Check.Set(typeof(Game), "ObjectManager", new ObjectManager());
+        Check.Set(typeof(Game), "PlayerManager", new PlayerManager());
         // Port 0: any free one. Nobody connects.
         _game = new Game(new Config(config.ToString()), 0);
         Game.Map.LoadMapObjects();
