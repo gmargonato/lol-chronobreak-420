@@ -15,5 +15,6 @@
     <!-- The client data writers, without the console server and its scripts. -->
     <Compile Include="../GameServerConsole/Logic/InibinFile.cs" />
     <Compile Include="../GameServerConsole/Logic/OlafClientFiles.cs" />
+    <Compile Include="../GameServerConsole/Logic/BuffVisualClientFiles.cs" />
   </ItemGroup>
 </Project>

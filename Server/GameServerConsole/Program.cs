@@ -175,6 +175,15 @@ namespace Chronobreak.GameServerConsole
                 {
                     _logger.Warn("Could not install Olaf's recall spell in the client. " + ex.Message);
                 }
+                try
+                {
+                    // Fixes Blue and Red buff floor ring sizes and removes per-champion scaling.
+                    BuffVisualClientFiles.Sync(configGameServerSettings.ClientLocation);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    _logger.Warn("Could not sync buff floor visuals in the client. " + ex.Message);
+                }
                 LaunchClient(_parsedArgs, configGameServerSettings.ClientLocation);
             }
             else

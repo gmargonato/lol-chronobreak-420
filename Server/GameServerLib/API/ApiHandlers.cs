@@ -20,6 +20,10 @@ public class ApiHandlers
     public static bool CheatsEnabled => Game.Config.ChatCheatsEnabled;
 
     public static CharData? GetCharData(string characterName) => Content.ContentManager.GetCharData(characterName);
+    public static bool TryResolveChampion(string input, out string canonicalId, out IReadOnlyList<string> suggestions)
+        => Content.ContentManager.TryResolveChampion(input, out canonicalId, out suggestions);
+    public static IReadOnlyList<int> GetValidChampionSkins(string canonicalId)
+        => Content.ContentManager.GetValidSkins(canonicalId);
     public static PacketNotifier PacketNotifier => Game.PacketNotifier;
     public static PlayerManager PlayerManager => Game.PlayerManager;
 

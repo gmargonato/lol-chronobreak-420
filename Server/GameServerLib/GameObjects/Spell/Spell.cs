@@ -254,10 +254,10 @@ public partial class Spell : IEventSource
 
 
     /// <summary>
-    /// Quicksilver works under every crowd control, also where the script takes away the ability to cast.
-    /// Not in stasis (Zhonya's Hourglass, Guardian Angel), which makes the champion untargetable.
+    /// Spells/items flagged CanCastWhileDisabled (Quicksilver, Cleanse, Alistar R, GP W, Olaf R) work under CC,
+    /// except in stasis (Zhonya's Hourglass, Guardian Angel), which makes the champion untargetable.
     /// </summary>
-    private bool IsCleanse => IsItem && Data.CanCastWhileDisabled && Caster.Status.HasFlag(StatusFlags.Targetable);
+    private bool IsCleanse => !IsAutoAttack && !IsAutoAttackOverride && Data.CanCastWhileDisabled && Caster.Status.HasFlag(StatusFlags.Targetable);
 
     public bool TryCast(CastArguments args)
     {
@@ -473,10 +473,10 @@ public partial class Spell : IEventSource
 
         return false;
 
-        bool CanCast()
+        bool CanCast(bool ignoreRooted = false)
         {
             var Status = Caster.Status;
-            // Silence stops champion spells and items (but not Quicksilver), and of the summoner spells only Teleport.
+            // Silence stops champion spells and items (but not cleanses), and of the summoner spells only Teleport.
             bool ignoresSilence = IsCleanse || (IsSummonerSpell && Name != "SummonerTeleport");
             StatusFlags disablingFlags =
                 StatusFlags.Charmed
@@ -487,12 +487,19 @@ public partial class Spell : IEventSource
                 | StatusFlags.Stunned
                 | StatusFlags.Suppressed
                 | StatusFlags.Taunted;
-            if (ignoresSilence)
+            if (isAutoAttackOrOverride)
+            {
+                // Auto-attacks remain valid while silenced or taunted (matching ObjAIBase.CanAttack).
+                disablingFlags &= ~(StatusFlags.Silenced | StatusFlags.Taunted);
+            }
+            else if (ignoresSilence)
             {
                 disablingFlags &= ~StatusFlags.Silenced;
             }
             bool disabled = (Status & disablingFlags) != 0;
-            bool rooted = Status.HasFlag(StatusFlags.Rooted);
+            bool rooted = Status.HasFlag(StatusFlags.Rooted)
+                || Status.HasFlag(StatusFlags.Netted)
+                || (!Status.HasFlag(StatusFlags.CanMove) && Caster.MovementParameters == null);
             bool suppressed = Status.HasFlag(StatusFlags.Suppressed);
             bool disarmed = Status.HasFlag(StatusFlags.Disarmed);
             bool canAttack = Status.HasFlag(StatusFlags.CanAttack);
@@ -504,7 +511,7 @@ public partial class Spell : IEventSource
                 // A dead caster can still be its own target (Revive); IsDisabledWhileDead is checked below.
                 (target == null || !target.Stats.IsDead || target == Caster) &&
                 HasRequiredTags() &&
-                (!rooted || !Data.CantCastWhileRooted) &&
+                (ignoreRooted || !rooted || !Data.CantCastWhileRooted) &&
                 (!suppressed || Data.CannotBeSuppressed) &&
 
                 (!disabled || Data.CanCastWhileDisabled || Data.CanOnlyCastWhileDisabled) &&
@@ -698,7 +705,7 @@ public partial class Spell : IEventSource
                 //     or OrderType.AttackTerrainSustained;
 
                 //TODO: Perhaps the following checks should not be performed here
-                if (!CanCast())
+                if (!CanCast(ignoreRooted: true))
                     return CSS.Unknown;
                 else if ((moving && !Data.CanMoveWhileChanneling) || Caster.MovementParameters != null)
                     return CSS.Move;

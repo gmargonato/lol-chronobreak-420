@@ -46,7 +46,7 @@ public class AttackableUnit : GameObject, IGoldOwner
     /// <summary>
     /// Variable containing all data about the this unit's current character such as base health, base mana, whether or not they are melee, base movespeed, per level stats, etc.
     /// </summary>
-    public CharData CharData { get; }
+    public CharData CharData { get; protected set; }
     /// <summary>
     /// This Unit's current internally named model.
     /// </summary>
@@ -112,6 +112,7 @@ public class AttackableUnit : GameObject, IGoldOwner
     private int _moveCollisionsCount = 0;
     private float _moveOutTimer;
     private bool _canMovePrevious = true;
+    private bool _wasImmobilized;
 
     internal bool IsLifestealImmune = false;
     internal bool IsTargetable => Status.HasFlag(StatusFlags.Targetable);
@@ -160,6 +161,38 @@ public class AttackableUnit : GameObject, IGoldOwner
         int id = GetShieldID(physical, magical);
         Game.PacketNotifier.NotifyModifyShield(this, physical, magical, amount, noFade);
         _shields[id] += amount;
+    }
+
+    protected void ResetShieldsAndStatus()
+    {
+        if (_shields[1] != 0) SetShield(false, true, 0, true);
+        if (_shields[2] != 0) SetShield(true, false, 0, true);
+        if (_shields[3] != 0) SetShield(true, true, 0, true);
+
+        foreach (var shield in Shields)
+        {
+            if (shield.Amount > 0)
+            {
+                Game.PacketNotifier.NotifyModifyShield(this, shield.Physical, shield.Magical, -shield.Amount, true);
+            }
+        }
+        Shields.Clear();
+
+        AnimationStates.Clear();
+        BBCharVars = LuaScriptEngine.NewTable();
+        IsLifestealImmune = false;
+        DodgePiercing = false;
+        IsImmovable = false;
+
+        _statusBeforeApplyingBuffEfects = 0;
+        _buffEffectsToEnable = 0;
+        _buffEffectsToDisable = 0;
+        _dashEffectsToDisable = 0;
+        SetStatus(
+            StatusFlags.CanAttack | StatusFlags.CanCast |
+            StatusFlags.CanMove | StatusFlags.CanMoveEver |
+            StatusFlags.Targetable, true
+        );
     }
     #endregion
 
@@ -304,6 +337,10 @@ public class AttackableUnit : GameObject, IGoldOwner
         if (canMove && !_canMovePrevious)
         {
             OnCanMove();
+        }
+        else if (!canMove && _canMovePrevious && MovementParameters == null)
+        {
+            StopMovement();
         }
 
         _canMovePrevious = canMove;
@@ -1116,13 +1153,21 @@ public class AttackableUnit : GameObject, IGoldOwner
         }
     }
 
+    internal bool IsImmobilized()
+    {
+        return !Status.HasFlag(StatusFlags.CanMove)
+            || !Status.HasFlag(StatusFlags.CanMoveEver)
+            || Status.HasFlag(StatusFlags.Immovable)
+            || Status.HasFlag(StatusFlags.Netted)
+            || Status.HasFlag(StatusFlags.Rooted)
+            || Status.HasFlag(StatusFlags.Sleep)
+            || Status.HasFlag(StatusFlags.Stunned)
+            || Status.HasFlag(StatusFlags.Suppressed);
+    }
+
     void UpdateActionState()
     {
         // CallForHelpSuppressor
-        Stats.SetActionState(ActionState.CAN_ATTACK, Status.HasFlag(StatusFlags.CanAttack));
-        Stats.SetActionState(ActionState.CAN_CAST, Status.HasFlag(StatusFlags.CanCast));
-        Stats.SetActionState(ActionState.CAN_MOVE, Status.HasFlag(StatusFlags.CanMove));
-        Stats.SetActionState(ActionState.CAN_NOT_MOVE, !Status.HasFlag(StatusFlags.CanMoveEver));
         Stats.SetActionState(ActionState.CHARMED, Status.HasFlag(StatusFlags.Charmed));
         // DisableAmbientGold
 
@@ -1135,16 +1180,12 @@ public class AttackableUnit : GameObject, IGoldOwner
         // GhostProof
         Stats.SetActionState(ActionState.IS_GHOSTED, Status.HasFlag(StatusFlags.Ghosted));
         // IgnoreCallForHelp
-        // Immovable
         // Invulnerable
         // MagicImmune
         Stats.SetActionState(ActionState.IS_NEAR_SIGHTED, Status.HasFlag(StatusFlags.NearSighted));
-        // Netted
         Stats.SetActionState(ActionState.NO_RENDER, Status.HasFlag(StatusFlags.NoRender));
         // PhysicalImmune
         Stats.SetActionState(ActionState.REVEAL_SPECIFIC_UNIT, Status.HasFlag(StatusFlags.RevealSpecificUnit));
-        // Rooted
-        // Silenced
         Stats.SetActionState(ActionState.IS_ASLEEP, Status.HasFlag(StatusFlags.Sleep));
         Stats.SetActionState(ActionState.STEALTHED, Status.HasFlag(StatusFlags.Stealthed));
         // SuppressCallForHelp
@@ -1158,32 +1199,45 @@ public class AttackableUnit : GameObject, IGoldOwner
 
         Stats.SetActionState(ActionState.TAUNTED, Status.HasFlag(StatusFlags.Taunted));
 
-        Stats.SetActionState(
-            ActionState.CAN_NOT_MOVE,
-            !Status.HasFlag(StatusFlags.CanMove)
-            || Status.HasFlag(StatusFlags.Charmed)
-            || Status.HasFlag(StatusFlags.Feared)
-            || Status.HasFlag(StatusFlags.Immovable)
-            || Status.HasFlag(StatusFlags.Netted)
-            || Status.HasFlag(StatusFlags.Rooted)
-            || Status.HasFlag(StatusFlags.Sleep)
-            || Status.HasFlag(StatusFlags.Stunned)
-            || Status.HasFlag(StatusFlags.Suppressed)
-            || Status.HasFlag(StatusFlags.Taunted)
-        );
+        // Keep positive and negative flags mutually exclusive, and match ObjAIBase.CanMove/CanAttack/Spell.CanCast.
+        // Charmed/Feared/Taunted are omitted from CAN_NOT_MOVE because those units are forced to walk by AI.
+        bool canNotMove = IsImmobilized();
+        if (canNotMove && !_wasImmobilized && MovementParameters == null && Waypoints != null)
+        {
+            StopMovement();
+        }
+        _wasImmobilized = canNotMove;
 
-        Stats.SetActionState(
-            ActionState.CAN_NOT_ATTACK,
-            !Status.HasFlag(StatusFlags.CanAttack)
+        if ((Status & (StatusFlags.Charmed | StatusFlags.Feared | StatusFlags.Taunted
+            | StatusFlags.Stunned | StatusFlags.Sleep | StatusFlags.Suppressed)) != 0)
+        {
+            OnHardCrowdControl();
+        }
+
+        bool canNotAttack = !Status.HasFlag(StatusFlags.CanAttack)
             || Status.HasFlag(StatusFlags.Charmed)
             || Status.HasFlag(StatusFlags.Disarmed)
             || Status.HasFlag(StatusFlags.Feared)
-            // TODO: Verify
             || Status.HasFlag(StatusFlags.Pacified)
             || Status.HasFlag(StatusFlags.Sleep)
             || Status.HasFlag(StatusFlags.Stunned)
-            || Status.HasFlag(StatusFlags.Suppressed)
-        );
+            || Status.HasFlag(StatusFlags.Suppressed);
+
+        bool canCast = Status.HasFlag(StatusFlags.CanCast)
+            && !Status.HasFlag(StatusFlags.Charmed)
+            && !Status.HasFlag(StatusFlags.Feared)
+            && !Status.HasFlag(StatusFlags.Pacified)
+            && !Status.HasFlag(StatusFlags.Silenced)
+            && !Status.HasFlag(StatusFlags.Sleep)
+            && !Status.HasFlag(StatusFlags.Stunned)
+            && !Status.HasFlag(StatusFlags.Suppressed)
+            && !Status.HasFlag(StatusFlags.Taunted);
+
+        Stats.SetActionState(ActionState.CAN_MOVE, !canNotMove);
+        Stats.SetActionState(ActionState.CAN_NOT_MOVE, canNotMove);
+        Stats.SetActionState(ActionState.CAN_ATTACK, !canNotAttack);
+        Stats.SetActionState(ActionState.CAN_NOT_ATTACK, canNotAttack);
+        Stats.SetActionState(ActionState.CAN_CAST, canCast);
     }
 
     internal void UpdateBuffEffects()
@@ -1436,7 +1490,7 @@ public class AttackableUnit : GameObject, IGoldOwner
         // Dashes are excluded as their paths should be set before being applied.
         // TODO: Find out the specific cases where we shouldn't be able to set our waypoints. Perhaps CC?
         // Setting waypoints during auto attacks is allowed.
-        if (newWaypoints != null && newWaypoints.Count > 1 && newWaypoints[0] == Position && CanChangeWaypoints())
+        if (newWaypoints != null && newWaypoints.Count > 1 && newWaypoints[0] == Position && !IsImmobilized() && CanChangeWaypoints())
         {
             _movementUpdated = true;
             Waypoints = newWaypoints;
@@ -1743,6 +1797,10 @@ public class AttackableUnit : GameObject, IGoldOwner
 
             // In case we decide to do otherwise.
             //ResetWaypoints();
+            if (IsImmobilized())
+            {
+                StopMovement();
+            }
             OnDashEnd();
         }
     }
@@ -1755,6 +1813,10 @@ public class AttackableUnit : GameObject, IGoldOwner
     protected virtual void OnCanMove()
     {
 
+    }
+
+    protected virtual void OnHardCrowdControl()
+    {
     }
 
     public void SetDodgePiercing(bool dodgePiercing)

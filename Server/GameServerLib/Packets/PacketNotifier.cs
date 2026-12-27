@@ -1188,6 +1188,36 @@ namespace PacketDefinitions420
         /// <param name="modelOnly">Wether or not it's only the model that it's being changed(?). I don't really know what's this for</param>
         /// <param name="overrideSpells">Wether or not the user's spells should be overriden, i assume it would be used for things like Nidalee or Elise.</param>
         /// <param name="replaceCharacterPackage">Unknown.</param>
+        public void NotifyS2C_PreloadCharacterData(string skinName, int skinId)
+        {
+            var packet = new S2C_PreloadCharacterData
+            {
+                SkinName = skinName,
+                SkinID = skinId
+            };
+            _packetHandlerManager.BroadcastPacket(packet, Channel.CHL_S2C);
+        }
+
+        public void NotifyS2C_PopAllCharacterData(ObjAIBase obj)
+        {
+            var packet = new S2C_PopAllCharacterData
+            {
+                SenderNetID = obj.NetId
+            };
+            _packetHandlerManager.BroadcastPacket(packet, Channel.CHL_S2C);
+        }
+
+        public void NotifyS2C_ChangeCharacterVoice(ObjAIBase obj, string voiceOverride, bool reset = false)
+        {
+            var packet = new S2C_ChangeCharacterVoice
+            {
+                SenderNetID = obj.NetId,
+                Unknown1 = reset,
+                VoiceOverride = voiceOverride
+            };
+            _packetHandlerManager.BroadcastPacket(packet, Channel.CHL_S2C);
+        }
+
         public void NotifyS2C_ChangeCharacterData(ObjAIBase obj, string skinName, bool modelOnly = true, bool overrideSpells = false, bool replaceCharacterPackage = false)
         {
             var newCharData = new S2C_ChangeCharacterData
@@ -1205,7 +1235,14 @@ namespace PacketDefinitions420
                 }
             };
 
-            VisionService.BroadCastVisionPacket(obj, newCharData);
+            if (replaceCharacterPackage)
+            {
+                _packetHandlerManager.BroadcastPacket(newCharData, Channel.CHL_S2C);
+            }
+            else
+            {
+                VisionService.BroadCastVisionPacket(obj, newCharData);
+            }
         }
 
         /// <summary>
@@ -3194,7 +3231,7 @@ namespace PacketDefinitions420
                         ReplicationData = list
                     };
 
-                    _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_LOW_PRIORITY, PacketFlags.UNSEQUENCED);
+                    _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_LOW_PRIORITY, PacketFlags.RELIABLE);
 
                     list.Clear();
                 }

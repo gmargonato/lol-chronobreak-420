@@ -102,7 +102,7 @@ public class NeutralMinion : Minion
     {
         //TODO: There is a small period during auto attacks where you can't set waypoints, this is a hack for jungle monsters, so they don't moonwalk
         //Ideally, it would be implemented in ObjAiBase
-        return !Stats.IsDead && MovementParameters == null
+        return base.CanChangeWaypoints()
                && AutoAttackSpell?.State is SpellState.READY or SpellState.COOLDOWN;
     }
 

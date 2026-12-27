@@ -40,14 +40,25 @@ namespace Chronobreak.GameServerConsole.Logic
         /// <summary>Stores a key as a string, whichever section held it before. The game reads numbers from strings too.</summary>
         public void Set(uint key, string value)
         {
+            Remove(key);
+            _sections[Strings][key] = Encoding.Latin1.GetBytes(value);
+        }
+
+        /// <summary>Removes a key from whichever section holds it.</summary>
+        public void Remove(uint key)
+        {
             foreach (var section in _sections)
             {
                 section.Remove(key);
             }
-            _sections[Strings][key] = Encoding.Latin1.GetBytes(value);
         }
 
-        public void SetRaw(int section, uint key, byte[] value) => _sections[section][key] = value;
+        /// <summary>Stores a raw key in <paramref name="section"/>, removing any prior entry in other sections.</summary>
+        public void SetRaw(int section, uint key, byte[] value)
+        {
+            Remove(key);
+            _sections[section][key] = value;
+        }
 
         public static InibinFile Read(byte[] data)
         {

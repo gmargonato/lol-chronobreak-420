@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using Chronobreak.GameServer.API;
 using Chronobreak.GameServer.Content;
 using Chronobreak.GameServer.GameObjects;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
@@ -17,6 +18,14 @@ public class TalentInventory
         foreach (var talent in Talents.Values)
         {
             talent.Script.OnActivate(owner, talent.Rank);
+        }
+    }
+
+    internal void Deactivate()
+    {
+        foreach (var talent in Talents.Values)
+        {
+            ApiEventManager.RemoveAllListenersForOwner(talent.Script);
         }
     }
 

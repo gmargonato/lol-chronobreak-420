@@ -146,19 +146,19 @@ public class BuffManager(AttackableUnit owner)
             Buff[] runningBuffs = Stacks.Where(x => !x.IsToRemove).ToArray();
             if (runningBuffs.Any())
             {
-                Buff expiringFirst = runningBuffs.MinBy(buff => buff.RemainingDuration)!;
+                Buff expiringLast = runningBuffs.MaxBy(buff => buff.RemainingDuration)!;
                 if (!HasBeenNotified)
                 {
-                    bool isInternal = Stacks.Any(buff => buff.IsInternal);
+                    bool isInternal = runningBuffs.Any(buff => buff.IsInternal);
                     if (!isInternal)
                     {
                         HasBeenNotified = true;
-                        Game.PacketNotifier.NotifyNPC_BuffAdd2(expiringFirst, runningBuffs.Length);
+                        Game.PacketNotifier.NotifyNPC_BuffAdd2(expiringLast, runningBuffs.Length);
                     }
                 }
                 else
                 {
-                    Game.PacketNotifier.NotifyNPC_BuffUpdateCount(expiringFirst, runningBuffs.Length);
+                    Game.PacketNotifier.NotifyNPC_BuffUpdateCount(expiringLast, runningBuffs.Length);
                 }
             }
             else if (HasBeenNotified)
@@ -578,6 +578,19 @@ public class BuffManager(AttackableUnit owner)
                 slot.RemoveAllStacks(true);
             }
         }
+    }
+
+    /// <summary>
+    /// Removes every active buff (including internal and death-persistent ones) and flushes their deactivation
+    /// and client removal packets immediately.
+    /// </summary>
+    internal void RemoveAll()
+    {
+        foreach (var slot in new List<Slot>(_slots))
+        {
+            slot.RemoveAllStacks(true);
+        }
+        FlushRemoved();
     }
 
     public IEnumerable<Buff> All()

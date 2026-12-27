@@ -415,20 +415,13 @@ public class ObjAIBase : AttackableUnit
 
     public override bool CanMove()
     {
-        return CanChangeWaypoints()
-               && Status.HasFlag(StatusFlags.CanMove) && Status.HasFlag(StatusFlags.CanMoveEver)
-               && !(
-                   Status.HasFlag(StatusFlags.Netted)
-                   || Status.HasFlag(StatusFlags.Rooted)
-                   || Status.HasFlag(StatusFlags.Sleep)
-                   || Status.HasFlag(StatusFlags.Stunned)
-                   || Status.HasFlag(StatusFlags.Suppressed)
-               );
+        return CanChangeWaypoints() && !IsImmobilized();
     }
 
     internal override bool CanChangeWaypoints()
     {
         return !Stats.IsDead && MovementParameters == null
+                             && !IsImmobilized()
                              && (_castingSpell == null || !_castingSpell.SpellData.CantCancelWhileWindingUp)
                              && (ChannelSpell == null || !ChannelSpell.SpellData.CantCancelWhileChanneling || ChannelSpell.SpellData.CanMoveWhileChanneling);
     }
@@ -1434,7 +1427,11 @@ public class ObjAIBase : AttackableUnit
             SetSpellToCast(null);
         }
 
-        if (CanChangeWaypoints())
+        bool canAttackTargetInRange = orderType == OrderType.AttackTo && targetUnit != null
+            && Vector2.DistanceSquared(Position, targetUnit.Position) <= GetTotalAttackRange(targetUnit) * GetTotalAttackRange(targetUnit)
+            && CanAttack();
+
+        if (CanChangeWaypoints() || canAttackTargetInRange || orderType is OrderType.Stop or OrderType.Hold)
         {
             IssueMovementOrder(orderType, targetUnit, targetPosition, data);
         }
@@ -1457,7 +1454,11 @@ public class ObjAIBase : AttackableUnit
         }
         else if (_hasDelayedMovementOrder)
         {
-            IssueMovementOrder(_delayedMovementOrder.OrderType, _delayedMovementOrder.TargetUnit, _delayedMovementOrder.TargetPosition, _delayedMovementOrder.Waypoints);
+            if (CanChangeWaypoints())
+            {
+                IssueMovementOrder(_delayedMovementOrder.OrderType, _delayedMovementOrder.TargetUnit, _delayedMovementOrder.TargetPosition, _delayedMovementOrder.Waypoints);
+            }
+            return;
         }
 
         /*
@@ -1494,9 +1495,10 @@ public class ObjAIBase : AttackableUnit
 
     private bool IgnoreUserIssueOrder()
     {
-        //we ignore user issue order if we are taunted, charmed, feared
+        //we ignore user issue order if we are taunted, charmed, feared, stunned, asleep, or suppressed
         return Status.HasFlag(StatusFlags.Taunted) || Status.HasFlag(StatusFlags.Feared) ||
-               Status.HasFlag(StatusFlags.Charmed);
+               Status.HasFlag(StatusFlags.Charmed) || Status.HasFlag(StatusFlags.Stunned) ||
+               Status.HasFlag(StatusFlags.Sleep) || Status.HasFlag(StatusFlags.Suppressed);
     }
 
     private void IssueMovementOrder(OrderType orderType, AttackableUnit? targetUnit = null, Vector2 targetPosition = default, List<Vector2>? waypoints = null)
@@ -1658,7 +1660,16 @@ public class ObjAIBase : AttackableUnit
 
     protected override void OnCanMove()
     {
+        if (_hasDelayedMovementOrder && CanChangeWaypoints())
+        {
+            IssueDelayedOrder();
+        }
         AIScript.OnCanMove();
+    }
+
+    protected override void OnHardCrowdControl()
+    {
+        _hasDelayedMovementOrder = false;
     }
 
     /// <summary>
@@ -1794,9 +1805,136 @@ public class ObjAIBase : AttackableUnit
         Game.PacketNotifier.NotifyS2C_ChangeCharacterData(
             this,
             skinName: Model,
-            modelOnly: true, //TODO: Verify
+            modelOnly: false,
             overrideSpells: true
         );
+    }
+
+    protected void CancelActiveActionsAndSpells()
+    {
+        StopMovement();
+        ResetWaypoints();
+        SetDashingState(false);
+        UpdateMoveOrder(OrderType.Stop);
+
+        _hasDelayedCastOrder = false;
+        _hasDelayedMovementOrder = false;
+        SetSpellToCast(null);
+
+        if (_castingSpell != null)
+        {
+            _castingSpell.CancelCurrentState(withoutCooldown: true);
+            _castingSpell = null;
+        }
+        if (ChannelSpell != null)
+        {
+            ChannelSpell.CancelCurrentState(withoutCooldown: true);
+            ChannelSpell = null;
+        }
+        if (AutoAttackSpell != null)
+        {
+            AutoAttackSpell.SetSpellState(SpellState.READY);
+            AutoAttackSpell.ResetSpellCast();
+        }
+        _lastAutoAttack = null;
+        _autoAttackCurrentCooldown = 0;
+        _skipNextAutoAttack = false;
+        IsAttacking = false;
+        HasAutoAttacked = false;
+        HasMadeInitialAttack = false;
+        IsNextAutoCrit = false;
+
+        Untarget(TargetUnit);
+        TargetHitResults.Clear();
+        _characterData.Clear();
+    }
+
+    protected void DeactivateCharacterScriptsAndSpells()
+    {
+        if (CharScript != null)
+        {
+            try
+            {
+                CharScript.OnDeactivate();
+            }
+            catch (Exception e)
+            {
+                _logger.Error(null, e);
+            }
+            ApiEventManager.RemoveAllListenersForOwner(CharScript);
+            CharScript = null;
+        }
+
+        // Deactivate Q/W/E/R (0..3), ExtraSpells (45..60), Passive (63), and BasicAttacks (64..81).
+        // Preserve Summoners (4..5), Inventory/Trinket (6..12), BluePill (13), TempItem (14), Runes (15..44), Respawn/Use (61..62).
+        void DeactivateRange(int start, int endInclusive)
+        {
+            for (int slot = start; slot <= endInclusive; slot++)
+            {
+                var spell = Spells[slot];
+                if (spell != null)
+                {
+                    spell.CancelCurrentState(withoutCooldown: true);
+                    spell.Deactivate();
+                }
+            }
+        }
+
+        DeactivateRange(0, 3);
+        DeactivateRange((int)SpellSlotType.ExtraSlots, (int)SpellSlotType.ExtraSlots + 15);
+        DeactivateRange((int)SpellSlotType.PassiveSpellSlot, (int)SpellSlotType.PassiveSpellSlot);
+        DeactivateRange((int)SpellSlotType.BasicAttackNormalSlots, (int)SpellSlotType.BasicAttackCriticalSlots + 8);
+    }
+
+    protected void RebuildCharacterSpells()
+    {
+        // SpellSlots 0 - 3
+        for (int i = 0; i < 4; i++)
+        {
+            string spellName = i < CharData.SpellNames.Length && !string.IsNullOrEmpty(CharData.SpellNames[i])
+                ? CharData.SpellNames[i]
+                : "BaseSpell";
+            Spells[i] = new Spell(this, spellName, (byte)i);
+            Spells[i].Activate();
+        }
+
+        // ExtraSpells 45 - 60
+        for (int i = 0; i < 16; i++)
+        {
+            string extraSpellName = i < CharData.ExtraSpells.Length && !string.IsNullOrEmpty(CharData.ExtraSpells[i])
+                ? CharData.ExtraSpells[i]
+                : "BaseSpell";
+            int slot = i + (int)SpellSlotType.ExtraSlots;
+            Spells[slot] = new Spell(this, extraSpellName, (byte)slot);
+            Spells[slot].LevelUp();
+            Spells[slot].Activate();
+        }
+
+        // Passive 63
+        Spells[(int)SpellSlotType.PassiveSpellSlot] = new Spell(
+            this,
+            CharData.PassiveData.PassiveLuaName,
+            (int)SpellSlotType.PassiveSpellSlot
+        );
+        Spells[(int)SpellSlotType.PassiveSpellSlot].Activate();
+
+        // Clear all BasicAttack slots (64 - 81) before populating the new champion's attacks.
+        for (int slot = (int)SpellSlotType.BasicAttackNormalSlots; slot <= (int)SpellSlotType.BasicAttackCriticalSlots + 8; slot++)
+        {
+            Spells[slot] = null;
+        }
+
+        for (int i = 0; i < CharData.BasicAttacks.Length; i++)
+        {
+            var aaName = CharData.BasicAttacks[i].Name;
+            if (!string.IsNullOrEmpty(aaName) && ContentManager.GetSpellData(aaName) != null)
+            {
+                int slot = i + (int)SpellSlotType.BasicAttackNormalSlots;
+                Spells[slot] = new Spell(this, aaName, (byte)slot);
+            }
+        }
+
+        AutoAttackSpell = GetNewAutoAttack();
     }
 
     public void PopCharacterData(int id)

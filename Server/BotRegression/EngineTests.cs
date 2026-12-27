@@ -39,6 +39,8 @@ internal static class EngineTests
 
             ShieldRemoval();
             BuffStatus();
+            CrowdControlActionState();
+            BuffCampExperience();
             Classification();
             SecondsTicks();
             TotalAttackDamage();
@@ -188,6 +190,114 @@ internal static class EngineTests
         dummy.RemoveBuff(nameof(Hide));
         Invoke(dummy.Buffs, "Update");
         That(dummy.Status.HasFlag(StatusFlags.NoRender), "A dummy stays hidden after the buff that set it up");
+    }
+
+    private static void CrowdControlActionState()
+    {
+        var unit = Unit<Champion>(Order);
+        bool HasAction(ActionState state) => unit.Stats.ActionState.HasFlag(state);
+
+        // Positive and negative movement/attack flags must never both be set, and CanCast reflects CC.
+        StatusFlags[] allCc =
+        [
+            StatusFlags.Rooted,
+            StatusFlags.Netted,
+            StatusFlags.Stunned,
+            StatusFlags.Sleep,
+            StatusFlags.Suppressed,
+            StatusFlags.Charmed,
+            StatusFlags.Feared,
+            StatusFlags.Taunted,
+            StatusFlags.Disarmed,
+            StatusFlags.Silenced,
+            StatusFlags.Pacified,
+        ];
+
+        foreach (var flag in allCc)
+        {
+            unit.SetStatus(flag, true);
+            bool canMove = HasAction(ActionState.CAN_MOVE);
+            bool canNotMove = HasAction(ActionState.CAN_NOT_MOVE);
+            bool canAttack = HasAction(ActionState.CAN_ATTACK);
+            bool canNotAttack = HasAction(ActionState.CAN_NOT_ATTACK);
+            That(canMove != canNotMove, $"{flag}: CAN_MOVE and CAN_NOT_MOVE are mutually exclusive");
+            That(canAttack != canNotAttack, $"{flag}: CAN_ATTACK and CAN_NOT_ATTACK are mutually exclusive");
+
+            if (flag is StatusFlags.Rooted or StatusFlags.Netted or StatusFlags.Stunned
+                or StatusFlags.Sleep or StatusFlags.Suppressed)
+            {
+                That(canNotMove, $"{flag}: sets CAN_NOT_MOVE");
+                That(!unit.CanChangeWaypoints(), $"{flag}: blocks CanChangeWaypoints()");
+                var path = new List<Vector2> { unit.Position, unit.Position + new Vector2(100, 0) };
+                That(!unit.SetWaypoints(path), $"{flag}: blocks SetWaypoints()");
+            }
+            if (flag is StatusFlags.Charmed or StatusFlags.Feared or StatusFlags.Taunted)
+            {
+                That(canMove, $"{flag}: keeps CAN_MOVE true for forced movement");
+            }
+            if (flag is StatusFlags.Stunned or StatusFlags.Silenced or StatusFlags.Suppressed
+                or StatusFlags.Charmed or StatusFlags.Feared or StatusFlags.Taunted
+                or StatusFlags.Sleep or StatusFlags.Pacified)
+            {
+                That(!HasAction(ActionState.CAN_CAST), $"{flag}: clears CAN_CAST");
+            }
+            else
+            {
+                That(HasAction(ActionState.CAN_CAST), $"{flag}: keeps CAN_CAST");
+            }
+            if (flag is StatusFlags.Rooted or StatusFlags.Netted or StatusFlags.Silenced)
+            {
+                That(canAttack, $"{flag}: keeps CAN_ATTACK");
+            }
+            unit.SetStatus(flag, false);
+        }
+
+        // CanMoveEver = false must not be overwritten by the CC CAN_NOT_MOVE calculation.
+        unit.SetStatus(StatusFlags.CanMoveEver, false);
+        That(HasAction(ActionState.CAN_NOT_MOVE) && !HasAction(ActionState.CAN_MOVE),
+            "CanMoveEver=false sets CAN_NOT_MOVE and clears CAN_MOVE");
+        unit.SetStatus(StatusFlags.CanMoveEver, true);
+
+        // Applying Root while walking stops movement immediately (no 1-tick client slide).
+        var walk = new List<Vector2> { unit.Position, unit.Position + new Vector2(200, 0) };
+        That(unit.SetWaypoints(walk) && unit.Waypoints.Count == 2, "Unit accepts waypoints while free to move");
+        unit.SetStatus(StatusFlags.Rooted, true);
+        That(unit.Waypoints.Count == 1 && unit.Waypoints[0] == unit.Position,
+            "Applying Root while walking clears active waypoints immediately");
+        unit.SetStatus(StatusFlags.Rooted, false);
+
+        // Immovable is treated consistently across IsImmobilized and GetCanMove.
+        unit.SetStatus(StatusFlags.Immovable, true);
+        That(!GetCanMove(unit) && HasAction(ActionState.CAN_NOT_MOVE), "Immovable blocks GetCanMove and sets CAN_NOT_MOVE");
+        unit.SetStatus(StatusFlags.Immovable, false);
+
+        // NeutralMinion.CanChangeWaypoints respects immobilization.
+        var monster = Unit<NeutralMinion>(TeamId.TEAM_NEUTRAL);
+        monster.SetStatus(StatusFlags.Rooted, true);
+        That(!monster.CanChangeWaypoints(), "Rooted NeutralMinion cannot change waypoints");
+        monster.SetStatus(StatusFlags.Rooted, false);
+    }
+
+    private static void BuffCampExperience()
+    {
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        // When run from TEMP artifacts dir, fall back to the working directory.
+        if (!Directory.Exists(Path.Combine(root, "Server", "Content")))
+        {
+            root = Directory.GetCurrentDirectory();
+        }
+        int ReadExp(string name)
+        {
+            string path = Path.Combine(root, "Server", "Content", "GameClient", "DATA", "Characters", name, $"{name}.ini");
+            var line = File.ReadLines(path).First(l => l.StartsWith("ExpGivenOnDeath=", StringComparison.Ordinal));
+            return int.Parse(line.Split('=')[1].Trim());
+        }
+        int redTotal = ReadExp("SRU_Red") + ReadExp("SRU_RedMini") * 2;
+        int blueTotal = ReadExp("SRU_Blue") + ReadExp("SRU_BlueMini") + ReadExp("SRU_BlueMini2");
+        string curvePath = Path.Combine(root, "Server", "Content", "GameClient", "LEVELS", "map11", "ExpCurve.ini");
+        int level2 = int.Parse(File.ReadLines(curvePath).First(l => l.StartsWith("Level2=", StringComparison.Ordinal)).Split('=')[1].Trim());
+        That(redTotal >= level2, $"Red camp ({redTotal}) grants at least Level2 XP ({level2})");
+        That(blueTotal >= level2, $"Blue camp ({blueTotal}) grants at least Level2 XP ({level2})");
     }
 
     private static void Classification()

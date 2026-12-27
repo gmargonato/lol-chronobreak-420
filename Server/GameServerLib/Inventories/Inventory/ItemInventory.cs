@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using GameServerCore.Enums;
+using Chronobreak.GameServer.API;
 using Chronobreak.GameServer.Content;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using Chronobreak.GameServer.GameObjects.SpellNS;
@@ -137,6 +138,11 @@ namespace Chronobreak.GameServer.Inventory
 
             }
 
+            ActivateItemScript(item);
+        }
+
+        private void ActivateItemScript(ItemData item)
+        {
             //Checks if the item's script was already loaded before
             if (!ItemScripts.ContainsKey(item.Id))
             {
@@ -174,6 +180,47 @@ namespace Chronobreak.GameServer.Inventory
                 {
                     _logger.Error(null, e);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Deactivates all active item passive scripts and removes their event listeners without removing the items.
+        /// Used before purging buffs and rebuilding stats during a mid-game champion swap.
+        /// </summary>
+        internal void DeactivateItemScripts()
+        {
+            ClearUndoHistory();
+            foreach (var script in ItemScripts.Values)
+            {
+                try
+                {
+                    script.OnDeactivate(Owner);
+                }
+                catch (Exception e)
+                {
+                    _logger.Error(null, e);
+                }
+                ApiEventManager.RemoveAllListenersForOwner(script);
+            }
+            ItemScripts.Clear();
+        }
+
+        /// <summary>
+        /// Re-applies stat modifiers and passive scripts for all items currently held in base inventory slots (0..6),
+        /// preserving existing active-item spell slots and cooldowns.
+        /// </summary>
+        internal void ReapplyBaseItems()
+        {
+            for (byte slot = 0; slot < BASE_INVENTORY_SIZE; slot++)
+            {
+                var item = Items[slot];
+                if (item is null)
+                {
+                    continue;
+                }
+
+                Owner.AddStatModifier(item.ItemData);
+                ActivateItemScript(item.ItemData);
             }
         }
 
