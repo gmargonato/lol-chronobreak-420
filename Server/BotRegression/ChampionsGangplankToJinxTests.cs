@@ -17,7 +17,7 @@ internal static class ChampionsGangplankToJinxTests
     public static void Run()
     {
         GangplankBarrageIsSentAsGangplanks();
-        GarenSpinIsReplayedAndStopped();
+        GarenSpinPlaysOnceAndIsStopped();
         GragasRecastIcon();
         HeimerdingerRocketsReachTheShownRange();
         JannaKnockupAndShield();
@@ -64,7 +64,7 @@ internal static class ChampionsGangplankToJinxTests
         }
     }
 
-    private static void GarenSpinIsReplayedAndStopped()
+    private static void GarenSpinPlaysOnceAndIsStopped()
     {
         var sim = new WireSim([("Garen", "BLUE"), ("Olaf", "RED")]);
         var garen = WireSim.Champion("Garen");
@@ -91,7 +91,8 @@ internal static class ChampionsGangplankToJinxTests
 
             var animations = Animations(sim, garen, start);
             int plays = animations.Count(a => a.Name == "+Spell3");
-            That(ending == "runs out" ? plays == 6 : plays == 3, $"Spin {ending}: Spell3 every 0.5 s, got {plays}.");
+            // The clip is as long as the spin. Starting it again showed only its first frames.
+            That(plays == 1, $"Spin {ending}: Spell3 plays once, got {plays}.");
             That(animations.Count > 0 && animations[^1].Name == "-Spell3", $"Spin {ending}: the last word is stop Spell3.");
         }
     }

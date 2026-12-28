@@ -175,6 +175,10 @@ namespace Spells
             Vector3 pos = GetCastSpellTargetPos(spell);
             int rank = System.Math.Clamp(level, 1, 5);
             SpellCast(owner, default, pos, pos, 6, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+            // Zap's warning line, for as long as the wind-up. The client hears nothing of the missile's own cast time.
+            SpellEffectCreate(out _, out _, "Jinx_W_Beam.troy", default, TeamId.TEAM_UNKNOWN, 0, FXFlags.GivenDirection,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, owner.Position3D, default, default, pos,
+                true, false, false, false, false, orientTowards: pos);
         }
     }
 
@@ -188,6 +192,12 @@ namespace Spells
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
         };
+
+        public override void SelfExecute()
+        {
+            SpellEffectCreate(out _, out _, "Jinx_W_Cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, "Cstm_Buffbone_Pistol", default, owner, default, default, true, false, false, false, false);
+        }
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
@@ -355,7 +365,8 @@ namespace Buffs
         };
 
         private static readonly (string State, string Rocket)[] RocketClips =
-            [("Run", "R_Run"), ("Idle1", "R_idle1"), ("Attack1", "R_Attack1"), ("Attack2", "R_Attack2")];
+            [("Run", "R_Run"), ("Idle1", "R_idle1"), ("Attack1", "R_Attack1"), ("Attack2", "R_Attack2"),
+             ("Spell2", "R_spell2"), ("Spell3", "R_spell3"), ("Spell4", "R_spell4")];
 
         public override void OnActivate()
         {
@@ -435,6 +446,8 @@ namespace Buffs
             {
                 return;
             }
+            SpellEffectCreate(out _, out _, "Jinx_Q_Rocket_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, jinx, false, default, default, target.Position3D, target, default, target.Position3D, true, false, false, false, false);
             // The blast crits with the rocket; the engine only multiplies the hit itself, after this.
             float splash = damageAmount * (hitResult == HitResult.HIT_Critical ? jinx.Stats.CriticalDamage.Total : 1f);
             foreach (AttackableUnit unit in GetUnitsInArea(jinx, target.Position3D, 200f, Spells.JinxKit.Enemies).ToList())
@@ -590,8 +603,22 @@ namespace Buffs
                 return;
             }
             _triggered = true;
+            Explode(jinx, mine);
             DamageAround(jinx, mine.Position3D, 125f, false);
-            Spells.JinxKit.Kill(mine, jinx);
+        }
+
+        // The mine has no death clip and would stay in sight while the client fades it: hide it, then kill it once the
+        // client knows. Jinx_E_Fire is the only one of her mine effects with a sound.
+        void Explode(ObjAIBase jinx, AttackableUnit mine)
+        {
+            Vector3 pos = mine.Position3D;
+            SpellEffectCreate(out _, out _, "Jinx_E_Mine_Explosion.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, jinx, false, default, default, pos, default, default, pos, true, false, false, false, false);
+            SpellEffectCreate(out EffectEmitter fire, out _, "Jinx_E_Fire.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, jinx, false, default, default, pos, default, default, pos, false, false, false, false, false);
+            SetNoRender(mine, true);
+            CreateTimer(0.1f, () => Spells.JinxKit.Kill(mine, jinx), false);
+            CreateTimer(1.5f, () => SpellEffectRemove(fire), false);
         }
 
         void Trigger(ObjAIBase jinx, AttackableUnit victim)
@@ -608,7 +635,7 @@ namespace Buffs
             }
             if (owner is AttackableUnit mine)
             {
-                Spells.JinxKit.Kill(mine, jinx);
+                Explode(jinx, mine);
             }
             SpellBuffRemoveCurrent(owner);
         }
@@ -782,6 +809,25 @@ namespace CharScripts
                 AddBuff(owner, owner, new Buffs.JinxQIcon(), 1, 1, 25000f,
                     BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
+        }
+
+        // The minigun's attack is one missile in the data; the burst is an effect of its own, one per distance.
+        public override void OnLaunchMissile(SpellMissile missile)
+        {
+            if (!missile.SpellOrigin.IsAutoAttack || missile.TargetUnit == null || HasBuff(owner, nameof(Buffs.JinxQ)))
+            {
+                return;
+            }
+            string reach = Vector2.Distance(owner.Position, missile.TargetUnit.Position) switch
+            {
+                < 150f => "PointBlank",
+                < 275f => "Short",
+                < 400f => "Medium",
+                _ => "Long"
+            };
+            string crit = owner.IsNextAutoCrit ? "Crit_" : "";
+            SpellEffectCreate(out _, out _, $"Jinx_Q_Minigun_{crit}Cas_{reach}.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, "Cstm_Buffbone_Minigun", default, owner, default, default, true, false, false, false, false);
         }
 
         // Death ends the rockets without a toggle: she comes back with a working minigun.

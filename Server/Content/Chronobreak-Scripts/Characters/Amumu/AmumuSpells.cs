@@ -8,13 +8,23 @@ using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 
 namespace Spells
 {
-    // Q charges: the engine's spell ammo does not work, so buffs carry them.
+    // [CUSTOM] Two Q charges. The engine's spell ammo does not work, so buffs carry them.
     internal static class AmumuKit
     {
         public static void GainCharge(ObjAIBase amumu)
         {
             AddBuff(amumu, amumu, new Buffs.BandageToss(), BandageToss.Charges, 1, 25000f,
                 BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            ShowCharges(amumu);
+        }
+
+        public static void ShowCharges(ObjAIBase amumu)
+        {
+            int charges = GetBuffCountFromAll(amumu, nameof(Buffs.BandageToss));
+            bool recharging = charges < BandageToss.Charges && GetBuffCountFromAll(amumu, nameof(Buffs.BandageTossRecharge)) > 0;
+            ShowSpellCharges(amumu, 0, SpellSlotType.SpellSlots, charges, BandageToss.Charges,
+                recharging ? GetBuffRemainingDuration(amumu, nameof(Buffs.BandageTossRecharge)) : 0f,
+                recharging ? BandageToss.RechargeSeconds(amumu) : 0f);
         }
 
         // One charge recharges at a time.
@@ -25,6 +35,7 @@ namespace Spells
             {
                 AddBuff(amumu, amumu, new Buffs.BandageTossRecharge(), 1, 1, BandageToss.RechargeSeconds(amumu),
                     BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
+                ShowCharges(amumu);
             }
         }
     }
@@ -45,7 +56,7 @@ namespace Spells
         };
 
         public const int Charges = 2;
-        private const float BetweenCasts = 1f;
+        private const float BetweenCasts = 0.5f;
 
         public static float RechargeSeconds(ObjAIBase amumu)
         {
@@ -76,6 +87,17 @@ namespace Spells
         {
             SpellBuffRemove(owner, nameof(Buffs.BandageToss), owner, 0);
             AmumuKit.StartRecharge(owner);
+            AmumuKit.ShowCharges(owner);
+            // When a cast ends, the client starts the full cooldown of the spell data itself, over the one it was just
+            // sent. Send ours again after that, or the second charge stays locked.
+            Spell toss = spell;
+            CreateTimer(0.15f, () =>
+            {
+                if (toss.State is SpellState.READY or SpellState.COOLDOWN)
+                {
+                    toss.SetCooldown(toss.CurrentCooldown);
+                }
+            }, false, false);
 
             Vector3 targetPos = GetSpellTargetPos(spell);
             FaceDirection(owner, targetPos);
@@ -203,8 +225,9 @@ namespace Spells
             float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
             float radius = data.CastRadius[0] > 0 ? data.CastRadius[0] : 550f;
 
-            // The particle loops forever by itself.
-            AddBuff(owner, owner, new Buffs.CurseoftheSadMummyCast(), 1, 1, 2f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            // CurseBandages_cas1.troy's [glyphs] emitter has e-rate=1 (no e-life), so removing before 1.0s
+            // prevents it from spawning a second outer rune ring.
+            AddBuff(owner, owner, new Buffs.CurseoftheSadMummyCast(), 1, 1, 0.9f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
 
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
@@ -317,7 +340,7 @@ namespace Buffs
         public override void OnActivate()
         {
             dash = new OwnDash((ObjAIBase)owner, landPos, 1350f, 5f);
-            PlayAnimation("Spell2", 0, owner, true, false, true);
+            owner.PlayAnimation("Spell2", 0, speedScale: 1, flags: GameServerCore.Enums.AnimationFlags.Lock);
         }
 
         public override void OnDeactivate(bool expired)
@@ -486,6 +509,8 @@ namespace CharScripts
     {
         private bool qLearned;
 
+        public override void OnResurrect() => Spells.AmumuKit.ShowCharges(owner);
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.CursedTouchMarker(), 1, 1, 25000f, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
@@ -500,6 +525,7 @@ namespace CharScripts
                 if (!qLearned)
                 {
                     qLearned = true;
+                    Spells.AmumuKit.GainCharge(owner);
                     Spells.AmumuKit.GainCharge(owner);
                 }
                 // Also restarts after the charge gained above leaves one missing.

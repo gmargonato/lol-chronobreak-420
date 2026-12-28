@@ -368,6 +368,7 @@ namespace Spells
             Vector3 start = GetUnitPosition(owner);
             Vector3 end = LuxKit.ExtendPoint(start, GetCastSpellTargetPos(spell), 3340f);
             FaceDirection(owner, end);
+            owner.PlayAnimation("Spell4", 0, speedScale: 1);
 
             SpellEffectCreate(out _, out _, "LuxMaliceCannon_cas.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);

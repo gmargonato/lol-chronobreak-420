@@ -95,7 +95,10 @@ namespace Buffs
             SetGhosted(owner, true);
             SetCanAttack(owner, false);
             OverrideAnimation("Run", "Spell3", owner);
-            PlayAnimation("Spell3", 0, owner, true, false, true);
+            OverrideAnimation("Idle1", "Spell3", owner);
+            // The clip is as long as the spin (3.03 s): once, at its own speed. Replaying it restarts the first turn.
+            // A time of 0 through the script function plays at speed 0: a frozen pose. Ask for speed 1.
+            owner.PlayAnimation("Spell3", 0, speedScale: 1, flags: GameServerCore.Enums.AnimationFlags.Lock);
         }
 
         public override void OnDeactivate(bool expired)
@@ -106,6 +109,7 @@ namespace Buffs
             SetCanAttack(owner, true);
             StopCurrentOverrideAnimation("Spell3", owner, false);
             ClearOverrideAnimation("Run", owner);
+            ClearOverrideAnimation("Idle1", owner);
             ai.Spells.E.SetCooldown(cooldownOnCast);
             spin?.SetToRemove();
             slowedByMinion = false;
@@ -125,8 +129,6 @@ namespace Buffs
             // Six ticks over the 3s spin, the first as it starts.
             if (ticks >= TotalTicks || !Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS.ExecutePeriodically(TickInterval, ref lastTick, true)) return;
             ticks++;
-            // The client plays Spell3 once per request, loop or not: ask again to keep him spinning.
-            if (ticks > 1) PlayAnimation("Spell3", 0, owner, true, false, true);
 
             var originSpell = Buff.OriginSpell;
             if (originSpell == null) return;

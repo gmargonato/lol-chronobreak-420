@@ -220,13 +220,11 @@ internal static class ChampionsChogathToFizzTests
         That(q.TryCast(eve, eve.Position3D, eve.Position3D), "Evelynn casts Q.");
         sim.Run(1f);
         var missile = Sent<MissileReplication>(sim, start).Single();
-        foreach (var name in new[] { "evelynn_q_mis.troy", "Evelynn_HateSpike.troy" })
-        {
-            var fx = Effects(sim, start, name);
-            That(fx.Count == 1 && AllKilled(sim, start, fx), $"{name} is sent once and removed with the missile.");
-        }
+        // One second of spikes on a missile that lives a third of that: nothing may cut them off.
+        var spikes = Effects(sim, start, "evelynn_q_mis.troy");
+        That(spikes.Count == 1 && !Sent<FX_Kill>(sim, start).Any(k => k.NetID == spikes[0]), "The spikes are sent once and left to finish.");
         That(Sent<FX_Create_Group>(sim, start).SelectMany(p => p.FXCreateGroup).SelectMany(g => g.FXCreateData)
-            .Count(d => d.BindNetID == missile.SenderNetID) == 2, "Both ride the missile.");
+            .Count(d => d.BindNetID == missile.SenderNetID) == 1, "They ride the missile.");
 
         start = sim.Log.Count;
         That(r.TryCast(null, victim.Position3D, victim.Position3D), "Evelynn casts R.");

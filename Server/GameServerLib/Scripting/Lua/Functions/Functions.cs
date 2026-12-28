@@ -1582,6 +1582,24 @@ public static partial class Functions
         owner.Spells[slot].IconIndex = (byte)iconIndex;
     }
 
+    /// <summary>Shows a script's own charge count on the spell button. It does not touch the engine's spell ammo.</summary>
+    public static void ShowSpellCharges(
+        ObjAIBase owner,
+        int slotNumber,
+        SpellSlotType slotType,
+        int current,
+        int max,
+        float recharge = 0,
+        float rechargeTotal = 0
+    )
+    {
+        // Bots have no client.
+        if (owner is Champion { ClientId: >= 0 } champion)
+        {
+            Game.PacketNotifier.NotifyS2C_AmmoUpdate(champion, ConvertAPISlot(slotNumber, slotType), current, max, recharge, rechargeTotal);
+        }
+    }
+
     [BBFunc(Dest = "Result")]
     public static bool IsPathable(
         Vector3 destPos

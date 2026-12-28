@@ -659,15 +659,10 @@ GetMinionSpawnInfo = function(o, p, q, r, L)
         LAST_WAVE = L
     end
     if t.WillSpawnSuperMinion == 1 then
-        if r == TEAM_ORDER then
-            if totalNumberOfChaosBarracks == 0 then
-                u.NumPerWave = 2
-            end
-        end
-        if r == TEAM_CHAOS then
-            if totalNumberOfOrderBarracks == 0 then
-                u.NumPerWave = 2
-            end
+        if r == TEAM_ORDER and totalNumberOfChaosBarracks == 0 then
+            u.NumPerWave = 2
+        elseif r == TEAM_CHAOS and totalNumberOfOrderBarracks == 0 then
+            u.NumPerWave = 2
         else
             u.NumPerWave = 1
         end

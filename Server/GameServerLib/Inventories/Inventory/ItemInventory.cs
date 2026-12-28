@@ -935,7 +935,7 @@ namespace Chronobreak.GameServer.Inventory
                         }
                     }
                 }
-                Owner.GoldOwner.AddGold(lastState.AmountSpent, false);
+                Owner.GoldOwner.AddGold(lastState.AmountSpent, false, applyPacingBonus: false);
                 return true;
             }
             return false;
@@ -953,7 +953,7 @@ namespace Chronobreak.GameServer.Inventory
             {
                 _trinketSoldAtSeconds = Game.Time.GameTime / 1000f;
             }
-            Owner.GoldOwner.AddGold(sellPrice, false);
+            Owner.GoldOwner.AddGold(sellPrice, false, applyPacingBonus: false);
             RemoveItem(GetItemSlot(item));
             if (ContentManager.GameFeatures.HasFlag(GameFeatures.ItemUndo))
             {

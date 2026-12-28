@@ -27,9 +27,9 @@ internal static class ObjectiveSchedule
         role == BotRole.Support ? (preparing ? ObjectiveDuty.Vision : ObjectiveDuty.Protect) :
         preparing ? ObjectiveDuty.Wave : ObjectiveDuty.Damage;
 
-    internal static bool Due(TeamId team, int index, float now, PacingConfig pacing, float defaultBaronSeconds = 900)
+    internal static bool Due(TeamId team, int index, float now, PacingConfig pacing, float defaultBaronSeconds = 1200)
     {
-        // Map 1: 100s initial delay + GroupDelaySpawnTime (50 or 800). Map 11: Baron is 100s + 1100 = 1200.
+        // Map 11 default: Baron spawns at 100s initial delay + 1100s = 1200s (20:00). (Map 1 is disabled.)
         float spawn = Respawns.GetValueOrDefault((team, index), index switch
         {
             6 => pacing.FirstDragonSeconds ?? 150,
@@ -44,7 +44,8 @@ public partial class GenericBot
 {
     internal Vector2? PreparingPit(float now)
     {
-        if (Game.Map.Id is not (1 or 11) || _voluntaryRecall || HealthRatio(Owner) < .55f
+        // Map 1 (old Summoner's Rift) is disabled; only Map 11 is active.
+        if (Game.Map.Id != 11 || _voluntaryRecall || HealthRatio(Owner) < .55f
             || _trading.Stance is LaneStance.Flee or LaneStance.AllIn || _trading.Danger >= BotSettings.Current.DangerLimit
             || (Owner.BotRole == BotRole.Jungle && !_jungle.FirstClearDone)
             || _lane is { EnemyFront: >= 0 } lane && lane.EnemyFront < lane.AllyTurretProgress + 1100) return null;

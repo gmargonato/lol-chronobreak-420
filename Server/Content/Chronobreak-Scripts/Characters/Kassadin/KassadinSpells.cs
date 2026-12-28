@@ -105,8 +105,8 @@ namespace Spells
             }
             forward = Vector2.Normalize(forward);
 
-            SpellEffectCreate(out _, out _, "Kassadin_Base_E_cas.troy", default, owner.Team, 200, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
+            SpellEffectCreate(out _, out _, "Kassadin_Base_E_cas.troy", default, owner.Team, 200, FXFlags.GivenDirection,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, owner.Position3D, default, default, targetPos, true, false, false, false, false, orientTowards: targetPos);
 
             // 80-degree cone, 600 range.
             const float cosHalfAngle = 0.766f;

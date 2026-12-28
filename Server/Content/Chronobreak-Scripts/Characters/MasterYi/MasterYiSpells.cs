@@ -69,6 +69,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // Only shows the hop: a spell shield is broken by the damage, not by this.
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             NotSingleTargetSpell = false,
         };
@@ -233,6 +235,8 @@ namespace Buffs
         private readonly float hitDamage;
         private readonly float minionBonus;
         private readonly float critRatio;
+        private Vector3 from;
+        private int hop;
 
         public AlphaStrike(AttackableUnit primary = null, AttackableUnit[] hits = null, float hitDamage = 0, float minionBonus = 0, float critRatio = 0.6f)
         {
@@ -251,12 +255,33 @@ namespace Buffs
 
         public override void OnActivate()
         {
+            SpellEffectCreate(out _, out _, "MasterYi_Base_Q_Cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, owner.Position3D, default, default, owner.Position3D, true, false, false, false, false);
             Vanish(true);
         }
 
         public override void OnUpdateStats()
         {
             Vanish(true);
+        }
+
+        // Shows him striking one target after another. The damage still lands on all of them at the end.
+        public override void OnUpdateActions()
+        {
+            if (hop >= hits.Length || lifeTime < hop * Buff.Duration / hits.Length)
+            {
+                return;
+            }
+            var unit = hits[hop++];
+            if (unit == null || IsDead(unit))
+            {
+                return;
+            }
+            // ExtraSpell3 = AlphaStrikeBounce, his streak from one target to the next. Q's own missile shows the first.
+            if (hop > 1) SpellCast((ObjAIBase)owner, unit, unit.Position3D, unit.Position3D, 2, SpellSlotType.ExtraSlots, 1, true, true, false, false, false, true, from);
+            SpellEffectCreate(out _, out _, "MasterYi_Base_Q_Tar_Mark.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, unit, default, default, unit, default, default, true, false, false, false, false);
+            from = unit.Position3D;
         }
 
         public override void OnDeactivate(bool expired)
@@ -283,6 +308,8 @@ namespace Buffs
                 // The damage lands here, not on a missile, so no hit effect would show by itself.
                 SpellEffectCreate(out _, out _, crit ? "MasterYi_Base_Q_Crit_tar.troy" : "MasterYi_Base_Q_Tar.troy", default, yi.Team, 10, 0,
                     TeamId.TEAM_UNKNOWN, default, yi, false, unit, default, default, unit, default, default, true, false, false, false, false);
+                SpellEffectCreate(out _, out _, "MasterYi_Base_Q_Hit.troy", default, yi.Team, 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, yi, false, unit, default, default, unit, default, default, true, false, false, false, false);
                 Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.BreakSpellShields(unit);
                 ApplyDamage(yi, unit, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, true, yi);
             }
@@ -300,6 +327,8 @@ namespace Buffs
                 dest += back / length * 75f;
             }
             TeleportToPosition(owner, dest);
+            SpellEffectCreate(out _, out _, "MasterYi_Base_Q_End.troy", default, yi.Team, 10, 0,
+                TeamId.TEAM_UNKNOWN, default, yi, false, yi, default, default, yi, default, default, true, false, false, false, false);
             if (primary is Champion && !IsDead(primary))
             {
                 IssueOrder(owner, OrderType.AttackTo, null, primary);

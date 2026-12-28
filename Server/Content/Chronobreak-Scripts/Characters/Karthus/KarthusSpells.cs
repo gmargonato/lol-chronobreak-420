@@ -382,7 +382,6 @@ namespace Buffs
         private readonly float slowPercent;
         private readonly float debuffDuration;
         private readonly List<EffectEmitter> effects = new();
-        private readonly List<Minion> anchors = new();
         private float lastCheck;
 
         public KarthusWallOfPain(Vector3 leftEnd = default, Vector3 rightEnd = default, float mrShred = 0.15f, float slowPercent = 0.4f, float debuffDuration = 5f)
@@ -405,44 +404,34 @@ namespace Buffs
         public override void OnActivate()
         {
             TeamId team = GetTeamID_CS(owner);
-            SpawnWall(team);
             Vector3 mid = (leftEnd + rightEnd) * 0.5f;
             AddPosPerceptionBubble(team, 350f, leftEnd, 5f, null, false);
             AddPosPerceptionBubble(team, 350f, mid, 5f, null, false);
             AddPosPerceptionBubble(team, 350f, rightEnd, 5f, null, false);
+            SpawnWall(team);
         }
 
-        private void SpawnPost(Minion anchor, TeamId team)
+        private void SpawnPost(Vector3 pos, TeamId team)
         {
             SpellEffectCreate(out var green, out var red,
                 "Karthus_Base_W_Post.troy", "Karthus_Base_W_Post_Red.troy",
-                team, 100f, 0, TeamId.TEAM_UNKNOWN, default, default, false,
-                anchor, default, default, anchor, default, default, false, false, false, false, false);
+                team, 100f, 0, TeamId.TEAM_UNKNOWN, default, owner, false,
+                default, default, pos, default, default, pos, false, false, false, false, false);
             if (green != null) effects.Add(green);
             if (red != null) effects.Add(red);
         }
 
-        // The wall mesh is a beam: it stretches from one hidden unit to the other.
+        // Placed by position, like Anivia's wall. The mesh is a beam: it stretches from one end to the other.
         private void SpawnWall(TeamId team)
         {
-            Minion left = SpawnAnchor(leftEnd, team);
-            Minion right = SpawnAnchor(rightEnd, team);
-            SpawnPost(left, team);
-            SpawnPost(right, team);
+            SpawnPost(leftEnd, team);
+            SpawnPost(rightEnd, team);
             SpellEffectCreate(out var green, out var red,
                 "Karthus_Base_W_Wall.troy", "Karthus_Base_W_Wall_Red.troy",
-                team, 100f, 0, TeamId.TEAM_UNKNOWN, default, default, false,
-                left, default, default, right, default, default, false, false, false, false, false);
+                team, 100f, 0, TeamId.TEAM_UNKNOWN, default, owner, false,
+                default, default, leftEnd, default, default, rightEnd, false, false, false, false, false);
             if (green != null) effects.Add(green);
             if (red != null) effects.Add(red);
-        }
-
-        private Minion SpawnAnchor(Vector3 pos, TeamId team)
-        {
-            Minion anchor = SpawnMinion("HiddenMinion", "TestCube", "idle.lua", pos, team,
-                false, true, false, true, true, true, 0, false, true, (Champion)owner);
-            anchors.Add(anchor);
-            return anchor;
         }
 
         public override void OnDeactivate(bool expired)
@@ -452,32 +441,10 @@ namespace Buffs
                 SpellEffectRemove(fx);
             }
             effects.Clear();
-            foreach (var anchor in anchors)
-            {
-                // Removing a unit tells the client nothing: kill it so it is dropped there too.
-                SetInvulnerable(anchor, false);
-                anchor.Die(new DeathData
-                {
-                    Unit = anchor,
-                    Killer = anchor,
-                    DieType = DieType.MINION_DIE,
-                    DamageType = DamageType.DAMAGE_TYPE_TRUE,
-                    DamageSource = DamageSource.DAMAGE_SOURCE_INTERNALRAW,
-                    DeathDuration = 0.1f,
-                });
-            }
-            anchors.Clear();
         }
 
         public override void OnUpdateActions()
         {
-            // The engine pushes a unit out of terrain, which would tilt the wall off its line. Put the ends back every
-            // update: this runs after the push and before positions are sent.
-            for (int i = 0; i < anchors.Count; i++)
-            {
-                anchors[i].SetPosition((i == 0 ? leftEnd : rightEnd).ToVector2(), false);
-            }
-
             if (!ExecutePeriodically(0.1f, ref lastCheck, true) || owner is not ObjAIBase ai)
             {
                 return;

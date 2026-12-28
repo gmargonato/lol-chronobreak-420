@@ -187,8 +187,15 @@ public class LaneMinion : Minion
             toReturn.Reverse();
         }
 
-        //Hack?
-        toReturn.Add(Barrack.GetBarrack(BarrackSpawn.Team is TeamId.TEAM_ORDER ? TeamId.TEAM_CHAOS : TeamId.TEAM_ORDER, BarrackSpawn.Lane).Position);
+        // After the enemy barrack, continue toward the enemy Nexus so side-lane minions
+        // always acquire and redirect to any surviving Nexus turret (both are ~650 units
+        // from the Nexus, whereas the far turret is >1100 units from the side barrack).
+        TeamId enemyTeam = BarrackSpawn.Team is TeamId.TEAM_ORDER ? TeamId.TEAM_CHAOS : TeamId.TEAM_ORDER;
+        toReturn.Add(Barrack.GetBarrack(enemyTeam, BarrackSpawn.Lane).Position);
+        if (Nexus.GetNexus(enemyTeam) is { } enemyNexus)
+        {
+            toReturn.Add(enemyNexus.Position);
+        }
 
         return toReturn;
     }

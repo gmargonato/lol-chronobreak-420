@@ -116,9 +116,14 @@ namespace Buffs
             fx = new EffectEmitter("Garen", "Garen_Base_Q_Buf.troy", owner, owner, owner,
                 lifetime: duration, flags: FXFlags.BindDirection);
             SpecialEffectService.SpawnFx([fx], owner.NetId);
+            OverrideAnimation("Run", "Run_Spell1", owner);
         }
 
-        public override void OnDeactivate(bool expired) => fx?.SetToRemove();
+        public override void OnDeactivate(bool expired)
+        {
+            fx?.SetToRemove();
+            ClearOverrideAnimation("Run", owner);
+        }
 
         public override void OnUpdateStats()
         {

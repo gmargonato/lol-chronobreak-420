@@ -10,6 +10,7 @@ namespace Chronobreak.GameServer.Packets.PacketHandlers
     public class HandleSync : IPacketHandler<SynchVersionC2S>
     {
         private static ILog _logger = LoggerProvider.GetLogger();
+        private static readonly ILog _loadingLogger = LogManager.GetLogger("Chronobreak.GameServer.Loading");
 
         public bool HandlePacket(int userId, SynchVersionC2S req)
         {
@@ -26,10 +27,12 @@ namespace Chronobreak.GameServer.Packets.PacketHandlers
             if (!versionMatch)
             {
                 _logger.Warn($"Client's version ({req.Version}) does not match server's {Config.VERSION}");
+                _loadingLogger.Info($"Client connected (id {userId}, version mismatch: {req.Version})");
             }
             else
             {
                 _logger.Debug("Accepted client version (" + req.Version + ") from client = " + req.ClientID + " & PlayerID = " + info.PlayerId);
+                _loadingLogger.Info($"Client connected (id {userId}, version OK)");
             }
 
             Game.PacketNotifier.NotifySynchVersion(

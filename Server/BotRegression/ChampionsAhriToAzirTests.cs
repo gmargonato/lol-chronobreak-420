@@ -116,23 +116,21 @@ internal static class ChampionsAhriToAzirTests
         int Charges() => amumu.Buffs.Count("BandageToss");
 
         sim.Run(0.5f);
-        That(Charges() == 1, $"Learning Q gives a charge, has {Charges()}.");
-        sim.Run(16.2f);
-        That(Charges() == 2, $"The second charge takes 16 s at rank 1, has {Charges()}.");
+        That(Charges() == 2, $"Learning Q gives both charges, has {Charges()}.");
 
         Ready(amumu, q);
         float mana = amumu.Stats.CurrentMana;
         That(Cast(q, away), "First Q.");
         sim.Run(0.4f);
         That(Charges() == 1, "The first Q spends a charge.");
-        That(q.CurrentCooldown is > 0.4f and <= 1f, $"1 s lockout between charges, {q.CurrentCooldown}.");
+        That(q.CurrentCooldown is > 0f and <= 0.5f, $"0.5 s lockout between charges, {q.CurrentCooldown}.");
         That(!Cast(q, away), "No second Q inside the lockout.");
-        sim.Run(1);
-        That(Cast(q, away), "Second Q after 1 s.");
+        sim.Run(0.5f);
+        That(Cast(q, away), "Second Q after 0.5 s.");
         sim.Run(0.4f);
         That(Charges() == 0, "Both charges spent.");
         That(mana - amumu.Stats.CurrentMana > 140, "Each cast costs mana.");
-        That(q.CurrentCooldown is > 13 and < 15, $"An empty Q shows the time to the next charge, {q.CurrentCooldown}.");
+        That(q.CurrentCooldown is > 13 and < 15.5f, $"An empty Q shows the time to the next charge, {q.CurrentCooldown}.");
         float wait = q.CurrentCooldown;
         sim.Run(wait - 0.2f);
         That(Charges() == 0 && !Cast(q, away), "No cast before the charge is back.");

@@ -16,5 +16,7 @@
     <Compile Include="../GameServerConsole/Logic/InibinFile.cs" />
     <Compile Include="../GameServerConsole/Logic/OlafClientFiles.cs" />
     <Compile Include="../GameServerConsole/Logic/BuffVisualClientFiles.cs" />
+    <Compile Include="../GameServerConsole/Logic/ClientText.cs" />
+    <Compile Include="../GameServerConsole/Logic/ChampionClientFiles.cs" />
   </ItemGroup>
 </Project>

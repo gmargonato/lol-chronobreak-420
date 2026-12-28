@@ -595,8 +595,6 @@ namespace Buffs
         public override void OnActivate()
         {
             lastTick = GetGameTime() - 0.5f;
-            SpellEffectCreate(out gunFx, out _, "corki_gatlin_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
         }
 
         public override void OnDeactivate(bool expired)
@@ -616,6 +614,10 @@ namespace Buffs
                 return;
             }
             lastTick = now;
+
+            // Each emitter in corki_gatlin_cas.troy has e-life=0.5s, so re-spawn every tick to keep tracers firing.
+            SpellEffectCreate(out gunFx, out _, "corki_gatlin_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, FXFlags.BindDirection,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
 
             int r = System.Math.Clamp(rank, 1, 5);
             var data = corki.Spells.E.Data;
@@ -696,8 +698,10 @@ namespace Buffs
             charges = 7;
             shotsFired = 0;
             lastRecharge = GetGameTime();
-            UpdateSeal();
+            Show();
         }
+
+        public override void OnResurrect() => Show();
 
         public override void OnDeactivate(bool expired)
         {
@@ -718,7 +722,7 @@ namespace Buffs
             charges--;
             shotsFired++;
             isBigOne = (shotsFired % 3) == 0;
-            UpdateSeal();
+            Show();
             return true;
         }
 
@@ -733,23 +737,33 @@ namespace Buffs
                 lastRecharge = GetGameTime();
                 return;
             }
-            int rRank = System.Math.Clamp(GetSlotSpellLevel(corki, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 3);
-            float baseRecharge = rRank == 1 ? 12f : rRank == 2 ? 10f : 8f;
-            float cdr = System.Math.Clamp(-GetPercentCooldownMod(corki), 0f, 0.4f);
-            float rechargeTime = baseRecharge * (1f - cdr);
             float now = GetGameTime();
-            if (now - lastRecharge >= rechargeTime)
+            if (now - lastRecharge >= RechargeTime(corki))
             {
                 lastRecharge = now;
                 charges = System.Math.Min(7, charges + 1);
-                UpdateSeal();
+                Show();
             }
         }
 
-        private void UpdateSeal()
+        private static float RechargeTime(ObjAIBase corki)
+        {
+            int rRank = System.Math.Clamp(GetSlotSpellLevel(corki, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 3);
+            float baseRecharge = rRank == 1 ? 12f : rRank == 2 ? 10f : 8f;
+            float cdr = System.Math.Clamp(-GetPercentCooldownMod(corki), 0f, 0.4f);
+            return baseRecharge * (1f - cdr);
+        }
+
+        // The button: the count, the time to the next charge, and the big rocket's icon when the next shot is one.
+        private void Show()
         {
             if (owner is ObjAIBase corki)
             {
+                float total = charges < 7 ? RechargeTime(corki) : 0f;
+                float left = charges < 7 ? System.Math.Max(0f, total - (GetGameTime() - lastRecharge)) : 0f;
+                ShowSpellCharges(corki, 3, SpellSlotType.SpellSlots, charges, 7, left, total);
+                // Index 1 is InventoryIcon2.
+                SetSlotSpellIcon(3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, corki, (shotsFired + 1) % 3 == 0 ? 1 : 0);
                 SealSpellSlot(3, SpellSlotType.SpellSlots, corki, charges <= 0, SpellbookType.SPELLBOOK_CHAMPION);
             }
         }

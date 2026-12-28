@@ -415,10 +415,11 @@ namespace Buffs
             SetCallForHelpSuppresser(owner, true);
 
             TeamId teamID = GetTeamID_CS(attacker);
+            Vector3 pos = owner.Position3D;
             SpellEffectCreate(out greenFx, out redFx, "BrandPOF_tar_green.troy", "BrandPOF_tar_red.troy",
-                teamID, 240, 0, TeamId.TEAM_UNKNOWN, default, default, false, owner, default, default, owner, default, default, true, false, false, false, false);
+                teamID, 240, 0, TeamId.TEAM_UNKNOWN, default, default, false, default, default, pos, default, default, pos, true, false, false, false, false);
             SpellEffectCreate(out chargeFx, out _, "BrandPOF_charge.troy", default,
-                teamID, 240, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
+                teamID, 240, 0, TeamId.TEAM_UNKNOWN, default, default, false, default, default, pos, default, default, pos, true, false, false, false, false);
         }
 
         public override void OnDeactivate(bool expired)

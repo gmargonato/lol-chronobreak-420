@@ -1270,7 +1270,8 @@ public class ObjAIBase : AttackableUnit
                 RefreshWaypoints(idealRange);
             }
         }
-        else if (TargetUnit != null && TargetUnit.Team != Team && MoveOrder != OrderType.CastSpell) // TODO: Verify if there are any other cases we want to avoid.
+        // Units without a basic attack, like the Scuttle Crab, have nothing to chase or hit a target with.
+        else if (AutoAttackSpell != null && TargetUnit != null && TargetUnit.Team != Team && MoveOrder != OrderType.CastSpell) // TODO: Verify if there are any other cases we want to avoid.
         {
             var idealRange = GetTotalAttackRange(TargetUnit);
 
@@ -1656,7 +1657,7 @@ public class ObjAIBase : AttackableUnit
 
     public virtual bool IsValidTarget(AttackableUnit target)
     {
-        return target.Team != this.Team && target.Status.HasFlag(StatusFlags.Targetable) &&
+        return target.Team != this.Team && target.GetIsTargetableToTeam(this.Team) &&
                target.IsVisibleByTeam(this.Team);
     }
 

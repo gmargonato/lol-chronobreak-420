@@ -78,7 +78,8 @@ namespace Spells
                     BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             }
 
-            RemoveOverrideAutoAttack(owner, true);
+            // Not cancelled: that would cut off the swing and start the next attack at once.
+            RemoveOverrideAutoAttack(owner, false);
         }
     }
 
@@ -346,7 +347,11 @@ namespace Buffs
         {
             Move(owner, destination, 1800f, 0f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
                 ForceMovementOrdersType.CANCEL_ORDER, 900f, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+            // Riot's way: he runs with the lance forward while he is pulled to the flag.
+            OverrideAnimation("Run", "Run3", owner);
         }
+
+        public override void OnDeactivate(bool expired) => ClearOverrideAnimation("Run", owner);
 
         public override void OnUpdateActions()
         {
@@ -698,6 +703,7 @@ namespace Buffs
         // A longer step than this in one tick was not walked: a blink, which crosses the ring.
         private const float LongestStep = 60f;
         private Vector2? arenaCenter;
+        private float turnWallsAt = float.MaxValue;
         // Where each nearby unit was on the last tick: that says which side of the ring it is on.
         private Dictionary<uint, Vector2> lastPositions = new();
 
@@ -778,6 +784,7 @@ namespace Buffs
                 walls.Add(wall);
             }
             arenaCenter = new Vector2(centerPos.X, centerPos.Z);
+            turnWallsAt = GetGameTime() + 0.1f;
 
             foreach (AttackableUnit unit in GetUnitsInArea(ai, centerPos, 1200f,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectFriends | SpellDataFlags.AffectHeroes, default, true))
@@ -790,6 +797,15 @@ namespace Buffs
         // ring: who is inside stays inside, who is outside stays outside. Dashes and blinks still cross it.
         public override void OnUpdateActions()
         {
+            // The client does not know the rocks yet when they are placed and ignores their facing: send it again.
+            if (arenaCenter is { } middle && GetGameTime() >= turnWallsAt)
+            {
+                turnWallsAt = float.MaxValue;
+                foreach (Minion wall in walls)
+                {
+                    wall.FaceDirection((middle - wall.Position).ToVector3(0));
+                }
+            }
             if (arenaCenter is not Vector2 center || owner is not ObjAIBase ai || walls.Count == 0)
             {
                 return;
@@ -819,12 +835,15 @@ namespace Buffs
                     if (IsPathable(new Vector3(held.X, unit.Position3D.Y, held.Y)))
                     {
                         unit.SetPosition(held, false);
+                        // Drop the rest of the path: the client would keep walking it, through the wall.
+                        unit.StopMovement();
                         position = held;
                     }
                     // No room at the face: refuse only a step towards the ring, so terrain never traps the unit.
                     else if (walked && MathF.Abs(distance - ArenaRadius) < MathF.Abs(Vector2.Distance(last, center) - ArenaRadius))
                     {
                         unit.SetPosition(last, false);
+                        unit.StopMovement();
                         position = last;
                     }
                 }
@@ -890,11 +909,11 @@ namespace CharScripts
                 GetBuffCountFromCaster(target, owner, nameof(Buffs.JarvanIVMartialCadenceCheck)) == 0)
             {
                 // ExtraSpell1 (slot 0) = JarvanIVMartialCadenceAttack
-                OverrideAutoAttack(0, SpellSlotType.ExtraSlots, owner, 1, true);
+                OverrideAutoAttack(0, SpellSlotType.ExtraSlots, owner, 1, false);
             }
             else
             {
-                RemoveOverrideAutoAttack(owner, true);
+                RemoveOverrideAutoAttack(owner, false);
             }
         }
     }

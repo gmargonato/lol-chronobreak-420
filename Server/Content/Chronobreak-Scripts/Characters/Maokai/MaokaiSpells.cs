@@ -230,7 +230,7 @@ namespace Spells
             float landingDmg = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
             float lifeDuration = data.Effect4Amount[rank] > 0 ? data.Effect4Amount[rank] : 35f;
 
-            SpellEffectCreate(out _, out _, "Maokai_Base_E_Tar.troy", default, owner.Team, 225, 0,
+            SpellEffectCreate(out _, out _, "Maokai_Base_E_Explo.troy", default, owner.Team, 225, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, default, default, pos, default, default, default, true, false, false, false, false);
 
             foreach (var unit in GetUnitsInArea(owner, pos, 225f, MaokaiKit.Enemies, default, true))
@@ -478,8 +478,8 @@ namespace Buffs
             SetTargetable(owner, false);
             SetGhosted(owner, true);
             Lock();
-            // He stays in sight and travels in his burrowing pose.
-            PlayAnimation("Spell2c_BASE", 0, owner, true, true, true);
+            // Stretched to a second: at its own speed the roll ends underground long before he arrives.
+            PlayAnimation("Spell2c_BASE", 1f, owner, true, true, true);
             SpellEffectCreate(out travelFx, out _, "Maokai_Base_W_mis.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
         }
@@ -520,6 +520,8 @@ namespace Buffs
                 SpellBuffRemoveCurrent(owner);
                 return;
             }
+            // He is moved by teleports, which never turn him.
+            owner.FaceDirection(Vector3.Normalize(delta));
             Vector3 nextPos = owner.Position3D + Vector3.Normalize(delta) * step;
             TeleportToPosition(owner, nextPos);
         }
@@ -658,7 +660,7 @@ namespace Buffs
             float slowPercent = (data.Effect5Amount[r] > 0 ? data.Effect5Amount[r] : 50f) / 100f;
             float slowDuration = data.Effect3Amount[r] > 0 ? data.Effect3Amount[r] : 1f;
 
-            SpellEffectCreate(out _, out _, "Maokai_Base_E_Explo.troy", default, attacker.Team, 225, 0,
+            SpellEffectCreate(out _, out _, "Maokai_Base_E_Tar.troy", default, attacker.Team, 225, 0,
                 TeamId.TEAM_UNKNOWN, default, attacker, false, default, default, owner.Position3D, default, default, default, true, false, false, false, false);
             StopMoveBlock(owner);
             SetNoRender(owner, true);

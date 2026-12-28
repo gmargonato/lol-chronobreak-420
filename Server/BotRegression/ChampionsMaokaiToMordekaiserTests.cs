@@ -439,6 +439,9 @@ internal static class ChampionsMaokaiToMordekaiserTests
         That(!maokai.Status.HasFlag(StatusFlags.Targetable), "He is untargetable on the way.");
         That(!maokai.Status.HasFlag(StatusFlags.NoRender), "He stays visible on the way.");
         That(Animations(start, maokai).Contains("Spell2c_BASE"), "The travel pose plays.");
+        maokai.FaceDirection(new Vector3(-1, 0, 0));
+        _sim.Run(0.05f);
+        That(maokai.Direction.X > 0.9f, "He faces his target on the way.");
         _sim.RunUntil(() => !maokai.HasBuff("MaokaiUnstableGrowthDash"), 2);
         That(Animations(start, maokai).Contains("Spell2b"), "The arrival animation plays.");
         That(maokai.Status.HasFlag(StatusFlags.Targetable), "Targetable again.");
@@ -459,8 +462,8 @@ internal static class ChampionsMaokaiToMordekaiserTests
         That(e.TryCast(null, ground, ground), "Maokai casts E.");
         _sim.RunUntil(() => _sim.Log.Skip(start).Any(s => s.Packet is MissileReplication m && m.CastInfo.CasterNetID == maokai.NetId), 1);
         int thrown = _sim.Tick;
-        That(Fx(start, "Maokai_Base_E_Tar.troy").Count == 0, "Nothing lands while the sapling flies.");
-        _sim.RunUntil(() => Fx(start, "Maokai_Base_E_Tar.troy").Count > 0, 2);
+        That(Fx(start, "Maokai_Base_E_Explo.troy").Count == 0, "Nothing lands while the sapling flies.");
+        _sim.RunUntil(() => Fx(start, "Maokai_Base_E_Explo.troy").Count > 0, 2);
         float flight = (_sim.Tick - thrown) / 60f;
         That(flight is > 0.75f and < 0.95f, $"The sapling flies 0.85 s, not {flight:0.00}.");
         That(Lost(_enemy) == 0, "Landing 420 away does not hurt.");
@@ -472,7 +475,7 @@ internal static class ChampionsMaokaiToMordekaiserTests
         _sim.RunUntil(() => Animations(start, sapling).Contains("Run"), 1);
         _sim.Run(0.3f);
         That(Vector2.Distance(sapling.Position, landed) > 60, "The sapling walks at its target.");
-        _sim.RunUntil(() => Fx(start, "Maokai_Base_E_Explo.troy").Count > 0, 4);
+        _sim.RunUntil(() => Fx(start, "Maokai_Base_E_Tar.troy").Count > 0, 4);
         _sim.Run(1);
         var data = e.Data;
         float boom = AfterResist(data.Effect2Amount[1] + maokai.Stats.AbilityPower.Total * data.Coefficient2, _enemy.Stats.MagicResist.Total);
@@ -486,7 +489,7 @@ internal static class ChampionsMaokaiToMordekaiserTests
         Heal(_enemy);
         start = _sim.Log.Count;
         e.TryCast(null, ground, ground);
-        _sim.RunUntil(() => Fx(start, "Maokai_Base_E_Tar.troy").Count > 0, 2);
+        _sim.RunUntil(() => Fx(start, "Maokai_Base_E_Explo.troy").Count > 0, 2);
         float hit = AfterResist(data.Effect1Amount[1] + maokai.Stats.AbilityPower.Total * data.Coefficient, _enemy.Stats.MagicResist.Total);
         That(MathF.Abs(Lost(_enemy) - hit) < 1, $"Landing deals {hit:0.0}, not {Lost(_enemy):0.0}.");
         _sim.Run(3);

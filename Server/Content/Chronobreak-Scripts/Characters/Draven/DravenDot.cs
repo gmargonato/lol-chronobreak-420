@@ -55,6 +55,8 @@ namespace Buffs
     {
         internal static bool Enabled => Chronobreak.GameServer.Game.Config.UseWickedBlades;
         private BleedPool pool;
+        private EffectEmitter trail;
+        private float nextSpray;
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "DravenDot", BuffTextureName = "Draven_passive.dds"
@@ -82,6 +84,15 @@ namespace Buffs
             else pool = new BleedPool();
             bleeds.Add(owner, this);
             Deal(pool.Hit(Time.GameTime / 1000.0, GetLevel(attacker)));
+            // The blood on the ground stays for as long as the bleed does; the spray repeats with every tick of damage.
+            SpellEffectCreate(out trail, out _, $"Draven_{Draven.Effects.Skin(attacker)}_P_trail.troy", default,
+                TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, attacker, false, owner, default, default, owner);
+            Spray();
+        }
+
+        private void Spray()
+        {
+            nextSpray = Time.GameTime + 1000f;
             var fx = new EffectEmitter("Draven", $"Draven_{Draven.Effects.Skin(attacker)}_P_tar.troy",
                 attacker, owner, owner, boneName: "C_BUFFBONE_GLB_CHEST_LOC", lifetime: 1f, flags: FXFlags.BindDirection);
             SpecialEffectService.SpawnFx([fx], attacker.NetId);
@@ -89,11 +100,13 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
+            if (Time.GameTime >= nextSpray) Spray();
             if (pool != null) Deal(pool.Advance(Time.GameTime / 1000.0));
         }
 
         public override void OnDeactivate(bool expired)
         {
+            if (trail != null) SpellEffectRemove(trail);
             if (pool == null) return;
             Draven.AxeStates.For(attacker).Bleeds.Remove(owner);
             // The engine skips updates on the expiry frame. Never cash out on removal.

@@ -107,7 +107,7 @@ namespace Spells
             float bonusPercent = System.Math.Min(data.Effect4Amount[rank], dodges * data.Effect5Amount[rank]) / 100f;
             float damage = (data.Effect1Amount[rank] + bonusAd * 0.5f) * (1f + bonusPercent);
             float radius = data.CastRadius[rank] > 0 ? data.CastRadius[rank] : 375f;
-            PlayAnimation("Spell3B", 0, owner, false, false, false);
+            owner.PlayAnimation("Spell3B", 0, speedScale: 1);
             SpellEffectCreate(out _, out _, "Counterstrike_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
             foreach (var unit in GetUnitsInArea(owner, owner.Position3D, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
@@ -415,7 +415,7 @@ namespace Buffs
             SetPARCostInc(jax, 2, SpellSlotType.SpellSlots, -1000f, PrimaryAbilityResourceType.MANA);
             unsealAt = GetGameTime() + 1f;
             // The data's cast animation is an idle; Riot's script plays the spin here.
-            PlayAnimation("Spell3", 0, jax, false, false, false);
+            jax.PlayAnimation("Spell3", 0, speedScale: 1);
         }
 
         public override void OnUpdateStats()

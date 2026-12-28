@@ -18,7 +18,7 @@ internal static class ChampionsKarthusToMalzaharTests
 
     public static void Run()
     {
-        KarthusWallLinksTheTwoPosts();
+        KarthusWallStandsWhereItWasCast();
         KassadinBladeGlowSitsOnTheHand();
         KassadinCountsNearbyCasts();
         KatarinaWPlaysItsAnimation();
@@ -45,9 +45,6 @@ internal static class ChampionsKarthusToMalzaharTests
     private static bool Killed(WireSim sim, Fx fx) =>
         sim.Log.Any(s => s.Packet is FX_Kill kill && kill.NetID == fx.Data.NetAssignedNetID);
 
-    private static bool Creates(object packet, uint id) =>
-        packet is SpawnMinionS2C m && m.SenderNetID == id || packet is OnEnterVisibilityClient v && v.SenderNetID == id;
-
     private static Vector2 World(short x, short z) => new(
         x * 2 + Game.Map.NavigationGrid.MapWidth / 2, z * 2 + Game.Map.NavigationGrid.MapHeight / 2);
 
@@ -56,7 +53,7 @@ internal static class ChampionsKarthusToMalzaharTests
     private static void Cast(Spell spell, Vector2 point, string what) =>
         That(spell.TryCast(null, Ground(point), Ground(point)), what);
 
-    private static void KarthusWallLinksTheTwoPosts()
+    private static void KarthusWallStandsWhereItWasCast()
     {
         var sim = new WireSim([("Karthus", "BLUE"), ("Garen", "RED")]);
         var karthus = WireSim.Champion("Karthus");
@@ -70,30 +67,20 @@ internal static class ChampionsKarthusToMalzaharTests
         var walls = Effects(sim, start, "Karthus_Base_W_Wall.troy");
         That(walls.Count == 1, $"One wall is sent to an ally, not {walls.Count}.");
         var wall = walls[0].Data;
-        That(wall.BindNetID != 0 && wall.TargetNetID != 0 && wall.BindNetID != wall.TargetNetID, "The wall links two units.");
-        var ends = new[] { wall.BindNetID, wall.TargetNetID }.Select(id => Game.ObjectManager.GetObjectById(id)!).ToArray();
+        // Bound to nothing: tied to hidden units, the client drew it on Karthus.
+        That(wall.BindNetID == 0 && wall.TargetNetID == 0, "The wall is placed by position.");
         float width = w.Data.Effect2Amount[1];
         var wanted = new[] { Spot + new Vector2(600, -width / 2), Spot + new Vector2(600, width / 2) };
-        That(wanted.All(point => ends.Any(end => Vector2.Distance(end.Position, point) < 20)),
-            $"The wall's ends are {width} apart: {ends[0].Position} and {ends[1].Position}.");
-        That(new[] { wall.BindNetID, wall.TargetNetID }.All(id => sim.Log.Take(walls[0].Index).Any(s => Creates(s.Packet, id))),
-            "Both ends exist before the wall.");
-
+        var ends = new[] { World(wall.PositionX, wall.PositionZ), World(wall.TargetPositionX, wall.TargetPositionZ) };
+        That(wanted.All(point => ends.Any(end => Vector2.Distance(end, point) < 20)),
+            $"The wall's ends are {width} apart: {ends[0]} and {ends[1]}.");
         var posts = Effects(sim, start, "Karthus_Base_W_Post.troy");
-        That(posts.Count == 2 && posts.Select(p => p.Data.BindNetID).Order().SequenceEqual(
-            new[] { wall.BindNetID, wall.TargetNetID }.Order()), "A post on each end of the wall.");
+        That(posts.Count == 2 && wanted.All(point => posts.Any(p => Vector2.Distance(World(p.Data.PositionX, p.Data.PositionZ), point) < 20)),
+            "A post on each end of the wall.");
         sim.Run(3.5f);
         That(!Killed(sim, walls[0]), "The wall stands for its duration.");
-        // Terrain pushes a hidden unit out; the client must never hear of it.
-        That(sim.Log.Skip(start).Select(s => s.Packet).OfType<WaypointGroup>().SelectMany(g => g.Movements)
-            .Where(m => m.TeleportNetID == wall.BindNetID || m.TeleportNetID == wall.TargetNetID)
-            .All(m => wanted.Any(p => Vector2.Distance(World(m.Waypoints[0].X, m.Waypoints[0].Y), p) < 20)),
-            "The client sees both ends where the wall is.");
         sim.Run(1.5f);
         That(Killed(sim, walls[0]) && posts.All(p => Killed(sim, p)), "Wall and posts are removed.");
-        That(Game.ObjectManager.GetObjectById(wall.BindNetID) is null or AttackableUnit { Stats.IsDead: true }
-            && Game.ObjectManager.GetObjectById(wall.TargetNetID) is null or AttackableUnit { Stats.IsDead: true },
-            "The hidden units are gone.");
     }
 
     private static void KassadinBladeGlowSitsOnTheHand()

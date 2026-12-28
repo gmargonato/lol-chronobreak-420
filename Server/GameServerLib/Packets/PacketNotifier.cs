@@ -272,6 +272,20 @@ namespace PacketDefinitions420
             };
         }
 
+        /// <summary>
+        /// The client reads the radius and the angle (radians) of a circle missile from the first two values of its
+        /// direction. With a real direction there it draws the missile in the centre of the circle.
+        /// </summary>
+        private static Vector3 ReplicatedDirection(SpellMissile m)
+        {
+            if (m is not SpellCircleMissile)
+            {
+                return m.Direction;
+            }
+            Vector2 arm = m.Position - m.Destination;
+            return new Vector3(arm.Length(), MathF.Atan2(arm.Y, arm.X), 0);
+        }
+
         public void NotifyMissileReplication(SpellMissile m, int userId = -1)
         {
             var misPacket = new MissileReplication
@@ -279,7 +293,7 @@ namespace PacketDefinitions420
                 SenderNetID = m.CastInfo.Missile.NetId,
                 Position = m.GetPosition3D(),
                 CasterPosition = m.CastInfo.Caster.GetPosition3D(),
-                Direction = m.Direction,
+                Direction = ReplicatedDirection(m),
                 Velocity = m.Direction * m.Speed,
                 StartPoint = m.StartPoint,
                 EndPoint = m.EndPoint,
@@ -1881,6 +1895,24 @@ namespace PacketDefinitions420
             {
                 _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_S2C);
             }
+        }
+
+        /// <summary>
+        /// Shows a charge count on a champion's spell button. For scripts that count the charges themselves.
+        /// </summary>
+        /// <param name="recharge">Seconds left until the next charge; 0 when full.</param>
+        /// <param name="rechargeTotal">Seconds one charge takes; 0 when full.</param>
+        public void NotifyS2C_AmmoUpdate(Champion champion, int slot, int current, int max, float recharge, float rechargeTotal)
+        {
+            _packetHandlerManager.SendPacket(champion.ClientId, new S2C_AmmoUpdate
+            {
+                SpellSlot = slot,
+                CurrentAmmo = current,
+                MaxAmmo = max,
+                AmmoRecharge = recharge,
+                AmmoRechargeTotalTime = rechargeTotal,
+                SenderNetID = champion.NetId
+            }, Channel.CHL_S2C);
         }
 
         public void NotifyS2C_AmmoUpdate(Spell spell)

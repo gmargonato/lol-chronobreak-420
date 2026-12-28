@@ -9,10 +9,12 @@ namespace Chronobreak.GameServer.Packets.PacketHandlers
     public class HandleSpawn : IPacketHandler<C2S_CharSelected>
     {
         private static ILog _logger = LoggerProvider.GetLogger();
+        private static readonly ILog _loadingLogger = LogManager.GetLogger("Chronobreak.GameServer.Loading");
 
         public bool HandlePacket(int userId, C2S_CharSelected req)
         {
             _logger.Debug("Spawning map");
+            _loadingLogger.Info("Spawning map & objects...");
 
             var userInfo = Game.PlayerManager.GetPeerInfo(userId);
             var players = Game.PlayerManager.GetPlayers(true);

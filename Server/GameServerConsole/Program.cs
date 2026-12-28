@@ -23,6 +23,7 @@ namespace Chronobreak.GameServerConsole
         private static ArgsOptions _parsedArgs;
         private static Config _config;
         private static Game _game;
+        private static ClientLogTailer _clientLogTailer;
         [DllImport("kernel32.dll")]
         private static extern IntPtr GetConsoleWindow();
 
@@ -85,8 +86,16 @@ namespace Chronobreak.GameServerConsole
                             game = new Newtonsoft.Json.Linq.JObject();
                             gameInfo["game"] = game;
                         }
+                        int configuredMap = (int?)game["map"] ?? 11;
                         game["map"] = _parsedArgs.MapOverride;
-                        _logger.Info($"Map: {_parsedArgs.MapOverride} (override)");
+                        if (_parsedArgs.MapOverride != configuredMap)
+                        {
+                            _logger.Info($"Map: {_parsedArgs.MapOverride} (override)");
+                        }
+                        else
+                        {
+                            _logger.Info($"Map: {_parsedArgs.MapOverride}");
+                        }
                     }
                     if (!string.IsNullOrWhiteSpace(_parsedArgs.ContentPathOverride))
                     {
@@ -99,6 +108,12 @@ namespace Chronobreak.GameServerConsole
                         _logger.Info($"Content: {_parsedArgs.ContentPathOverride} (override)");
                     }
                     _parsedArgs.GameInfoJson = gameInfo.ToString();
+                }
+                int effectiveMap = (int?)Newtonsoft.Json.Linq.JObject.Parse(_parsedArgs.GameInfoJson)["game"]?["map"] ?? 11;
+                if (effectiveMap == 1)
+                {
+                    // Map 1 (old Summoner's Rift) is retired/disabled; Map 11 is the supported default.
+                    throw new ArgumentException("Map 1 (old Summoner's Rift) is disabled. Use Map 11.");
                 }
                 _config = new Config(_parsedArgs.GameInfoJson);
             }
@@ -177,12 +192,30 @@ namespace Chronobreak.GameServerConsole
                 }
                 try
                 {
+                    // Switches Ashe's E indicator to a global line skillshot.
+                    AsheClientFiles.Sync(configGameServerSettings.ClientLocation);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    _logger.Warn("Could not update Ashe's E indicator in the client. " + ex.Message);
+                }
+                try
+                {
                     // Fixes Blue and Red buff floor ring sizes and removes per-champion scaling.
                     BuffVisualClientFiles.Sync(configGameServerSettings.ClientLocation);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
                     _logger.Warn("Could not sync buff floor visuals in the client. " + ex.Message);
+                }
+                try
+                {
+                    // Lux's E recast and range ring, Amumu's Q charges and Katarina's W daggers.
+                    ChampionClientFiles.Sync(configGameServerSettings.ClientLocation);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    _logger.Warn("Could not update Lux's, Amumu's and Katarina's spells in the client. " + ex.Message);
                 }
                 LaunchClient(_parsedArgs, configGameServerSettings.ClientLocation);
             }
@@ -276,12 +309,34 @@ namespace Chronobreak.GameServerConsole
 
             _logger.Info("Launching League of Legends...");
 
+            var launchTime = DateTime.Now;
             leagueProcess.Start();
+
+            try
+            {
+                var logsDir = ClientLogTailer.FindLogsDirectory(leaguePath);
+                if (logsDir != null)
+                {
+                    _clientLogTailer = new ClientLogTailer(logsDir, launchTime, leagueProcess);
+                    _clientLogTailer.Start();
+                    Game.OnMatchStarted += () => _clientLogTailer?.StopAfterDelay(TimeSpan.FromSeconds(2));
+                    AppDomain.CurrentDomain.ProcessExit += (_, _) => _clientLogTailer?.Dispose();
+                }
+                else
+                {
+                    _logger.Warn("Could not locate Client Logs\\Game - R3d Logs folder; live client loading output is disabled.");
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn($"Could not start client log tailer: {ex.Message}");
+            }
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
                 WindowsConsoleCloseDetection.SetCloseHandler((_) =>
                 {
+                    _clientLogTailer?.Stop();
                     if (!leagueProcess.HasExited)
                     {
                         leagueProcess.Kill();

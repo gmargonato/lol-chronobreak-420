@@ -143,6 +143,8 @@ public partial class Spell : IEventSource
             var cd = GetByLevel(Data.Cooldown, level);
             if (Script.MetaData.CooldownIsAffectedByCDR)
                 cd *= 1 - Caster.Stats.CooldownReduction.Total;
+            if (IsChampionAbility)
+                cd = MathF.Min(cd, MaxAbilityCooldown);
             return cd;
         }
         return 0.01f; //HACK: Due to Riot sending double spell cast packets for some items

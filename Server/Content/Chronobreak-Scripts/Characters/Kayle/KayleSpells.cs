@@ -265,12 +265,12 @@ namespace Buffs
             SetInvulnerable(owner, true);
             if (attacker == owner)
             {
-                SpellEffectCreate(out var created, out _, "eyeforaneye_self.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, target, default, default, false, default, default, false, false);
+                SpellEffectCreate(out var created, out _, "eyeforaneye_self.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, "C_BUFFBONE_GLB_CENTER_LOC", default, target, "C_BUFFBONE_GLB_CENTER_LOC", default, false, default, default, false, false);
                 self = created;
             }
             else
             {
-                SpellEffectCreate(out var created, out _, "eyeforaneye_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, target, default, default, false, default, default, false, false);
+                SpellEffectCreate(out var created, out _, "eyeforaneye_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, "C_BUFFBONE_GLB_CENTER_LOC", default, target, "C_BUFFBONE_GLB_CENTER_LOC", default, false, default, default, false, false);
                 castFx = created;
             }
         }

@@ -550,7 +550,7 @@ namespace Buffs
                 TeamId.TEAM_UNKNOWN, default, default, false, default, default, pos, default, default, pos,
                 true, false, false, false, false);
             SpellEffectCreate(out zoneFx, out _, "AlzaharVoidPortal_flat.troy", default, team, 200, 0,
-                TeamId.TEAM_UNKNOWN, default, default, false, owner, default, default, owner, default, default,
+                TeamId.TEAM_UNKNOWN, default, default, false, default, default, pos, default, default, pos,
                 false, false, false, false, false);
             lastTick = GetGameTime();
             TickZone();

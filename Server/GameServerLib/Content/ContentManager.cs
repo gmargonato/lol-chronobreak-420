@@ -615,7 +615,9 @@ internal class ContentManager
         ReadMapINIData(toReturnMapData.UnpurchasableItemList, contentFile, "UnpurchasableItemList", "Item");
         ReadMapINIData(toReturnMapData.UnpurchasableItemList, contentFile, $"UnpurchasableItemList_{Game.Config.GameConfig.GameMode.ToUpperInvariant()}", "Item");
 
-        bool useMapRespawnRate = mapId == 1 && !File.Exists($"{MapPath}/DeathTimes.ini");
+        // Map 1 (old Summoner's Rift) is disabled; Map 11 always provides DeathTimes.ini.
+        // bool useMapRespawnRate = mapId == 1 && !File.Exists($"{MapPath}/DeathTimes.ini");
+        const bool useMapRespawnRate = false;
         if (!useMapRespawnRate)
         {
             contentFile = new($"{MapPath}/DeathTimes.ini");

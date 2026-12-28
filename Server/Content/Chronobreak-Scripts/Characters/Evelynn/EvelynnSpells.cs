@@ -132,8 +132,7 @@ namespace Spells
             }
             EffectEmitter[] fx =
             {
-                new("evelynn_q_mis.troy", owner, bindObj: missile, position: missile.Position, orientation: missile.Direction),
-                new("Evelynn_HateSpike.troy", owner, bindObj: missile, position: missile.Position, orientation: missile.Direction),
+                new("Evelynn_Q_mis.troy", owner, bindObj: missile, position: missile.Position, orientation: missile.Direction, flags: GameServerCore.Enums.FXFlags.BindDirection),
             };
             EvelynnKit.SpikeFx[missile.NetId] = fx;
             SpecialEffectService.SpawnFx(fx, owner.NetId);
@@ -163,10 +162,8 @@ namespace Spells
         public override void OnMissileEnd(SpellMissile missile)
         {
             EvelynnKit.SpikeHits.Remove(missile.NetId);
-            if (EvelynnKit.SpikeFx.Remove(missile.NetId, out EffectEmitter[] fx))
-            {
-                SpecialEffectService.KillFx(fx);
-            }
+            // The spikes last 1 s and the missile 0.3 s: they end on their own instead of being cut off with it.
+            EvelynnKit.SpikeFx.Remove(missile.NetId);
         }
     }
 
