@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using GameServerCore.Enums;
+using Chronobreak.GameServer.API;
 using Chronobreak.GameServer.Content;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using Chronobreak.GameServer.GameObjects.SpellNS;
@@ -137,6 +138,11 @@ namespace Chronobreak.GameServer.Inventory
 
             }
 
+            ActivateItemScript(item);
+        }
+
+        private void ActivateItemScript(ItemData item)
+        {
             //Checks if the item's script was already loaded before
             if (!ItemScripts.ContainsKey(item.Id))
             {
@@ -175,6 +181,87 @@ namespace Chronobreak.GameServer.Inventory
                     _logger.Error(null, e);
                 }
             }
+        }
+
+        /// <summary>
+        /// Deactivates all active item passive scripts and removes their event listeners without removing the items.
+        /// Used before purging buffs and rebuilding stats during a mid-game champion swap.
+        /// </summary>
+        internal void DeactivateItemScripts()
+        {
+            ClearUndoHistory();
+            foreach (var script in ItemScripts.Values)
+            {
+                try
+                {
+                    script.OnDeactivate(Owner);
+                }
+                catch (Exception e)
+                {
+                    _logger.Error(null, e);
+                }
+                ApiEventManager.RemoveAllListenersForOwner(script);
+            }
+            ItemScripts.Clear();
+        }
+
+        /// <summary>
+        /// Force-removes all base inventory items matching any of the specified item IDs.
+        /// </summary>
+        internal void RemoveBaseItemsByIds(params int[] itemIds)
+        {
+            for (byte slot = 0; slot < BASE_INVENTORY_SIZE; slot++)
+            {
+                var item = Items[slot];
+                if (item is not null && Array.IndexOf(itemIds, item.ItemData.Id) >= 0)
+                {
+                    RemoveItem(slot, item.StackCount, force: true);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Re-applies stat modifiers for all items currently held in base inventory slots (0..6) without activating scripts.
+        /// </summary>
+        internal void ReapplyBaseItemStats()
+        {
+            for (byte slot = 0; slot < BASE_INVENTORY_SIZE; slot++)
+            {
+                var item = Items[slot];
+                if (item is null)
+                {
+                    continue;
+                }
+
+                Owner.AddStatModifier(item.ItemData);
+            }
+        }
+
+        /// <summary>
+        /// Activates passive scripts for all items currently held in base inventory slots (0..6).
+        /// </summary>
+        internal void ActivateBaseItemScripts()
+        {
+            for (byte slot = 0; slot < BASE_INVENTORY_SIZE; slot++)
+            {
+                var item = Items[slot];
+                if (item is null)
+                {
+                    continue;
+                }
+
+                ActivateItemScript(item.ItemData);
+            }
+        }
+
+        /// <summary>
+        /// Re-applies stat modifiers and passive scripts for all items currently held in base inventory slots (0..6),
+        /// preserving existing active-item spell slots and cooldowns.
+        /// </summary>
+        internal void ReapplyBaseItems()
+        {
+            ReapplyBaseItemStats();
+            ActivateBaseItemScripts();
         }
 
         /// <summary>
@@ -848,7 +935,7 @@ namespace Chronobreak.GameServer.Inventory
                         }
                     }
                 }
-                Owner.GoldOwner.AddGold(lastState.AmountSpent, false);
+                Owner.GoldOwner.AddGold(lastState.AmountSpent, false, applyPacingBonus: false);
                 return true;
             }
             return false;
@@ -866,7 +953,7 @@ namespace Chronobreak.GameServer.Inventory
             {
                 _trinketSoldAtSeconds = Game.Time.GameTime / 1000f;
             }
-            Owner.GoldOwner.AddGold(sellPrice, false);
+            Owner.GoldOwner.AddGold(sellPrice, false, applyPacingBonus: false);
             RemoveItem(GetItemSlot(item));
             if (ContentManager.GameFeatures.HasFlag(GameFeatures.ItemUndo))
             {

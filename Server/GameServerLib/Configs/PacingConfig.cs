@@ -27,11 +27,14 @@ public sealed class PacingConfig
     public float? FirstBaronSeconds { get; private init; }
     public float? PassiveGoldStartSeconds { get; private init; }
 
+    /// <summary>Extra earned gold from every source (50 = +50%). Excludes starting gold, item undo, and item sell.</summary>
+    public float GoldBonusPercent { get; private init; }
     /// <summary>Extra experience from every source (25 = +25%).</summary>
     public float XpBonusPercent { get; private init; }
     /// <summary>Total lane minion experience when 2 or more champions share it (130 = two champions get 65% each).</summary>
     public float SharedMinionPercent { get; private init; } = 100f;
 
+    internal float GoldMultiplier => 1f + GoldBonusPercent / 100f;
     internal float XpMultiplier => 1f + XpBonusPercent / 100f;
 
     /// <summary>Map script timers, no experience bonus.</summary>
@@ -44,7 +47,9 @@ public sealed class PacingConfig
         {
             return Default;
         }
-        float? Timer(string key) => map is 1 or 11 && s.Value<float?>(key) is { } v ? Math.Max(0f, v) : null;
+        // Map 1 (old Summoner's Rift) is disabled; only Map 11 uses Summoner's Rift pacing timers.
+        float? Timer(string key) => map == 11 && s.Value<float?>(key) is { } v ? Math.Max(0f, v) : null;
+        var gold = s["gold"] as JObject;
         var xp = s["xp"] as JObject;
         var config = new PacingConfig
         {
@@ -55,6 +60,7 @@ public sealed class PacingConfig
             FirstDragonSeconds = Timer("firstDragonSeconds"),
             FirstBaronSeconds = Timer("firstBaronSeconds"),
             PassiveGoldStartSeconds = Timer("passiveGoldStartSeconds"),
+            GoldBonusPercent = Math.Max(-100f, gold?.Value<float?>("bonusPercent") ?? 0f),
             XpBonusPercent = Math.Max(-100f, xp?.Value<float?>("bonusPercent") ?? 0f),
             SharedMinionPercent = Math.Max(0f, xp?.Value<float?>("sharedMinionPercent") ?? 100f),
         };
@@ -84,6 +90,6 @@ public sealed class PacingConfig
         static string T(float? v) => v is { } s ? $"{s:0.#}s" : "map default";
         return $"minions {T(FirstMinionsSeconds)}, buffs {T(FirstBuffsSeconds)}, small camps {T(FirstSmallCampsSeconds)}, " +
                $"dragon {T(FirstDragonSeconds)}, baron {T(FirstBaronSeconds)}, passive gold {T(PassiveGoldStartSeconds)}, " +
-               $"XP {XpBonusPercent:+0.#;-0.#;0}%, shared minion XP {SharedMinionPercent:0.#}%";
+               $"gold {GoldBonusPercent:+0.#;-0.#;0}%, XP {XpBonusPercent:+0.#;-0.#;0}%, shared minion XP {SharedMinionPercent:0.#}%";
     }
 }

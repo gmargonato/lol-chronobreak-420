@@ -4,6 +4,7 @@ using System.Numerics;
 using GameServerCore.Enums;
 using GameServerCore.NetInfo;
 using Chronobreak.GameServer.Scripting.CSharp;
+using Chronobreak.GameServer.Scripting.CSharp.Converted;
 using LeaguePackets.Game.Events;
 using Chronobreak.GameServer.API;
 using Chronobreak.GameServer.Content;
@@ -251,9 +252,13 @@ public class Champion : ObjAIBase, IExperienceOwner
     private float _EXPTimer;
     private float _goldTimer;
     private bool _botBuffIconShown;
+    private ForcedMovement? _forcedMovement;
 
     internal override void Update()
     {
+        // Before the attack logic, so that a taunted champion does not start another attack on its old target.
+        (_forcedMovement ??= new(this)).Update();
+
         base.Update();
 
         BehaviourTree?.Update();
@@ -333,7 +338,7 @@ public class Champion : ObjAIBase, IExperienceOwner
 
         float parToRestore = 0;
         // TODO: Find a better way to do this, perhaps through scripts. Otherwise, make sure all types are accounted for.
-        if (Stats.PrimaryAbilityResourceType == PrimaryAbilityResourceType.MANA || Stats.PrimaryAbilityResourceType == PrimaryAbilityResourceType.Energy || Stats.PrimaryAbilityResourceType == PrimaryAbilityResourceType.Wind)
+        if (StartsWithFullResource)
         {
             parToRestore = Stats.ManaPoints.Total;
         }
@@ -687,5 +692,310 @@ public class Champion : ObjAIBase, IExperienceOwner
         {
             talent.Value.Script.OnUpdateStats();
         }
+    }
+
+    /// <summary>
+    /// Swaps this champion in-place to <paramref name="championModel"/> (with optional <paramref name="skinId"/>),
+    /// preserving level, XP, gold, items, position (or reviving at spawn if dead), KDA, and summoner spells while
+    /// refunding all skill points and restoring full HP/resource.
+    /// </summary>
+    public bool SwapChampion(string championModel, int skinId = 0, bool alreadyPreloaded = false)
+    {
+        var newCharData = ContentManager.GetCharData(championModel);
+        if (newCharData is null)
+        {
+            return false;
+        }
+
+        if (!alreadyPreloaded)
+        {
+            ContentManager.LoadChampionAssets(championModel, skinId);
+        }
+
+        if (Stats.IsDead || Stats.IsZombie)
+        {
+            Respawn();
+        }
+
+        // 1. Teardown old champion state, scripts, timers, buffs, missiles, regions, FX, and summons.
+        CancelActiveActionsAndSpells();
+        ResetTransientAIState();
+        Game.ObjectManager.StopTargeting(this);
+        _forcedMovement = null;
+        BBAvatarVars = LuaScriptEngine.NewTable();
+        EventHistory.Clear();
+        Game.CancelTimersForOwner(NetId);
+
+        void DespawnSummon(Minion summon)
+        {
+            summon.Buffs.RemoveAll(suppressReAdd: true);
+            summon.Stats.CurrentHealth = 0;
+            summon.Stats.IsDead = true;
+            Game.PacketNotifier?.NotifyNPC_Die_Broadcast(new DeathData
+            {
+                Unit = summon,
+                Killer = summon,
+                DamageType = DamageType.DAMAGE_TYPE_TRUE,
+                DamageSource = DamageSource.DAMAGE_SOURCE_INTERNALRAW
+            });
+            summon.SetToRemove();
+            Game.ObjectManager.RemoveObject(summon);
+        }
+
+        void PurgeOwnedObjects()
+        {
+            if (_lastPetSpawned is not null)
+            {
+                var pet = _lastPetSpawned;
+                SetPet(null);
+                DespawnSummon(pet);
+            }
+
+            foreach (var obj in Game.ObjectManager.GetObjects().Values.ToArray())
+            {
+                if (obj is Pet pet && pet.Owner == this)
+                {
+                    DespawnSummon(pet);
+                }
+                else if (obj is Minion minion && minion.Owner == this && !minion.IsPlacedWard)
+                {
+                    DespawnSummon(minion);
+                }
+                else if (obj is EffectEmitter fx && (fx.BindObject == this || fx.Caster == this))
+                {
+                    fx.SetToRemove();
+                    Game.ObjectManager.RemoveObject(fx);
+                }
+                else if (obj is Chronobreak.GameServer.GameObjects.SpellNS.Missile.SpellMissile missile && missile.CastInfo.Caster == this)
+                {
+                    missile.SetToRemoveBlocked();
+                    Game.ObjectManager.RemoveObject(missile);
+                }
+                else if (obj is Region region && (region.CollisionUnit == this || region.VisionTarget == this))
+                {
+                    region.SetToRemove();
+                    Game.ObjectManager.RemoveObject(region);
+                }
+            }
+        }
+
+        void PurgeSourcedBuffsOnOthers()
+        {
+            foreach (var obj in Game.ObjectManager.GetObjects().Values.ToArray())
+            {
+                if (obj is AttackableUnit unit && unit != this)
+                {
+                    unit.Buffs.RemoveBySource(this);
+                }
+            }
+        }
+
+        PurgeOwnedObjects();
+        PurgeSourcedBuffsOnOthers();
+
+        ItemInventory.DeactivateItemScripts();
+        TalentInventory.Deactivate();
+        DeactivateCharacterScriptsAndSpells();
+        Buffs.RemoveAll(suppressReAdd: true);
+
+        // Second pass catches any stray FX, minions, missiles, regions, or buffs applied during OnDeactivate hooks.
+        PurgeSourcedBuffsOnOthers();
+        PurgeOwnedObjects();
+
+        // Purge champion-specific items (Viktor Hex Core family).
+        ItemInventory.RemoveBaseItemsByIds(3200, 3196, 3197, 3198);
+
+        ResetComponents();
+        ResetShieldsAndStatus();
+        ResetVisualsForSwap();
+        if (Game.PacketNotifier is not null && ClientInfo is not null && ClientId >= 0)
+        {
+            TintScreen(false, 0f, new GameServerCore.Content.Color());
+        }
+        EvolutionState = new();
+        ApiEventManager.PublishChampionSwap(this);
+
+        // 2. Rebuild core champion identity and base stats (no script side-effects yet).
+        Model = championModel;
+        SkinID = skinId;
+        ClientInfo?.SetSkin(skinId);
+        CharData = newCharData;
+
+        CollisionRadius = CharData.GameplayCollisionRadius;
+        PathfindingRadius = CharData.PathfindingCollisionRadius > 0 ? CharData.PathfindingCollisionRadius : 40;
+        IsMelee = CharData.IsMelee;
+
+        Stats = new Stats(CharData);
+        Stats.PerceptionRange.BaseValue = 1200;
+        float ambientGold = GlobalData.ChampionVariables.AmbientGoldAmount;
+        float ambientInterval = GlobalData.ChampionVariables.AmbientGoldInterval;
+        Stats.GoldPerSecond.BaseValue = ambientGold / ambientInterval;
+        Stats.SetSpellEnabled((byte)SpellSlotType.BluePillSlot, true);
+        Stats.SetSummonerSpellEnabled(0, true);
+        Stats.SetSummonerSpellEnabled(1, true);
+
+        for (int slot = (int)SpellSlotType.SummonerSpellSlots; slot < (int)SpellSlotType.SummonerSpellSlots + 2; slot++)
+        {
+            if (Spells[slot] is { } summoner)
+            {
+                summoner.Sealed = false;
+                Stats.SetSummonerSpellEnabled((byte)(slot - (int)SpellSlotType.SummonerSpellSlots), true);
+            }
+        }
+        for (int slot = (int)SpellSlotType.InventorySlots; slot <= (int)SpellSlotType.BluePillSlot; slot++)
+        {
+            if (Spells[slot] is { } itemSpell)
+            {
+                itemSpell.Sealed = false;
+                bool hasItem = slot == (int)SpellSlotType.BluePillSlot
+                    || ItemInventory.GetItem((byte)(slot - (int)SpellSlotType.InventorySlots)) is not null;
+                if (hasItem)
+                {
+                    Stats.SetSpellEnabled((byte)slot, true);
+                }
+            }
+        }
+
+        // Re-apply default status flags onto the newly constructed Stats.ActionState.
+        SetStatus(
+            StatusFlags.CanAttack | StatusFlags.CanCast |
+            StatusFlags.CanMove | StatusFlags.CanMoveEver |
+            StatusFlags.Targetable, true
+        );
+
+        if (Experience.Level > 1)
+        {
+            Stats.LevelUp(1, Experience.Level - 1);
+        }
+
+        if (RuneList is not null)
+        {
+            foreach (var rune in RuneList.Runes)
+            {
+                if (ContentManager.GetItemData((int)rune.Value) is { } runeItem)
+                {
+                    AddStatModifier(runeItem);
+                }
+            }
+        }
+
+        ItemInventory.ReapplyBaseItemStats();
+
+        // 3. Swap model/package on connected LoL 4.20 clients BEFORE activating new scripts/buffs/FX.
+        if (Game.PacketNotifier is not null)
+        {
+            if (!alreadyPreloaded)
+            {
+                Game.PacketNotifier.NotifyS2C_PreloadCharacterData(Model, SkinID);
+                foreach (string form in ContentManager.GetChampionFormModels(Model))
+                {
+                    Game.PacketNotifier.NotifyS2C_PreloadCharacterData(form, SkinID);
+                }
+            }
+            Game.PacketNotifier.NotifyS2C_PopAllCharacterData(this);
+            Game.PacketNotifier.NotifyS2C_ChangeCharacterData(
+                this,
+                Model,
+                modelOnly: false,
+                overrideSpells: true,
+                replaceCharacterPackage: true
+            );
+            Game.PacketNotifier.NotifyS2C_ChangeCharacterVoice(this, Model);
+            Game.PacketNotifier.NotifyS2C_UnitSetPARType(this, (byte)Stats.PrimaryAbilityResourceType);
+        }
+
+        // 4. Rebuild spells and activate new scripts now that the client has the new model & package.
+        RebuildCharacterSpells();
+        Experience.SpellTrainingPoints.ResetTo((byte)Experience.Level);
+
+        ItemInventory.ActivateBaseItemScripts();
+        TalentInventory?.Activate(this);
+
+        LoadCharScript(Spells.Passive);
+        try
+        {
+            CharScript.OnActivate();
+        }
+        catch (Exception e)
+        {
+            _logger.Error(null, e);
+        }
+        if (CharScript is CCharScript cCharScript)
+        {
+            try
+            {
+                cCharScript.SetVarsByLevel();
+            }
+            catch (Exception e)
+            {
+                _logger.Error(null, e);
+            }
+        }
+
+        // Apply any immediate stat modifiers from newly activated CharScript / buff passives before restoring HP/PAR.
+        Stats.SaveStatState();
+        Stats.ResetToPermanent();
+        OnUpdateStats();
+        Stats.RestoreStatState();
+
+        Stats.CurrentHealth = Stats.HealthPoints.Total;
+        Stats.CurrentMana = Stats.PrimaryAbilityResourceType
+            is PrimaryAbilityResourceType.MANA
+            or PrimaryAbilityResourceType.Energy
+            or PrimaryAbilityResourceType.Wind
+            ? Stats.ManaPoints.Total
+            : 0;
+
+        Replication = new ReplicationHero(this);
+
+        // 5. Final HUD spell-slot and reliable full-replication sync.
+        if (Game.PacketNotifier is not null)
+        {
+            if (ClientInfo is not null && ClientId >= 0)
+            {
+                for (int slot = 0; slot < 4; slot++)
+                {
+                    var spell = Spells[slot];
+                    if (spell is null)
+                    {
+                        continue;
+                    }
+
+                    Game.PacketNotifier.NotifyChangeSlotSpellData(
+                        ClientId,
+                        this,
+                        slot,
+                        ChangeSlotSpellDataType.SpellName,
+                        isSummonerSpell: false,
+                        newName: spell.SpellName
+                    );
+                    Game.PacketNotifier.NotifyChangeSlotSpellData(
+                        ClientId,
+                        this,
+                        slot,
+                        ChangeSlotSpellDataType.IconIndex,
+                        isSummonerSpell: false,
+                        newIconIndex: spell.IconIndex
+                    );
+                    Game.PacketNotifier.NotifyS2C_SetSpellData(ClientId, NetId, spell.SpellName, slot);
+                    Game.PacketNotifier.NotifyS2C_SetSpellLevel(ClientId, NetId, slot, spell.Level);
+                    Game.PacketNotifier.NotifyCHAR_SetCooldown(this, slot, 0, 0, ClientId);
+                }
+
+                Game.PacketNotifier.NotifyNPC_UpgradeSpellAns(
+                    ClientId,
+                    NetId,
+                    0,
+                    Spells[0]?.Level ?? 0,
+                    Experience.SpellTrainingPoints.TrainingPoints
+                );
+            }
+
+            Replication.Update();
+            Game.PacketNotifier.NotifyOnReplication(this, partial: false, reliable: true);
+            Replication.MarkAsUnchanged();
+        }
+
+        return true;
     }
 }

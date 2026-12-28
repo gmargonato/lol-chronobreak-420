@@ -151,6 +151,10 @@ internal static class WireTests
         That(back.Bounced, "A returning missile is marked as bounced.");
         Agrees(back, "Returning line missile");
         That(missile.TimeSinceCreation >= age + 0.29f, "The server still counts a returning missile's age from its launch.");
+        missile.Speed = 900;
+        var slowed = Resend(missile);
+        That(slowed.Speed == 900 && Math.Abs(new Vector2(slowed.Velocity.X, slowed.Velocity.Z).Length() - 900) < 1,
+            $"A missile whose speed a script set is described at that speed, not {slowed.Speed}.");
     }
 
     /// <summary>Instant spells whose missile is a second spell with its own wind-up, as in Riot's scripts.</summary>
@@ -173,13 +177,14 @@ internal static class WireTests
             spell.TryCast(dummy, dummy.Position3D, dummy.Position3D);
             sim.Run(windup + 0.2f);
             var sent = sim.About(unit, start);
-            // The last answer is the child's, the one before it the pressed spell's.
-            int answer = sent.FindLastIndex(p => p.Kind.StartsWith("CastSpellAns"));
+            // Only the pressed spell is answered; the missile spell it casts is seen as its missile.
+            int answer = sent.FindIndex(p => p.Kind.StartsWith("CastSpellAns"));
             int launch = sent.FindIndex(p => p.Kind.StartsWith("Missile"));
             int halt = sent.FindIndex(p => p.Kind == "Path:stop");
-            That(Count(sent, "CastSpellAns") == 2 && halt >= 0 && halt < answer && launch > answer
+            That(Count(sent, "CastSpellAns") == 1 && sent[answer].Kind == $"CastSpellAns(slot={slot})"
+                && Count(sent, "Missile") == 1 && halt >= 0 && halt < launch && launch > answer
                 && Math.Abs((sent[launch].Tick - tick) / 60f - windup) < 0.05f,
-                $"{spell.Name}: the caster stops, winds up {windup} s and only then launches.\n{sim.Dump(unit, start)}");
+                $"{spell.Name}: one answer, the caster stops, winds up {windup} s and only then launches one missile.\n{sim.Dump(unit, start)}");
         }
     }
 

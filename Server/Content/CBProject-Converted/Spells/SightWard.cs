@@ -125,21 +125,6 @@ namespace Buffs
                 IncPAR(owner, -1, PrimaryAbilityResourceType.Shield);
             }
         }
-        public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
-        {
-            // Any hit counts, even below 1 damage: a fraction would leave the ward alive showing 0 health.
-            if (damageAmount > 0 && attacker is not BaseTurret)
-            {
-                if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK)
-                {
-                    damageAmount = 0;
-                }
-                else
-                {
-                    damageAmount = 1;
-                }
-            }
-        }
         public override float OnHeal(float health)
         {
             float returnValue = 0;

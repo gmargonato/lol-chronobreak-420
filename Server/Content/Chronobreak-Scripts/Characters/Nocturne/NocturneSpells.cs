@@ -6,7 +6,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using GameServerCore;
-using Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
@@ -29,8 +28,13 @@ namespace Spells
 
         public static readonly Dictionary<uint, List<TrailNode>> DuskTrails = new();
 
-        public static bool IsBuilding(AttackableUnit unit) =>
-            unit is BaseTurret || unit is ObjBuilding;
+        static NocturneKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => DuskTrails.Remove(c.NetId);
+        }
+
+        public static bool IsStructureOrWard(AttackableUnit unit) =>
+            ApiFunctionManager.IsStructure(unit) || ApiFunctionManager.IsWard(unit);
 
         public static float GetBonusAD(ObjAIBase unit) =>
             Math.Max(0f, GetTotalAttackDamage(unit) - GetBaseAttackDamage(unit));
@@ -111,7 +115,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Stats.IsDead || NocturneKit.IsBuilding(target))
+            if (target.Stats.IsDead || NocturneKit.IsStructureOrWard(target))
             {
                 return;
             }
@@ -119,7 +123,7 @@ namespace Spells
             float heal = NocturneKit.GetUmbraHealPerTarget(owner);
             foreach (AttackableUnit unit in GetUnitsInArea(owner, GetUnitPosition(owner), 360f, NocturneKit.Enemies, default, true))
             {
-                if (unit.Stats.IsDead || NocturneKit.IsBuilding(unit))
+                if (unit.Stats.IsDead || NocturneKit.IsStructureOrWard(unit))
                 {
                     continue;
                 }
@@ -143,6 +147,8 @@ namespace Spells
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
+            // The data flags carry AlwaysSelf, which left the bolt unable to hit anyone but Nocturne.
+            OverrideFlags = NocturneKit.Enemies,
         };
 
         public override void SelfExecute()
@@ -163,7 +169,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Stats.IsDead || NocturneKit.IsBuilding(target))
+            if (target.Stats.IsDead || NocturneKit.IsStructureOrWard(target))
             {
                 return;
             }
@@ -262,6 +268,8 @@ namespace Spells
             CastingBreaksStealth = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
+            // The strike lands, and breaks the shield, when the dash arrives.
+            DoesntBreakShields = true,
         };
 
         public override bool CanCast() => GetCanMove(owner) && GetCanCast(owner);
@@ -385,7 +393,8 @@ namespace Buffs
 
         public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            if (willRemove)
+            // As Sivir's Spell Shield: attacks go through; the attack damage of a spell (Parrrley) does not.
+            if (willRemove && (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || Spell.Landing != null))
             {
                 damageAmount = 0f;
             }
@@ -406,11 +415,14 @@ namespace Buffs
             willRemove = true;
         }
 
-        public override void OnUpdateStats()
+        // Every tick (not with the slower stat update), so the shield is gone right after the blocked spell.
+        public override void OnUpdateActions()
         {
             if (willRemove)
             {
                 var noc = (ObjAIBase)owner;
+                SpellEffectCreate(out _, out _, "nocturne_shroudofDarkness_shield.troy", default, GetTeamID_CS(noc), 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, noc, false, noc, default, default, noc, default, default, true);
                 int rank = Math.Clamp(noc.Spells.W.Level, 1, 5);
                 float bonusAs = noc.Spells.W.Data.Effect1Amount[rank] / 100f;
                 AddBuff(noc, noc, new NocturneShroudofDarknessBuff(bonusAs), 1, 1, 5f,
@@ -440,7 +452,9 @@ namespace Buffs
         private readonly float tickDamage;
         private readonly float fearDuration;
         private float lastTick;
+        private float leash;
         private bool broken;
+        private EffectEmitter beam;
 
         public NocturneUnspeakableHorror(float tickDamage = 12.5f, float fearDuration = 1f)
         {
@@ -458,13 +472,17 @@ namespace Buffs
         public override void OnActivate()
         {
             lastTick = GetTime();
+            // 465 range leash, or a little past where the tether was taken when cast from the edge of its range.
+            leash = Math.Max(465f, DistanceBetweenObjects(attacker, owner) + 40f);
+            SpellEffectCreate(out beam, out _, "NocturneUnspeakableHorror_beam.troy", default, GetTeamID_CS(attacker), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, default, false, attacker, default, default, owner, default, default, false);
             ApplyDamage(attacker, owner, tickDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_PERIODIC,
                 1, 0, 0, false, false, attacker);
         }
 
         public override void OnUpdateActions()
         {
-            if (attacker == null || attacker.Stats.IsDead || owner.Stats.IsDead || DistanceBetweenObjects(attacker, owner) > 525f)
+            if (attacker == null || attacker.Stats.IsDead || owner.Stats.IsDead || DistanceBetweenObjects(attacker, owner) > leash)
             {
                 broken = true;
                 SpellEffectCreate(out _, out _, "NocturneUnspeakableHorror_break.troy", default, GetTeamID_CS(owner),
@@ -482,8 +500,10 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
+            if (beam != null) SpellEffectRemove(beam);
             if (expired && !broken && attacker != null && !attacker.Stats.IsDead && !owner.Stats.IsDead)
             {
+                BreakSpellShields(owner);
                 AddBuff(attacker, owner, new NocturneUnspeakableHorrorFear(), 1, 1, fearDuration,
                     BuffAddType.REPLACE_EXISTING, BuffType.FEAR, 0, true, false, false);
             }
@@ -586,7 +606,7 @@ namespace Buffs
 
         public override bool OnAllowAdd(ObjAIBase attacker, BuffType type, string scriptName, int maxStack, ref float duration)
         {
-            return type is not (BuffType.SNARE or BuffType.CHARM or BuffType.SLOW or BuffType.FEAR
+            return type is not (BuffType.KNOCKUP or BuffType.KNOCKBACK or BuffType.FLEE or BuffType.POLYMORPH or BuffType.SNARE or BuffType.CHARM or BuffType.SLOW or BuffType.FEAR
                 or BuffType.SLEEP or BuffType.STUN or BuffType.TAUNT or BuffType.SUPPRESSION or BuffType.SILENCE);
         }
 
@@ -607,6 +627,13 @@ namespace Buffs
                 return;
             }
             float dist = DistanceBetweenObjects(owner, victim);
+            // A target that recalls or teleports out of Paranoia's reach ends the flight.
+            var rSpell = ((ObjAIBase)owner).Spells.R;
+            if (dist > rSpell.Data.Effect2Amount[Math.Clamp(rSpell.Level, 1, 3)] + 1000f)
+            {
+                SpellBuffRemoveCurrent(owner);
+                return;
+            }
             if (dist <= 150f)
             {
                 impacted = true;
@@ -694,7 +721,7 @@ namespace CharScripts
                 return;
             }
 
-            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.NocturneUmbraBlades)) > 0 && !Spells.NocturneKit.IsBuilding(target))
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.NocturneUmbraBlades)) > 0 && !Spells.NocturneKit.IsStructureOrWard(target))
             {
                 SpellBuffRemove(owner, nameof(Buffs.NocturneUmbraBlades), owner, 0);
                 umbraReadyAt = GetTime() + 10f;
@@ -706,7 +733,7 @@ namespace CharScripts
                 float cleaveDmg = GetTotalAttackDamage(owner) * 1.2f;
                 foreach (AttackableUnit unit in GetUnitsInArea(owner, GetUnitPosition(owner), 360f, Spells.NocturneKit.Enemies, default, true))
                 {
-                    if (unit == target || unit.Stats.IsDead || Spells.NocturneKit.IsBuilding(unit))
+                    if (unit == target || unit.Stats.IsDead || Spells.NocturneKit.IsStructureOrWard(unit))
                     {
                         continue;
                     }

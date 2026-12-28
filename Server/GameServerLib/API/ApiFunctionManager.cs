@@ -728,15 +728,21 @@ namespace Chronobreak.GameServer.API
         }
 
         /// <summary>
+        /// Makes connected clients load a character's assets, for a script that shows another champion's effects.
+        /// </summary>
+        public static void PreloadCharacter(string model, int skinId) =>
+            Game.PacketNotifier.NotifyS2C_PreloadCharacterData(model, skinId);
+
+        /// <summary>
         /// Creates a new instance of a GameScriptTimer with the specified arguments.
         /// </summary>
         /// <param name="duration">Time till the timer ends.</param>
         /// <param name="callback">Action to perform when the timer ends.</param>
         /// <returns>New GameScriptTimer instance.</returns>
         [Obsolete]
-        public static GameScriptTimer CreateTimer(float duration, Action callback, bool executeImmediately = true, bool repeat = false)
+        public static GameScriptTimer CreateTimer(float duration, Action callback, bool executeImmediately = true, bool repeat = false, uint? ownerNetId = null)
         {
-            var newTimer = new GameScriptTimer(duration, callback, executeImmediately, repeat);
+            var newTimer = new GameScriptTimer(duration, callback, executeImmediately, repeat, ownerNetId);
             Game.AddGameScriptTimer(newTimer);
 
             return newTimer;

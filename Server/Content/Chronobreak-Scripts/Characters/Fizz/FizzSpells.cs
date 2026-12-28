@@ -51,7 +51,7 @@ namespace Spells
 
             foreach (AttackableUnit unit in GetUnitsInArea(fizz, center, radius, Enemies, default, true))
             {
-                if (unit.Stats.IsDead || IsBuilding(unit))
+                if (unit.Stats.IsDead || IsBuilding(unit) || IsWard(unit))
                 {
                     continue;
                 }
@@ -90,6 +90,8 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            // Breaks spell shields when the dash arrives, not at the cast.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
@@ -115,17 +117,27 @@ namespace Spells
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true);
             owner.DashToLocation(dest.ToVector2(), 1450f, 0, false, false);
 
-            float physDmg = GetTotalAttackDamage(owner);
-            float magicDmg = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            // The hit lands when Fizz reaches the target, not on the key press.
+            ObjAIBase fizz = owner;
+            CreateTimer(Math.Min(len, 550f) / 1450f, () =>
+            {
+                if (fizz.Stats.IsDead || target.Stats.IsDead)
+                {
+                    return;
+                }
+                float physDmg = GetTotalAttackDamage(fizz);
+                float magicDmg = data.Effect1Amount[rank] + GetFlatMagicDamageMod(fizz) * data.Coefficient;
 
-            SpellEffectCreate(out _, out _, "Fizz_PiercingStrike_tar.troy", default, GetTeamID_CS(owner), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true);
+                SpellEffectCreate(out _, out _, "Fizz_PiercingStrike_tar.troy", default, GetTeamID_CS(fizz), 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, fizz, false, target, default, default, target, default, default, true);
 
-            // Physical portion triggers on-hit effects (including Seastone Trident passive/active).
-            ApplyDamage(owner, target, physDmg, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK,
-                1, 0, 0, false, true, owner);
-            ApplyDamage(owner, target, magicDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
-                1, 0, 0, false, false, owner);
+                BreakSpellShields(target);
+                // Physical portion triggers on-hit effects (including Seastone Trident passive/active).
+                ApplyDamage(fizz, target, physDmg, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK,
+                    1, 0, 0, false, true, fizz);
+                ApplyDamage(fizz, target, magicDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
+                    1, 0, 0, false, false, fizz);
+            }, false, false);
         }
     }
 
@@ -158,6 +170,8 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            // The slam breaks spell shields when it lands, not at the cast.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -175,6 +189,8 @@ namespace Spells
             FaceDirection(owner, dest);
             SpellEffectCreate(out _, out _, "Fizz_Jump_cas.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true);
+            // The data's Idle3 is a standing idle; each phase of Playful has its own Spell3 clip.
+            PlayAnimation("Spell3a", 0.75f, owner, false, true, false);
 
             owner.DashToLocation(dest.ToVector2(), 1100f, 0, false, false);
 
@@ -193,6 +209,7 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -212,39 +229,18 @@ namespace Spells
             delta.Y = 0;
             float dist = delta.Length();
 
-            // Mark Playful buff as recasted so it skips the large slow slam.
-            Buffs.FizzJump.MarkRecasted(owner.NetId);
+            float travelTime = Math.Max(0.15f, dist / 1200f);
+            // The hop keeps Fizz untargetable until he lands; ending Playful early skips its slam.
+            AddBuff(owner, owner, new Buffs.FizzJumpHop(dest, damage), 1, 1, travelTime,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             SpellBuffRemove(owner, nameof(Buffs.FizzJump), owner, 0);
+            PlayAnimation("Spell3d", 1f, owner, false, true, false);
 
             FaceDirection(owner, dest);
             if (dist > 1f)
             {
                 owner.DashToLocation(dest.ToVector2(), 1200f, 0, false, false);
             }
-
-            float travelTime = Math.Max(0.15f, dist / 1200f);
-            Vector3 landPos = dest;
-            ObjAIBase fizz = owner;
-            CreateTimer(travelTime, () =>
-            {
-                if (fizz.Stats.IsDead)
-                {
-                    return;
-                }
-                SpellEffectCreate(out _, out _, "Fizz_TrickSlamTwo.troy", default, GetTeamID_CS(fizz), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, fizz, false, default, default, landPos, default, default, landPos, true);
-                foreach (AttackableUnit unit in GetUnitsInArea(fizz, landPos, 270f, FizzKit.Enemies, default, true))
-                {
-                    if (unit.Stats.IsDead || FizzKit.IsBuilding(unit))
-                    {
-                        continue;
-                    }
-                    ApplyDamage(fizz, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                        1, 0, 0, false, false, fizz);
-                    SpellEffectCreate(out _, out _, "Fizz_TrickSlam_tar.troy", default, GetTeamID_CS(fizz), 10, 0,
-                        TeamId.TEAM_UNKNOWN, default, fizz, false, unit, default, default, unit, default, default, true);
-                }
-            }, false, false);
         }
     }
 
@@ -301,7 +297,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (attached || target is not Champion || target.Stats.IsDead)
+            if (attached || target is not Champion || target.Team == owner.Team || target.Stats.IsDead)
             {
                 return;
             }
@@ -311,7 +307,7 @@ namespace Spells
             float slow = -rData.Effect2Amount[rank] / 100f;
             float delay = rData.Effect3Amount[rank] > 0 ? rData.Effect3Amount[rank] : 1.5f;
 
-            AddBuff(owner, target, new Buffs.FizzMarinerDoomBomb(rank, slow), 1, 1, delay,
+            AddBuff(owner, target, new Buffs.FizzMarinerDoomBomb(rank, slow, delay), 1, 1, delay,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
 
             if (missileNetworkID != null)
@@ -331,7 +327,7 @@ namespace Spells
             float slow = -rData.Effect2Amount[rank] / 100f;
             float delay = rData.Effect3Amount[rank] > 0 ? rData.Effect3Amount[rank] : 1.5f;
 
-            AddBuff(owner, owner, new Buffs.FizzMarinerDoomGround(missileEndPosition, rank, slow), 1, 1, delay,
+            AddBuff(owner, owner, new Buffs.FizzMarinerDoomGround(missileEndPosition, rank, slow, delay), 1, 1, delay,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
     }
@@ -412,7 +408,7 @@ namespace Buffs
     {
         private readonly float flatTotal;
         private readonly float missingHpPct;
-        private float lastTick;
+        private float nextTick;
 
         public FizzSeastoneDot(float flatTotal = 30f, float missingHpPct = 0.04f)
         {
@@ -429,16 +425,30 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            lastTick = GetTime();
+            nextTick = GetTime() + 0.5f;
         }
 
         public override void OnUpdateActions()
         {
-            if (GetTime() - lastTick < 0.5f)
+            if (GetTime() < nextTick)
             {
                 return;
             }
-            lastTick = GetTime();
+            nextTick += 0.5f;
+            Tick();
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            // The sixth tick falls due on the frame the bleed ends.
+            if (expired && !owner.Stats.IsDead && GetTime() >= nextTick - 0.05f)
+            {
+                Tick();
+            }
+        }
+
+        private void Tick()
+        {
             float missingHp = Math.Max(0f, GetMaxHealth(owner) - owner.Stats.CurrentHealth);
             float total = flatTotal + missingHp * missingHpPct;
             if (owner is not Champion)
@@ -465,8 +475,6 @@ namespace Buffs
 
     public class FizzJump : BuffScript
     {
-        private static readonly HashSet<uint> Recasted = new();
-
         private readonly float damage;
         private readonly float slow;
         private readonly float cooldown;
@@ -478,8 +486,6 @@ namespace Buffs
             this.cooldown = cooldown;
         }
 
-        public static void MarkRecasted(uint netId) => Recasted.Add(netId);
-
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "FizzJump",
@@ -488,11 +494,13 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            Recasted.Remove(owner.NetId);
+            // Untargetable, not invulnerable: damage already on Fizz (Ignite, poisons) keeps ticking.
             SetTargetable(owner, false);
-            SetInvulnerable(owner, true);
             SetCanAttack(owner, false);
+            SetCanMove(owner, false);
             SetGhosted(owner, true);
+            // Perched on the trident once the hop's clip runs out.
+            OverrideAnimation("Idle1", "Spell3b", owner);
             SetSpell((ObjAIBase)owner, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.FizzJumpTwo));
             SetSlotSpellCooldownTimeVer2(0.05f, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, (ObjAIBase)owner, false);
         }
@@ -500,24 +508,23 @@ namespace Buffs
         public override void OnDeactivate(bool expired)
         {
             var fizz = (ObjAIBase)owner;
-            SetTargetable(owner, true);
-            SetInvulnerable(owner, false);
-            SetCanAttack(owner, true);
+            ClearOverrideAnimation("Idle1", owner);
             SetSpell(fizz, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.FizzJump));
             SetSlotSpellCooldownTimeVer2(Math.Max(0.5f, cooldown), 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, fizz, false);
 
-            bool usedSecond = Recasted.Remove(owner.NetId);
-            if (!usedSecond && !owner.Stats.IsDead)
+            if (expired && !owner.Stats.IsDead)
             {
                 Vector3 pos = GetUnitPosition(owner);
+                PlayAnimation("Spell3c", 0, owner, false, false, false);
                 SpellEffectCreate(out _, out _, "Fizz_TrickSlam.troy", default, GetTeamID_CS(fizz), 10, 0,
                     TeamId.TEAM_UNKNOWN, default, fizz, false, default, default, pos, default, default, pos, true);
                 foreach (AttackableUnit unit in GetUnitsInArea(fizz, pos, 330f, Spells.FizzKit.Enemies, default, true))
                 {
-                    if (unit.Stats.IsDead || Spells.FizzKit.IsBuilding(unit))
+                    if (unit.Stats.IsDead || Spells.FizzKit.IsBuilding(unit) || IsWard(unit))
                     {
                         continue;
                     }
+                    BreakSpellShields(unit);
                     ApplyDamage(fizz, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                         1, 0, 0, false, false, fizz);
                     AddBuff(fizz, unit, new FizzJumpSlow(slow), 1, 1, 2f,
@@ -525,6 +532,54 @@ namespace Buffs
                     SpellEffectCreate(out _, out _, "Fizz_TrickSlam_tar.troy", default, GetTeamID_CS(fizz), 10, 0,
                         TeamId.TEAM_UNKNOWN, default, fizz, false, unit, default, default, unit, default, default, true);
                 }
+            }
+        }
+    }
+
+    // The second hop (Trickster): untargetable until landing, then the small slam.
+    public class FizzJumpHop : BuffScript
+    {
+        private readonly Vector3 landPos;
+        private readonly float damage;
+
+        public FizzJumpHop(Vector3 landPos = default, float damage = 70f)
+        {
+            this.landPos = landPos;
+            this.damage = damage;
+        }
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "FizzJumpHop",
+        };
+
+        public override void OnActivate()
+        {
+            SetTargetable(owner, false);
+            SetCanAttack(owner, false);
+            SetCanMove(owner, false);
+            SetGhosted(owner, true);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (!expired || owner.Stats.IsDead || owner is not ObjAIBase fizz)
+            {
+                return;
+            }
+            SpellEffectCreate(out _, out _, "Fizz_TrickSlamTwo.troy", default, GetTeamID_CS(fizz), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, fizz, false, default, default, landPos, default, default, landPos, true);
+            foreach (AttackableUnit unit in GetUnitsInArea(fizz, landPos, 270f, Spells.FizzKit.Enemies, default, true))
+            {
+                if (unit.Stats.IsDead || Spells.FizzKit.IsBuilding(unit) || IsWard(unit))
+                {
+                    continue;
+                }
+                BreakSpellShields(unit);
+                ApplyDamage(fizz, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, fizz);
+                SpellEffectCreate(out _, out _, "Fizz_TrickSlam_tar.troy", default, GetTeamID_CS(fizz), 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, fizz, false, unit, default, default, unit, default, default, true);
             }
         }
     }
@@ -552,9 +607,12 @@ namespace Buffs
         private readonly int rank;
         private readonly float slow;
         private EffectEmitter ringFx;
+        private float startTime;
+        private readonly float fuse;
 
-        public FizzMarinerDoomBomb(int rank = 1, float slow = -0.5f)
+        public FizzMarinerDoomBomb(int rank = 1, float slow = -0.5f, float fuse = 1.5f)
         {
+            this.fuse = fuse;
             this.rank = rank;
             this.slow = slow;
         }
@@ -569,6 +627,7 @@ namespace Buffs
 
         public override void OnActivate()
         {
+            startTime = GetTime();
             SpellEffectCreate(out ringFx, out _, "Fizz_Ring_Red.troy", default, GetTeamID_CS(attacker), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, attacker, false, owner, default, default, owner, default, default, false);
         }
@@ -584,10 +643,19 @@ namespace Buffs
             {
                 SpellEffectRemove(ringFx);
             }
-            if (attacker != null)
+            if (attacker == null)
+            {
+                return;
+            }
+            if (expired)
             {
                 Spells.FizzKit.DetonateShark(attacker, GetUnitPosition(owner), owner, rank);
+                return;
             }
+            // Cleansed, or the host died: the fish drops where they stand and the shark still comes on time.
+            float remaining = Math.Max(0.1f, fuse - (GetTime() - startTime));
+            AddBuff(attacker, attacker, new FizzMarinerDoomGround(GetUnitPosition(owner), rank, slow, remaining, owner), 1, 1, remaining,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
     }
 
@@ -601,10 +669,14 @@ namespace Buffs
         private EffectEmitter ringFx;
         private bool latched;
         private float startTime;
-        private float totalDuration;
+        private readonly AttackableUnit droppedBy;
+        private readonly float fuse;
 
-        public FizzMarinerDoomGround(Vector3 pos = default, int rank = 1, float slow = -0.5f)
+        public FizzMarinerDoomGround(Vector3 pos = default, int rank = 1, float slow = -0.5f, float fuse = 1.5f,
+            AttackableUnit droppedBy = null)
         {
+            this.fuse = fuse;
+            this.droppedBy = droppedBy;
             this.pos = pos;
             this.rank = rank;
             this.slow = slow;
@@ -614,12 +686,13 @@ namespace Buffs
         {
             BuffName = "FizzMarinerDoomGround",
             NonDispellable = true,
+            // It lies on the ground: Fizz dying does not set it off.
+            PersistsThroughDeath = true,
         };
 
         public override void OnActivate()
         {
             startTime = GetTime();
-            totalDuration = 1.5f;
             SpellEffectCreate(out fishFx, out _, "Fizz_UltimateMissile.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, default, default, pos, default, default, pos, false);
             SpellEffectCreate(out ringFx, out _, "Fizz_Ring_Green.troy", default, GetTeamID_CS(owner), 10, 0,
@@ -634,13 +707,13 @@ namespace Buffs
             }
             foreach (AttackableUnit unit in GetUnitsInArea((ObjAIBase)owner, pos, 150f, Spells.FizzKit.EnemyChampions, default, true))
             {
-                if (unit.Stats.IsDead)
+                if (unit.Stats.IsDead || unit == droppedBy)
                 {
                     continue;
                 }
                 latched = true;
-                float remaining = Math.Max(0.25f, totalDuration - (GetTime() - startTime));
-                AddBuff((ObjAIBase)owner, unit, new FizzMarinerDoomBomb(rank, slow), 1, 1, remaining,
+                float remaining = Math.Max(0.1f, fuse - (GetTime() - startTime));
+                AddBuff((ObjAIBase)owner, unit, new FizzMarinerDoomBomb(rank, slow, remaining), 1, 1, remaining,
                     BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
                 SpellBuffRemoveCurrent(owner);
                 return;
@@ -686,10 +759,9 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            Vector3 pos = GetUnitPosition(owner);
-            pos.X += 15f;
-            pos.Z += 15f;
-            Move(owner, pos, 100f, 35f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 100f);
+            // A short hop timed to the knock-up: with no distance to cover the movement, and the lift, would end at once.
+            Vector3 pos = GetRandomPointInAreaUnit(owner, 10, 10);
+            Move(owner, pos, 10f / Buff.Duration, 35f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 10f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
             SetStunned(owner, true);
             ApplyAssistMarker(attacker, owner, 10f);
         }
@@ -716,7 +788,7 @@ namespace CharScripts
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || Spells.FizzKit.IsBuilding(target))
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || Spells.FizzKit.IsBuilding(target) || IsWard(target))
             {
                 return;
             }
@@ -734,8 +806,9 @@ namespace CharScripts
                 float missingPct = wData.Effect2Amount[rank] / 100f;
                 float dotDur = wData.Effect4Amount[rank] > 0 ? wData.Effect4Amount[rank] : 3f;
 
+                // Renewed, not replaced: replacing restarts the tick timer and starves the bleed at high attack speed.
                 AddBuff(owner, target, new Buffs.FizzSeastoneDot(flatTotal, missingPct), 1, 1, dotDur,
-                    BuffAddType.REPLACE_EXISTING, BuffType.DAMAGE, 0, true, false, false);
+                    BuffAddType.RENEW_EXISTING, BuffType.DAMAGE, 0, true, false, false);
 
                 if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.FizzSeastoneActive)) > 0)
                 {

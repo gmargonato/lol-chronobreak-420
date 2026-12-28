@@ -24,8 +24,6 @@ namespace Spells
 
         private const float AoERadius = 650f;
         private const float MinimumDamageFraction = 0.125f;
-        private float rCooldownEndTime;
-
         public override void ChannelingStart()
         {
             int rank = System.Math.Clamp(level, 1, 3);
@@ -34,7 +32,7 @@ namespace Spells
             float moveSlowPercent = -data.Effect2Amount[rank] / 100f;
             float attackSpeedSlowPercent = -data.Effect3Amount[rank] / 100f;
             float rCooldown = spell.GetCooldown(rank);
-            rCooldownEndTime = (Time.GameTime / 1000f) + rCooldown;
+            float rCooldownEndTime = (Time.GameTime / 1000f) + rCooldown;
 
             AddBuff(owner, owner, new Buffs.AbsoluteZero(moveSlowPercent, attackSpeedSlowPercent, rCooldownEndTime), 1, 1,
                 MetaData.ChannelDuration, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);

@@ -19,6 +19,13 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
+            // A spell shield refuses the mark, and with it the whole beam instead of only its first tick.
+            AddBuff(owner, target, new Buffs.SwainBeamTarget(), 1, 1, 0.25f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            if (GetBuffCountFromCaster(target, owner, nameof(Buffs.SwainBeamTarget)) == 0)
+            {
+                return;
+            }
             int rank = System.Math.Clamp(level, 1, 5);
             var data = spell.Data;
             float tick = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
@@ -43,6 +50,8 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // The snare breaks spell shields when it lands, not when it is cast.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -57,14 +66,27 @@ namespace Spells
             float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
             float root = data.Effect2Amount[rank];
             ObjAIBase swain = owner;
+            SpellEffectCreate(out var greenWarn, out var redWarn, "Swain_shadowGrasp_warning_green.troy",
+                "Swain_shadowGrasp_warning_red.troy", swain.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, swain, false,
+                default, default, pos, default, default, pos, false, false, false, false, false);
             CreateTimer(0.875f, () =>
             {
+                greenWarn?.SetToRemove();
+                redWarn?.SetToRemove();
                 if (swain.Stats.IsDead)
                 {
                     return;
                 }
+                SpellEffectCreate(out _, out _, "swain_shadowGrasp_transform.troy", default, swain.Team, 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, swain, false, default, default, pos, default, default, pos,
+                    true, false, false, false, false);
                 foreach (var unit in GetUnitsInArea(swain, pos, radius, SwainKit.Enemies, default, true))
                 {
+                    if (!IsValidEnemyTarget(swain, unit))
+                    {
+                        continue;
+                    }
+                    BreakSpellShields(unit);
                     ApplyDamage(swain, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                         1, 0, 0, false, false, swain);
                     AddBuff(swain, unit, new Buffs.SwainShadowGraspRoot(), 1, 1, root,
@@ -299,6 +321,14 @@ namespace Buffs
         }
     }
 
+    public class SwainBeamTarget : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "SwainBeamTarget",
+        };
+    }
+
     public class SwainBeamDamage : BuffScript
     {
         private readonly float moveSpeedMod;
@@ -416,6 +446,7 @@ namespace Buffs
         private readonly float amp;
         private int ticks;
         private float nextTick;
+        private bool ticking;
 
         public SwainTorment(float perTick = 0, float amp = 1f)
         {
@@ -425,6 +456,7 @@ namespace Buffs
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
+            AutoBuffActivateEffect = new[] { "swain_torment_marker.troy" },
             BuffName = "SwainTormentDoT",
             BuffTextureName = "SwainTorment.dds",
             IsDeathRecapSource = true,
@@ -432,6 +464,7 @@ namespace Buffs
 
         public override void OnActivate()
         {
+            ApiEventManager.OnPreMitigationDamage.AddListener(this, owner, Amplify);
             nextTick = GetGameTime() + 1f;
             Tick();
         }
@@ -446,12 +479,12 @@ namespace Buffs
             Tick();
         }
 
-        public override void OnTakeDamage(ObjAIBase attacker, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        private void Amplify(DamageData damage)
         {
-            // The four ticks already pay Effect1. Leave that periodic damage alone.
-            if (attacker == this.attacker && damageSource != DamageSource.DAMAGE_SOURCE_PERIODIC)
+            // The four ticks already pay Effect1. Swain's other damage, Ignite included, is amplified.
+            if (damage.Attacker == attacker && !ticking)
             {
-                damageAmount *= amp;
+                damage.Damage *= amp;
             }
         }
 
@@ -462,8 +495,10 @@ namespace Buffs
                 return;
             }
             ticks++;
+            ticking = true;
             ApplyDamage(swain, owner, perTick, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_PERIODIC,
                 1, 0, 0, false, false, swain);
+            ticking = false;
         }
     }
 
@@ -498,6 +533,8 @@ namespace Buffs
                 return;
             }
             modelId = PushCharacterData("SwainRaven", swain, false);
+            SpellEffectCreate(out _, out _, "swain_metamorph.troy", default, swain.Team, 10, 0, TeamId.TEAM_UNKNOWN,
+                default, swain, false, swain, default, default, swain, default, default, true, false, false, false, false);
             Fire(swain);
         }
 
@@ -508,13 +545,13 @@ namespace Buffs
                 return;
             }
             nextWave += 1f;
+            cost += increase;
             if (GetPAR(swain, PrimaryAbilityResourceType.MANA) < cost)
             {
                 SpellBuffRemove(owner, nameof(SwainMetaHealTracker), swain, 0);
                 return;
             }
             IncPAR(swain, -cost, PrimaryAbilityResourceType.MANA);
-            cost += increase;
             Fire(swain);
         }
 
@@ -537,7 +574,7 @@ namespace Buffs
         private void Fire(ObjAIBase swain)
         {
             var targets = GetUnitsInArea(swain, swain.Position3D, 700f, Spells.SwainKit.Enemies, default, true)
-                .Where(unit => !unit.Stats.IsDead && CanSeeTarget(swain, unit))
+                .Where(unit => IsValidEnemyTarget(swain, unit) && CanSeeTarget(swain, unit))
                 .OrderBy(unit => unit is Champion ? 0 : GetBuffCountFromCaster(unit, swain, nameof(SwainTorment)) > 0 ? 1 : 2)
                 .ThenBy(unit => DistanceBetweenObjects(swain, unit))
                 .Take(3)

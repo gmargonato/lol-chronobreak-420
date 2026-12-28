@@ -32,8 +32,6 @@ namespace Spells
 
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Garen cast {spell.Name}, rank {level}");
-
             int rank = System.Math.Clamp(level, 1, 5);
             float damageReduction = spell.Data.Effect2Amount[rank] / 100f;
             float duration = spell.Data.Effect4Amount[rank];

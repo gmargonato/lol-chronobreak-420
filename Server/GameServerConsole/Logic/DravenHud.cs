@@ -26,6 +26,9 @@ namespace Chronobreak.GameServerConsole.Logic
             text = Switch(text, wicked, "game_buff_tooltip_DravenPassive",
                 "<titleLeft>League of Draven</titleLeft><mainText>Draven gains a stack of Adoration when he catches a Spinning Axe or kills a minion, monster, or tower.<br><br>When Draven kills an enemy champion, he gains @f4@ bonus gold and consumes his Adoration stacks, gaining @f1@ additional gold per stack.<br><br>Draven loses half his Adoration stacks upon death.<br><br><font color='#DDDD77'>Total Gold Earned: @f2@<br>Highest Reward: @f3@</font></mainText>",
                 "<titleLeft>Wicked Blades</titleLeft><mainText>Spinning Axe hits and critical basic attacks cause enemies to bleed for 30 + 4 per champion level physical damage over 4 seconds. Further hits add their damage and refresh the bleed. A critical Spinning Axe applies it once.</mainText>");
+            text = Switch(text, wicked, "game_buff_tooltip_DravenPassiveStacks",
+                "<titleLeft>Adoration</titleLeft><mainText>Welcome to the League of Draven!</mainText><postScriptLeft>Source: @SourceName@</postScriptLeft>",
+                "<titleLeft>Wicked Blades</titleLeft><mainText>Draven's Spinning Axes and critical strikes cause enemies to bleed for bonus physical damage over time.</mainText><postScriptLeft>Source: @SourceName@</postScriptLeft>");
             foreach (string folder in new[] { spells, Path.Combine(data, "Characters", "Draven", "HUD", "Icons2D") })
             {
                 string icon = Path.Combine(folder, "Draven_passive.dds");

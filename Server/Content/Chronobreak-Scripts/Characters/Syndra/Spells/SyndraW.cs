@@ -77,6 +77,11 @@ namespace Spells
                     {
                         continue;
                     }
+                    // Wards and epic monsters can't be picked up.
+                    if (!IsValidEnemyTarget(owner, unit) || IsEpicMonster(unit))
+                    {
+                        continue;
+                    }
                     if (Vector2.Distance(owner.Position, unit.Position) > GrabRange)
                     {
                         continue;
@@ -113,7 +118,6 @@ namespace Spells
             state.HeldUnit = picked;
             state.IsSphere = isSphere;
             state.Rank = rank;
-            state.CastTime = GetGameTime();
             state.Active = true;
 
             AddBuff(owner, picked, new Buffs.SyndraWHeld(owner, isSphere), 1, 1, HoldDuration,
@@ -126,21 +130,10 @@ namespace Spells
             SetSpell(owner, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, "SyndraWCast");
             owner.Spells.W.SetCooldown(0.25f);
 
-            ObjAIBase syndra = owner;
-            float castStamp = state.CastTime;
-            CreateTimer(HoldDuration, () =>
-            {
-                var cur = SyndraPackage.GetWState(syndra);
-                if (cur.Active && Math.Abs(cur.CastTime - castStamp) < 0.01f)
-                {
-                    if (cur.IsSphere && cur.HeldUnit is Minion s && !IsDead(s))
-                    {
-                        SyndraPackage.RefreshSphereLifetime(syndra, s, SyndraPackage.SphereDuration);
-                    }
-                    SyndraPackage.ClearHeld(syndra);
-                }
-            }, false, false);
         }
+
+        private static bool IsEpicMonster(AttackableUnit unit) =>
+            unit is NeutralMinion && (unit.Model.Contains("Dragon") || unit.Model.Contains("Baron") || unit.Model.Contains("Spiderboss"));
     }
 
     public class SyndraWCast : SpellScript
@@ -151,6 +144,8 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            // Breaks spell shields where the throw lands, not at the cast.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -173,8 +168,6 @@ namespace Spells
                 return;
             }
 
-            SpellBuffRemove(held, nameof(Buffs.SyndraWHeld), owner, 0);
-
             Vector3 startPos = owner.Position3D;
             Vector3 rawTarget = GetCastSpellTargetPos(spell);
             Vector3 delta = rawTarget - startPos;
@@ -193,16 +186,18 @@ namespace Spells
 
             float travelTime = Math.Clamp(dist / 1600f, 0.20f, 0.45f);
             ObjAIBase syndra = owner;
-            float baseDmg = 40f + 40f * rank; // 80/120/160/200/240
-            float damage = baseDmg + GetFlatMagicDamageMod(syndra) * 0.70f;
-            float slowAmount = (20f + 5f * rank) / 100f; // 25/30/35/40/45%
+            var data = spell.Data;
+            float damage = data.Effect2Amount[rank] + GetFlatMagicDamageMod(syndra) * data.Coefficient;
+            float slowAmount = data.Effect1Amount[rank] / 100f;
             float slowDuration = maxRank ? 2.0f : 1.5f; // Transcendent W rank 5: +33% slow duration (2.0s)
 
             CreateTimer(travelTime, () =>
             {
+                // Held until it lands: a thrown unit can't act, be targeted or be hurt on the way.
                 if (!IsDead(held))
                 {
                     held.TeleportTo(landPos.ToVector2(), true);
+                    SpellBuffRemove(held, nameof(Buffs.SyndraWHeld), syndra, 0);
                 }
 
                 string explodeFxName = maxRank ? "Syndra_Base_W_Lv5_aoe_explode.troy" : "syndra_base_w_aoe_explode.troy";
@@ -220,12 +215,13 @@ namespace Spells
                     flags: (FXFlags)48);
                 SpecialEffectService.SpawnFx([explodeFx], syndra.NetId);
 
-                foreach (var unit in GetUnitsInArea(syndra, landPos, ImpactRadius, SyndraPackage.Enemies))
+                void Hit(AttackableUnit unit)
                 {
-                    if (unit is null || IsDead(unit))
+                    if (IsDead(unit))
                     {
-                        continue;
+                        return;
                     }
+                    BreakSpellShields(unit);
                     ApplyDamage(syndra, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                         1, 0, 0, false, false, syndra);
                     AddBuff(syndra, unit, new Buffs.SyndraWDebuff(slowAmount), 1, 1, slowDuration,
@@ -234,6 +230,19 @@ namespace Spells
                     SpellEffectCreate(out _, out _, "syndra_base_w_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                         TeamId.TEAM_UNKNOWN, default, unit, false, unit, default, default, unit, default, default,
                         true, false, false, false, false);
+                }
+
+                foreach (var unit in GetUnitsInArea(syndra, landPos, ImpactRadius, SyndraPackage.Enemies))
+                {
+                    if (unit is not null && unit != held)
+                    {
+                        Hit(unit);
+                    }
+                }
+                if (!isSphere)
+                {
+                    // The thrown unit is hurt too, once its protection from being held is gone.
+                    CreateTimer(0.05f, () => Hit(held), false, false);
                 }
 
                 if (isSphere && held is Minion sphereMinion && !IsDead(sphereMinion))
@@ -283,7 +292,8 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
-            if (syndra is null || IsDead(syndra) || IsDead(owner))
+            // Once thrown it is no longer "held" and stops following.
+            if (syndra is null || IsDead(syndra) || IsDead(owner) || SyndraPackage.GetWState(syndra).HeldUnit != owner)
             {
                 return;
             }
@@ -314,6 +324,11 @@ namespace Buffs
             {
                 SpellEffectRemove(holdFx);
                 holdFx = null;
+            }
+            // The hold ran out or the held unit died: give Syndra her W back.
+            if (syndra is not null && SyndraPackage.GetWState(syndra).HeldUnit == owner)
+            {
+                SyndraPackage.ClearHeld(syndra);
             }
         }
     }

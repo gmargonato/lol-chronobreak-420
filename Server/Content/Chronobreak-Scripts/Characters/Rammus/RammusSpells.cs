@@ -93,6 +93,7 @@ namespace Spells
             var data = spell.Data;
             float duration = data.Effect1Amount[rank];
             float armorShred = -data.Effect2Amount[rank];
+            BreakSpellShields(target);
             AddBuff(attacker, target, new Buffs.PuncturingTauntArmorDebuff(armorShred), 1, 1, duration,
                 BuffAddType.REPLACE_EXISTING, BuffType.SHRED, 0, true, false, false);
             ApplyTaunt(attacker, target, duration);
@@ -175,9 +176,11 @@ namespace Buffs
                 : 10f;
             cooldown *= 1f + GetPercentCooldownMod(owner);
             SetSlotSpellCooldownTime((ObjAIBase)owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, cooldown);
-            SealSpellSlot(1, SpellSlotType.SpellSlots, (ObjAIBase)owner, false, SpellbookType.SPELLBOOK_CHAMPION);
-            SealSpellSlot(2, SpellSlotType.SpellSlots, (ObjAIBase)owner, false, SpellbookType.SPELLBOOK_CHAMPION);
-            SealSpellSlot(3, SpellSlotType.SpellSlots, (ObjAIBase)owner, false, SpellbookType.SPELLBOOK_CHAMPION);
+            // Only E was sealed, and an unlearned E stays sealed.
+            if (((ObjAIBase)owner).Spells.E.Level > 0)
+            {
+                SealSpellSlot(2, SpellSlotType.SpellSlots, (ObjAIBase)owner, false, SpellbookType.SPELLBOOK_CHAMPION);
+            }
         }
 
         public override void OnUpdateStats()
@@ -214,10 +217,13 @@ namespace Buffs
             }
 
             hit = true;
-            ApplyRoot(attacker, owner, 0.5f);
             foreach (AttackableUnit unit in GetUnitsInArea((ObjAIBase)owner, owner.Position3D, 325,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
             {
+                if (ApiFunctionManager.IsWard(unit))
+                {
+                    continue;
+                }
                 SpellEffectCreate(out _, out _, "PowerballHit.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, unit, default, default, false, false, false, false, false);
                 BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
@@ -230,6 +236,10 @@ namespace Buffs
 
         private bool ShouldCollide(AttackableUnit unit)
         {
+            if (ApiFunctionManager.IsWard(unit))
+            {
+                return false;
+            }
             if (!GetStealthed(unit) || unit is Champion)
             {
                 return true;
@@ -276,8 +286,8 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            float dist = DistanceBetweenObjects(attacker, owner) + 225f;
-            MoveAway(owner, attacker.Position3D, 200, 10, dist, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 100, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+            // 100 units at speed 200 ends with the 0.5 s stun; a longer push would hold the target for its whole length.
+            MoveAway(owner, attacker.Position3D, 200, 10, 100, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 100, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
             SetCanAttack(owner, false);
             SetCanCast(owner, false);
             SetCanMove(owner, false);
@@ -344,9 +354,10 @@ namespace Buffs
             }
             SpellEffectCreate(out _, out _, "DBC_out.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
             particle?.SetToRemove();
+            // Swap back first: the cancel spell in the slot has no cooldown of its own.
+            SetSpell(rammus, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.DefensiveBallCurl));
             float baseCd = rammus.Spells.W.Data.Cooldown[System.Math.Clamp(rank, 1, 5)];
             float remaining = System.Math.Max(0, baseCd * (1f + GetPercentCooldownMod(owner)) - lifeTime);
-            SetSpell(rammus, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.DefensiveBallCurl));
             SetSlotSpellCooldownTime(rammus, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, remaining);
         }
 
@@ -359,12 +370,13 @@ namespace Buffs
         public override void OnBeingHit(ObjAIBase attacker, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || attacker is BaseTurret)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss
+                || !ApiFunctionManager.IsValidEnemyTarget((ObjAIBase)owner, attacker))
             {
                 return;
             }
             float returned = damageReturn + GetArmor(owner) * armorRatio;
-            ApplyDamage((ObjAIBase)owner, attacker, returned, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, (ObjAIBase)owner);
+            ApplyDamage((ObjAIBase)owner, attacker, returned, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_PROC, 1, 0, 0, false, false, (ObjAIBase)owner);
             SpellEffectCreate(out _, out _, "Thornmail_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, attacker, default, default, attacker, default, default, false, false, false, false, false);
         }
     }
@@ -402,6 +414,8 @@ namespace Buffs
         private readonly float radius;
         private EffectEmitter tremorsFx;
         private float tickTimer;
+        // Units already shaken: a spell shield stops one pulse, not the whole cast.
+        private readonly System.Collections.Generic.HashSet<AttackableUnit> shaken = new();
 
         public Tremors2(float damage = 0, float radius = 375f)
         {
@@ -444,6 +458,7 @@ namespace Buffs
             foreach (AttackableUnit unit in GetUnitsInArea((ObjAIBase)owner, owner.Position3D, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectBuildings | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectTurrets, default, true))
             {
+                if (shaken.Add(unit)) BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
             }
         }

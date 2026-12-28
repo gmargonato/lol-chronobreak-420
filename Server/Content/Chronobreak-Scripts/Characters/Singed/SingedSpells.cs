@@ -126,8 +126,12 @@ namespace Spells
                 TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default,
                 true, false, false, false, false);
 
-            Move(target, landPos, 1000f, 60f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
-                ForceMovementOrdersType.CANCEL_ORDER, 0f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
+            // Break a spell shield first: it then refuses the throw and blocks the damage.
+            BreakSpellShields(target);
+
+            float airTime = Vector3.Distance(targetPos, landPos) / 1000f;
+            AddBuff(owner, target, new Buffs.Fling(landPos, rootDuration),
+                1, 1, airTime + 0.1f, BuffAddType.REPLACE_EXISTING, BuffType.KNOCKBACK, 0, true, false, false);
 
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, owner);
@@ -135,18 +139,6 @@ namespace Spells
             SpellEffectCreate(out _, out _, "Fling_land.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, default, default, landPos, default, default, landPos,
                 true, false, false, false, false);
-
-            // Patch 4.19+ Goo-Fling interaction: if landing inside Singed's active Mega Adhesive, root for 1s
-            if (Buffs.MegaAdhesiveZone.IsInsideSingedAdhesive(owner.NetId, landPos))
-            {
-                ApplyRoot(owner, target, rootDuration);
-                SpellEffectCreate(out _, out _, "Singed_Base_W_Root.troy", default, GetTeamID_CS(owner), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default,
-                    true, false, false, false, false);
-                SpellEffectCreate(out _, out _, "Singed_Base_W_Root_Feet.troy", default, GetTeamID_CS(owner), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default,
-                    true, false, false, false, false);
-            }
         }
     }
 
@@ -178,6 +170,45 @@ namespace Spells
 
 namespace Buffs
 {
+    // E — the thrown unit. Roots where it actually lands if that is in the thrower's Mega Adhesive.
+    public class Fling : BuffScript
+    {
+        private readonly Vector3 landPos;
+        private readonly float rootDuration;
+
+        public Fling(Vector3 landPos = default, float rootDuration = 1f)
+        {
+            this.landPos = landPos;
+            this.rootDuration = rootDuration;
+        }
+
+
+        public override void OnActivate()
+        {
+            SetCanAttack(owner, false);
+            SetCanCast(owner, false);
+            SetCanMove(owner, false);
+            Move(owner, landPos, 1000f, 60f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
+                ForceMovementOrdersType.CANCEL_ORDER, 0f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
+        }
+
+        public override void OnMoveEnd()
+        {
+            // Patch 4.19+ Goo-Fling interaction.
+            if (!IsDead(owner) && MegaAdhesiveZone.IsInsideSingedAdhesive(attacker.NetId, GetUnitPosition(owner)))
+            {
+                ApplyRoot(attacker, owner, rootDuration);
+                SpellEffectCreate(out _, out _, "Singed_Base_W_Root.troy", default, GetTeamID_CS(attacker), 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, attacker, false, owner, default, default, owner, default, default,
+                    true, false, false, false, false);
+                SpellEffectCreate(out _, out _, "Singed_Base_W_Root_Feet.troy", default, GetTeamID_CS(attacker), 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, attacker, false, owner, default, default, owner, default, default,
+                    true, false, false, false, false);
+            }
+            SpellBuffRemoveCurrent(owner);
+        }
+    }
+
     // Passive — Empowered Bulwark (+25% max Mana as bonus Health)
     public class EmpoweredBulwark : BuffScript
     {
@@ -229,7 +260,7 @@ namespace Buffs
                 return;
             }
 
-            if (ExecutePeriodically(0.25f, ref lastTick, false))
+            if (ExecutePeriodicallySeconds(0.25f, ref lastTick, false))
             {
                 var singed = (ObjAIBase)owner;
                 int rank = Math.Clamp(GetSlotSpellLevel(singed, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
@@ -304,7 +335,7 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
-            if (ExecutePeriodically(0.25f, ref lastScan, false))
+            if (ExecutePeriodicallySeconds(0.25f, ref lastScan, false))
             {
                 ScanEnemies();
             }
@@ -362,7 +393,7 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
-            if (ExecutePeriodically(0.5f, ref lastTick, false))
+            if (ExecutePeriodicallySeconds(0.5f, ref lastTick, false))
             {
                 ApplyDamage(attacker, owner, dps * 0.5f, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLPERSIST,
                     1, 0, 0, false, false, attacker);
@@ -373,7 +404,7 @@ namespace Buffs
     // W — Mega Adhesive active ground zone (tracks active pools for E Goo-Fling root)
     public class MegaAdhesiveZone : BuffScript
     {
-        private static readonly List<(uint CasterNetId, Vector3 Pos, float Radius, float ExpireTime)> ActivePools = new();
+        private static readonly List<(uint PoolNetId, uint CasterNetId, Vector3 Pos, float Radius, float ExpireTime)> ActivePools = new();
 
         private readonly float radius;
         private readonly float slowPct;
@@ -419,7 +450,7 @@ namespace Buffs
         {
             zonePos = GetUnitPosition(owner);
             casterNetId = attacker.NetId;
-            ActivePools.Add((casterNetId, zonePos, radius, GetGameTime() + 5.1f));
+            ActivePools.Add((owner.NetId, casterNetId, zonePos, radius, GetGameTime() + 5.1f));
 
             TeamId team = GetTeamID_CS(attacker);
             SpellEffectCreate(out poolFx, out _, "MegaAdhesive_green_pool.troy", "MegaAdhesive_red_pool.troy",
@@ -432,7 +463,7 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
-            if (ExecutePeriodically(0.25f, ref lastScan, false))
+            if (ExecutePeriodicallySeconds(0.25f, ref lastScan, false))
             {
                 ScanEnemies();
             }
@@ -455,7 +486,7 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
-            ActivePools.RemoveAll(p => p.CasterNetId == casterNetId && Vector3.DistanceSquared(p.Pos, zonePos) < 1f);
+            ActivePools.RemoveAll(p => p.PoolNetId == owner.NetId);
             poolFx?.SetToRemove();
             poolFx = null;
             if (owner is ObjAIBase marker && !IsDead(marker))
@@ -543,6 +574,8 @@ namespace CharScripts
     {
         public override void OnActivate()
         {
+            ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
+            ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
             AddBuff(owner, owner, new Buffs.EmpoweredBulwark(), 1, 1, 25000f,
                 BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
         }

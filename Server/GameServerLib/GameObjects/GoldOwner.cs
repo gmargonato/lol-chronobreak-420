@@ -23,11 +23,16 @@ public class GoldOwner
     public GoldOwner(AttackableUnit owner)
     {
         Owner = owner;
-        AddGold(GlobalData.ObjAIBaseVariables.StartingGold, false);
+        AddGold(GlobalData.ObjAIBaseVariables.StartingGold, false, applyPacingBonus: false);
     }
 
-    public void AddGold(float gold, bool notify = true, GameObject source = null)
+    public void AddGold(float gold, bool notify = true, GameObject source = null, bool applyPacingBonus = true)
     {
+        if (applyPacingBonus && gold > 0f)
+        {
+            gold *= Game.Config.Pacing.GoldMultiplier;
+        }
+
         float oldGold = Gold;
         Gold = Math.Min(Gold + gold, MAX_GOLD_AMMOUNT);
         TotalGoldEarned += Gold - oldGold;

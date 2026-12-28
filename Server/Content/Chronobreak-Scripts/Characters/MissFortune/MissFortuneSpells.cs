@@ -213,10 +213,17 @@ namespace Spells
             SpellEffectCreate(out _, out _, "MissFortune_Base_E_cas.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true);
 
+            // The rain starts falling now and the damage half a second later; both end with the zone.
+            SpellEffectCreate(out var floorFx, out var enemyFloorFx, "missFortune_makeItRain_tar_green.troy", "missFortune_makeItRain_tar_red.troy",
+                GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, default, default, dest,
+                default, default, dest, false);
+            SpellEffectCreate(out var rainFx, out _, "missFortune_makeItRain_incoming.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, dest, default, default, dest, false);
+
             ObjAIBase mf = owner;
             CreateTimer(0.5f, () =>
             {
-                AddBuff(mf, mf, new Buffs.MissFortuneScattershot(dest, radius, totalDmg / 12f, slow), 1, 1, 3.0f,
+                AddBuff(mf, mf, new Buffs.MissFortuneScattershot(dest, radius, totalDmg / 12f, slow, floorFx, enemyFloorFx, rainFx), 1, 1, 3.0f,
                     BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             }, false, false);
         }
@@ -229,6 +236,27 @@ namespace Spells
         private int wavesFired;
         private float nextWaveTime;
         private float waveDamage;
+        private float channelStart;
+        private Buffs.MissFortuneBulletTime hold;
+
+        // Bots never press R again: they would only cut their own channel short.
+        public override bool? BotWantsCast(AttackableUnit target) => owner.ChannelSpell == spell ? false : null;
+
+        // A second press during the channel ends it. The engine has no such hook and would restart R without
+        // cooldown, so the press is caught here. CanCast also runs once a tick; the channel buff marks that call.
+        public override bool CanCast()
+        {
+            if (owner.ChannelSpell != spell || hold == null || hold.ConsumeTick())
+            {
+                return true;
+            }
+            // A double tap must not cancel it.
+            if (GetTime() - channelStart >= 0.25f)
+            {
+                StopChanneling(owner, ChannelingStopCondition.Cancel, ChannelingStopSource.Casting);
+            }
+            return false;
+        }
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -237,10 +265,18 @@ namespace Spells
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
+            // A refused press must not be queued and walk her somewhere later.
+            DropRefusedCast = true,
         };
+
+        public override void ChannelingStop() => SpellBuffRemove(owner, nameof(Buffs.MissFortuneBulletTime), owner, 0);
 
         public override void ChannelingStart()
         {
+            channelStart = GetTime();
+            hold = new Buffs.MissFortuneBulletTime();
+            AddBuff(owner, owner, hold, 1, 1, 2.5f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
             int rank = Math.Clamp(level, 1, 3);
             var data = spell.Data;
             waveDamage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
@@ -361,6 +397,37 @@ namespace Buffs
         }
     }
 
+    // Holds her in place while Bullet Time runs, so move and attack clicks do not cancel it.
+    public class MissFortuneBulletTime : BuffScript
+    {
+        private bool tick = true;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "MissFortuneBulletTime",
+            NonDispellable = true,
+        };
+
+        // Buffs update before spells: true once for each tick's own CanCast call, false for a key press.
+        public bool ConsumeTick()
+        {
+            bool was = tick;
+            tick = false;
+            return was;
+        }
+
+        public override void OnActivate() => Hold();
+        public override void OnUpdateStats() => Hold();
+        public override void OnUpdateActions() => tick = true;
+
+        // These flags end with the buff.
+        private void Hold()
+        {
+            SetCanMove(owner, false);
+            SetCanAttack(owner, false);
+        }
+    }
+
     public class MissFortuneViciousStrikes : BuffScript
     {
         private readonly float asBonus;
@@ -404,11 +471,13 @@ namespace Buffs
         private readonly float radius;
         private readonly float tickDamage;
         private readonly float slow;
-        private EffectEmitter zoneFx;
+        private readonly EffectEmitter[] zoneFx;
         private float lastTick;
 
-        public MissFortuneScattershot(Vector3 center = default, float radius = 350f, float tickDamage = 7.5f, float slow = -0.25f)
+        public MissFortuneScattershot(Vector3 center = default, float radius = 350f, float tickDamage = 7.5f, float slow = -0.25f,
+            params EffectEmitter[] zoneFx)
         {
+            this.zoneFx = zoneFx;
             this.center = center;
             this.radius = radius;
             this.tickDamage = tickDamage;
@@ -423,9 +492,6 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            SpellEffectCreate(out zoneFx, out _, "MissFortune_Base_E_Unit_Tar.troy", "MissFortune_Base_E_Unit_Tar_red.troy",
-                GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, default, default, center,
-                default, default, center, false);
             lastTick = 0f;
         }
 
@@ -451,7 +517,10 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
-            if (zoneFx != null) SpellEffectRemove(zoneFx);
+            foreach (EffectEmitter fx in zoneFx)
+            {
+                if (fx != null) SpellEffectRemove(fx);
+            }
         }
     }
 

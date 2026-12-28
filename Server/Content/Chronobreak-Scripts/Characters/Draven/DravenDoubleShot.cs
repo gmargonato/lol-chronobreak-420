@@ -12,7 +12,6 @@ namespace Spells
 
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Draven cast {spell.Name}, rank {level}");
             Vector3 destination = GetCastSpellTargetPos(spell);
             FaceDirection(owner, destination);
             SpellCast(owner, default, destination, destination, 0, SpellSlotType.ExtraSlots,
@@ -64,6 +63,6 @@ namespace Buffs
     {
         private readonly float slow;
         public DravenDoubleBump(float slow = 0) { this.slow = slow; }
-        public override void OnUpdateStats() => IncPercentMovementSpeedMod(owner, -slow);
+        public override void OnUpdateStats() => IncPercentMultiplicativeMovementSpeedMod(owner, -slow);
     }
 }

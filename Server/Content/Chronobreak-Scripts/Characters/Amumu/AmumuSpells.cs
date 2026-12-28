@@ -8,6 +8,38 @@ using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 
 namespace Spells
 {
+    // [CUSTOM] Two Q charges. The engine's spell ammo does not work, so buffs carry them.
+    internal static class AmumuKit
+    {
+        public static void GainCharge(ObjAIBase amumu)
+        {
+            AddBuff(amumu, amumu, new Buffs.BandageToss(), BandageToss.Charges, 1, 25000f,
+                BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            ShowCharges(amumu);
+        }
+
+        public static void ShowCharges(ObjAIBase amumu)
+        {
+            int charges = GetBuffCountFromAll(amumu, nameof(Buffs.BandageToss));
+            bool recharging = charges < BandageToss.Charges && GetBuffCountFromAll(amumu, nameof(Buffs.BandageTossRecharge)) > 0;
+            ShowSpellCharges(amumu, 0, SpellSlotType.SpellSlots, charges, BandageToss.Charges,
+                recharging ? GetBuffRemainingDuration(amumu, nameof(Buffs.BandageTossRecharge)) : 0f,
+                recharging ? BandageToss.RechargeSeconds(amumu) : 0f);
+        }
+
+        // One charge recharges at a time.
+        public static void StartRecharge(ObjAIBase amumu)
+        {
+            if (GetBuffCountFromAll(amumu, nameof(Buffs.BandageToss)) < BandageToss.Charges
+                && GetBuffCountFromAll(amumu, nameof(Buffs.BandageTossRecharge)) == 0)
+            {
+                AddBuff(amumu, amumu, new Buffs.BandageTossRecharge(), 1, 1, BandageToss.RechargeSeconds(amumu),
+                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
+                ShowCharges(amumu);
+            }
+        }
+    }
+
     // Q — Bandage Toss (fires ExtraSpell1: SadMummyBandageToss)
     public class BandageToss : SpellScript
     {
@@ -19,15 +51,54 @@ namespace Spells
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
+            // A press without a charge must not fire later.
+            DropRefusedCast = true,
         };
+
+        public const int Charges = 2;
+        private const float BetweenCasts = 0.5f;
+
+        public static float RechargeSeconds(ObjAIBase amumu)
+        {
+            int rank = Math.Clamp(amumu.Spells.Q.Level, 1, 5);
+            return amumu.Spells.Q.Data.Cooldown[rank] * (1f + GetPercentCooldownMod(amumu));
+        }
 
         public override bool CanCast()
         {
-            return GetCanMove(owner);
+            return GetCanMove(owner) && GetBuffCountFromAll(owner, nameof(Buffs.BandageToss)) > 0;
+        }
+
+        // Runs before SelfExecute spends the charge. With one left after this cast the button only locks briefly;
+        // otherwise it shows the time to the next charge.
+        public override float AdjustCooldown()
+        {
+            if (GetBuffCountFromAll(owner, nameof(Buffs.BandageToss)) > 1)
+            {
+                return BetweenCasts;
+            }
+            float next = GetBuffCountFromAll(owner, nameof(Buffs.BandageTossRecharge)) > 0
+                ? GetBuffRemainingDuration(owner, nameof(Buffs.BandageTossRecharge))
+                : RechargeSeconds(owner);
+            return Math.Max(BetweenCasts, next);
         }
 
         public override void SelfExecute()
         {
+            SpellBuffRemove(owner, nameof(Buffs.BandageToss), owner, 0);
+            AmumuKit.StartRecharge(owner);
+            AmumuKit.ShowCharges(owner);
+            // When a cast ends, the client starts the full cooldown of the spell data itself, over the one it was just
+            // sent. Send ours again after that, or the second charge stays locked.
+            Spell toss = spell;
+            CreateTimer(0.15f, () =>
+            {
+                if (toss.State is SpellState.READY or SpellState.COOLDOWN)
+                {
+                    toss.SetCooldown(toss.CurrentCooldown);
+                }
+            }, false, false);
+
             Vector3 targetPos = GetSpellTargetPos(spell);
             FaceDirection(owner, targetPos);
             targetPos = GetPointByUnitFacingOffset(owner, 1100f, 0f);
@@ -54,7 +125,8 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (GetStealthed(target) && target is not Champion && !CanSeeTarget(owner, target))
+            // Skillshots fly past wards.
+            if (ApiFunctionManager.IsWard(target) || (GetStealthed(target) && target is not Champion && !CanSeeTarget(owner, target)))
             {
                 return;
             }
@@ -64,14 +136,11 @@ namespace Spells
             int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
             float damage = qData.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * qData.Coefficient;
 
-            float distance = DistanceBetweenObjects(target, attacker);
             Vector3 landPos = GetUnitPosition(target);
 
             SpellEffectCreate(out EffectEmitter beam, out _, "Bandage_beam.troy", default, teamID, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, attacker, "spine", default, target, "R_hand", default, true, false, false, false, false);
-            Move(attacker, landPos, 1350f, 5f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, distance, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
-            AddBuff((ObjAIBase)target, attacker, new Buffs.SadMummyBandageToss(beam), 1, 1, 1f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            AddBuff(attacker, attacker, new Buffs.SadMummyBandageToss(beam, target, landPos), 1, 1, 1f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
 
-            BreakSpellShields(target);
             ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, attacker);
             ApplyStun(attacker, target, 1f);
             SpellEffectCreate(out _, out _, "BandageToss_tar.troy", default, teamID, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, target, "spine", default, target, default, default, true, false, false, false, false);
@@ -156,7 +225,9 @@ namespace Spells
             float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
             float radius = data.CastRadius[0] > 0 ? data.CastRadius[0] : 550f;
 
-            SpellEffectCreate(out _, out _, "CurseBandages_cas1.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
+            // CurseBandages_cas1.troy's [glyphs] emitter has e-rate=1 (no e-life), so removing before 1.0s
+            // prevents it from spawning a second outer rune ring.
+            AddBuff(owner, owner, new Buffs.CurseoftheSadMummyCast(), 1, 1, 0.9f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
 
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
@@ -171,6 +242,48 @@ namespace Spells
 
 namespace Buffs
 {
+    // Q charges: the stack count on the icon.
+    public class BandageToss : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "BandageToss",
+            BuffTextureName = "SadMummy_BandageFlinger.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+    }
+
+    // One charge at a time.
+    public class BandageTossRecharge : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (expired)
+            {
+                Spells.AmumuKit.GainCharge((ObjAIBase)owner);
+            }
+        }
+    }
+
+    public class CurseoftheSadMummyCast : BuffScript
+    {
+        private EffectEmitter fx;
+
+        public override void OnActivate()
+        {
+            SpellEffectCreate(out fx, out _, "CurseBandages_cas1.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+        }
+
+        public override void OnDeactivate(bool expired) => SpellEffectRemove(fx);
+    }
+
     public class CursedTouchMarker : BuffScript
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -213,15 +326,21 @@ namespace Buffs
     public class SadMummyBandageToss : BuffScript
     {
         private readonly EffectEmitter particleID;
+        private readonly AttackableUnit bandaged;
+        private readonly Vector3 landPos;
+        private OwnDash dash;
 
-        public SadMummyBandageToss(EffectEmitter particleID = default)
+        public SadMummyBandageToss(EffectEmitter particleID = default, AttackableUnit bandaged = null, Vector3 landPos = default)
         {
             this.particleID = particleID;
+            this.bandaged = bandaged;
+            this.landPos = landPos;
         }
 
         public override void OnActivate()
         {
-            PlayAnimation("Spell2", 0, owner, true, false, true);
+            dash = new OwnDash((ObjAIBase)owner, landPos, 1350f, 5f);
+            owner.PlayAnimation("Spell2", 0, speedScale: 1, flags: GameServerCore.Enums.AnimationFlags.Lock);
         }
 
         public override void OnDeactivate(bool expired)
@@ -233,17 +352,25 @@ namespace Buffs
             }
         }
 
-        public override void OnMoveEnd()
+        public override void OnUpdateActions()
         {
-            SpellBuffRemoveCurrent(owner);
+            if (!dash.Flying())
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
         }
 
         public override void OnMoveSuccess()
         {
-            if (attacker is Champion)
+            if (!dash.Arrived)
             {
-                IssueOrder(owner, OrderType.AttackTo, default, attacker);
+                return;
             }
+            if (bandaged is Champion)
+            {
+                dash.Attack(bandaged);
+            }
+            SpellBuffRemoveCurrent(owner);
         }
     }
 
@@ -262,7 +389,14 @@ namespace Buffs
 
         public override void OnActivate()
         {
+            // Switching it off is free.
+            SetPARCostInc((ObjAIBase)owner, 1, SpellSlotType.SpellSlots, -1000f, PrimaryAbilityResourceType.MANA);
             DealDespairTick();
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetPARCostInc((ObjAIBase)owner, 1, SpellSlotType.SpellSlots, 0f, PrimaryAbilityResourceType.MANA);
         }
 
         public override void OnUpdateActions()
@@ -325,6 +459,10 @@ namespace Buffs
         public override void OnBeingHit(ObjAIBase attacker, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, HitResult hitResult)
         {
+            if (hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
+            {
+                return;
+            }
             var ai = (ObjAIBase)owner;
             float cooldown = GetSlotSpellCooldownTime(ai, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
             if (cooldown > 0f)
@@ -369,6 +507,10 @@ namespace CharScripts
 {
     public class CharScriptAmumu : CharScript
     {
+        private bool qLearned;
+
+        public override void OnResurrect() => Spells.AmumuKit.ShowCharges(owner);
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.CursedTouchMarker(), 1, 1, 25000f, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
@@ -378,6 +520,18 @@ namespace CharScripts
 
         public override void OnUpdateActions()
         {
+            if (GetSlotSpellLevel(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) >= 1)
+            {
+                if (!qLearned)
+                {
+                    qLearned = true;
+                    Spells.AmumuKit.GainCharge(owner);
+                    Spells.AmumuKit.GainCharge(owner);
+                }
+                // Also restarts after the charge gained above leaves one missing.
+                Spells.AmumuKit.StartRecharge(owner);
+            }
+
             int eLevel = GetSlotSpellLevel(owner, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
             if (eLevel >= 1 && GetBuffCountFromCaster(owner, owner, nameof(Buffs.Tantrum)) == 0)
             {

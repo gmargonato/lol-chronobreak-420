@@ -92,6 +92,11 @@ public partial class Spell : IEventSource
     public bool IsAutoAttack => Slot >= (int)SpellSlotType.BasicAttackNormalSlots;
     public bool IsAutoAttackOverride { get; set; }
     public bool IsItem => Slot >= (int)SpellSlotType.InventorySlots && Slot < (int)SpellSlotType.BluePillSlot;
+    /// <summary>Game rule: no champion ability, at any rank, has a cooldown above this many seconds.</summary>
+    public const float MaxAbilityCooldown = 60f;
+    /// <summary>Q, W, E, R, their second forms and the passive. Not items or summoner spells.</summary>
+    public bool IsChampionAbility => Caster is Champion && (Slot is >= 0 and < (int)SpellSlotType.SummonerSpellSlots
+        or >= (int)SpellSlotType.ExtraSlots and < (int)SpellSlotType.RespawnSpellSlot or (int)SpellSlotType.PassiveSpellSlot);
     public bool IsSummonerSpell => Slot >= (int)SpellSlotType.SummonerSpellSlots && Slot < (int)SpellSlotType.SummonerSpellSlots + 2;
 
     public int AmmoCost { get; private set; }
@@ -138,6 +143,8 @@ public partial class Spell : IEventSource
             var cd = GetByLevel(Data.Cooldown, level);
             if (Script.MetaData.CooldownIsAffectedByCDR)
                 cd *= 1 - Caster.Stats.CooldownReduction.Total;
+            if (IsChampionAbility)
+                cd = MathF.Min(cd, MaxAbilityCooldown);
             return cd;
         }
         return 0.01f; //HACK: Due to Riot sending double spell cast packets for some items
@@ -170,6 +177,10 @@ public partial class Spell : IEventSource
         Slot = slot;
         ToolTipData = new(this);
         Data = ContentManager.GetSpellData(name) ?? new();
+        if (IsChampionAbility)
+        {
+            Data = Data.WithCooldownCap(MaxAbilityCooldown);
+        }
 
         _castType = Data.CastType;
         _targetingType = Data.TargetingType;
@@ -245,10 +256,10 @@ public partial class Spell : IEventSource
 
 
     /// <summary>
-    /// Quicksilver works under every crowd control, also where the script takes away the ability to cast.
-    /// Not in stasis (Zhonya's Hourglass, Guardian Angel), which makes the champion untargetable.
+    /// Spells/items flagged CanCastWhileDisabled (Quicksilver, Cleanse, Alistar R, GP W, Olaf R) work under CC,
+    /// except in stasis (Zhonya's Hourglass, Guardian Angel), which makes the champion untargetable.
     /// </summary>
-    private bool IsCleanse => IsItem && Data.CanCastWhileDisabled && Caster.Status.HasFlag(StatusFlags.Targetable);
+    private bool IsCleanse => !IsAutoAttack && !IsAutoAttackOverride && Data.CanCastWhileDisabled && Caster.Status.HasFlag(StatusFlags.Targetable);
 
     public bool TryCast(CastArguments args)
     {
@@ -464,10 +475,10 @@ public partial class Spell : IEventSource
 
         return false;
 
-        bool CanCast()
+        bool CanCast(bool ignoreRooted = false)
         {
             var Status = Caster.Status;
-            // Silence stops champion spells and items (but not Quicksilver), and of the summoner spells only Teleport.
+            // Silence stops champion spells and items (but not cleanses), and of the summoner spells only Teleport.
             bool ignoresSilence = IsCleanse || (IsSummonerSpell && Name != "SummonerTeleport");
             StatusFlags disablingFlags =
                 StatusFlags.Charmed
@@ -478,12 +489,19 @@ public partial class Spell : IEventSource
                 | StatusFlags.Stunned
                 | StatusFlags.Suppressed
                 | StatusFlags.Taunted;
-            if (ignoresSilence)
+            if (isAutoAttackOrOverride)
+            {
+                // Auto-attacks remain valid while silenced or taunted (matching ObjAIBase.CanAttack).
+                disablingFlags &= ~(StatusFlags.Silenced | StatusFlags.Taunted);
+            }
+            else if (ignoresSilence)
             {
                 disablingFlags &= ~StatusFlags.Silenced;
             }
             bool disabled = (Status & disablingFlags) != 0;
-            bool rooted = Status.HasFlag(StatusFlags.Rooted);
+            bool rooted = Status.HasFlag(StatusFlags.Rooted)
+                || Status.HasFlag(StatusFlags.Netted)
+                || (!Status.HasFlag(StatusFlags.CanMove) && Caster.MovementParameters == null);
             bool suppressed = Status.HasFlag(StatusFlags.Suppressed);
             bool disarmed = Status.HasFlag(StatusFlags.Disarmed);
             bool canAttack = Status.HasFlag(StatusFlags.CanAttack);
@@ -495,7 +513,7 @@ public partial class Spell : IEventSource
                 // A dead caster can still be its own target (Revive); IsDisabledWhileDead is checked below.
                 (target == null || !target.Stats.IsDead || target == Caster) &&
                 HasRequiredTags() &&
-                (!rooted || !Data.CantCastWhileRooted) &&
+                (ignoreRooted || !rooted || !Data.CantCastWhileRooted) &&
                 (!suppressed || Data.CannotBeSuppressed) &&
 
                 (!disabled || Data.CanCastWhileDisabled || Data.CanOnlyCastWhileDisabled) &&
@@ -551,17 +569,6 @@ public partial class Spell : IEventSource
                 hitResult = HitResult.HIT_Dodge;
             }
 
-            if (Caster.TargetHitResults.TryGetValue(target, out var result))
-            {
-                result.Value = hitResult;
-            }
-            else
-            {
-                Caster.TargetHitResults[target] = new()
-                {
-                    Value = hitResult
-                };
-            }
             return hitResult;
         }
 
@@ -609,6 +616,8 @@ public partial class Spell : IEventSource
 
             // The stop (or the last path) has to reach the clients before the attack or cast does.
             Caster.SendPendingMovement();
+            // And so has a target made this frame.
+            Game.ObjectManager.SpawnIfNew(target);
 
             // Spells whose casts are initiated by the summoner
             if (isAutoAttackOrOverride || IsVisibleSpell)
@@ -630,6 +639,11 @@ public partial class Spell : IEventSource
                 {
                     Game.PacketNotifier.NotifyBasic_Attack_Pos(castInfo);
                 }
+            }
+            // The pressed spell was already answered. A second answer for its own missile spell makes the client
+            // show the cast and the projectile twice; the missile's replication is enough.
+            else if (Caster.AnsweringPress && !IsVisibleSpell && !isAutoAttackOrOverride && !noCast && !noMissile)
+            {
             }
             // Send only as a response to CastSpellReq and with overwritten auto attacks.
             // 7.7.2023 ACC - We probably don't have all correct cases when we should send NotifyNPC_CastSpellAns, verify
@@ -700,7 +714,7 @@ public partial class Spell : IEventSource
                 //     or OrderType.AttackTerrainSustained;
 
                 //TODO: Perhaps the following checks should not be performed here
-                if (!CanCast())
+                if (!CanCast(ignoreRooted: true))
                     return CSS.Unknown;
                 else if ((moving && !Data.CanMoveWhileChanneling) || Caster.MovementParameters != null)
                     return CSS.Move;
@@ -816,7 +830,11 @@ public partial class Spell : IEventSource
 
         void Execute(SpellMissile? missile, List<CastTarget> targets)
         {
+            // An instant press that casts its missile spell (with the wind-up) from SelfExecute.
+            bool outerPress = Caster.AnsweringPress;
+            Caster.AnsweringPress = instantCast && IsVisibleSpell && !IsAutoAttack;
             SelfExecute();
+            Caster.AnsweringPress = outerPress;
 
             targetsHit = 0;
 
@@ -1035,7 +1053,7 @@ public partial class Spell : IEventSource
     // on the same awaiter as the next cast after a reset or natural expiry.
     void PutOnCooldown(float cooldown)
     {
-        CurrentCooldown = MathF.Max(0, cooldown);
+        CurrentCooldown = Math.Clamp(cooldown, 0, IsChampionAbility ? MaxAbilityCooldown : float.MaxValue);
         State = CurrentCooldown > 0 ? SpellState.COOLDOWN : SpellState.READY;
         if (IsVisibleSpell && ClientId != -1)
         {
@@ -1048,17 +1066,27 @@ public partial class Spell : IEventSource
     {
         if (IsValidTarget(Caster, target, flags))
         {
-            TargetExecute(target, missile, HitResult.HIT_Normal, missile.CastInfo.IsBasicAttack); //TODO: HitResult
+            // The roll made for this target at the cast. Anyone else the missile meets is hit normally.
+            var hitResult = missile.CastInfo.Targets.Find(t => t.Unit == target)?.HitResult ?? HitResult.HIT_Normal;
+            TargetExecute(target, missile, hitResult, missile.CastInfo.IsBasicAttack);
         }
     }
 
     /// <summary>Also called when the spell is put in a slot, so that a script can cast it in the same tick.</summary>
     internal void RefreshEnabled() => Enabled = !Sealed && TryCatch(() => Script.CanCast(), true);
 
+    /// <summary>
+    /// The spell hitting someone right now; null for attacks. Tells the attack damage of a spell (Parrrley) from a
+    /// real attack, which a spell shield lets through.
+    /// </summary>
+    public static Spell? Landing { get; private set; }
+
     private bool inTargetExecute;
     private void TargetExecute(AttackableUnit target, SpellMissile? missile, HitResult hitResult, bool isAutoAttackOrOverride)
     {
         inTargetExecute = true;
+        var outerLanding = Landing;
+        Landing = isAutoAttackOrOverride || IsAutoAttack || IsAutoAttackOverride ? null : this;
 
         if (Data.HaveHitEffect && !string.IsNullOrEmpty(Data.HitEffectName) && !isAutoAttackOrOverride)
         {
@@ -1070,15 +1098,26 @@ public partial class Spell : IEventSource
             //);
         }
 
+        // Before the spell does anything: a spell shield has to break first to block it. Summoner spells ignore shields.
+        if (!IsSummonerSpell)
+        {
+            ApiEventManager.OnBeingSpellHit.Publish(target, (this, missile));
+        }
         TryCatch(() => Script.OnSpellHit(target, missile));
-        Caster.TargetHitResults.TryAdd(target, new Wrapper<HitResult> { Value = hitResult });
+        // Only for the length of this hit: damage dealt later must not inherit its miss, dodge or crit.
+        var outerHit = Caster.TargetHitResults.GetValueOrDefault(target);
+        Caster.TargetHitResults[target] = new Wrapper<HitResult> { Value = hitResult };
         TryCatch(() => Script.TargetExecute(target, missile, ref Caster.TargetHitResults[target].Value));
         ApiEventManager.OnSpellHit.Publish(this, (target, missile));
         ApiEventManager.OnUnitSpellHit.Publish(this.Caster, (this, target, missile));
         if (missile != null)
             ApiEventManager.OnSpellMissileHit.Publish(missile, target);
-        ApiEventManager.OnBeingSpellHit.Publish(target, (this, missile));
+        if (outerHit != null)
+            Caster.TargetHitResults[target] = outerHit;
+        else
+            Caster.TargetHitResults.Remove(target);
 
+        Landing = outerLanding;
         inTargetExecute = false;
         targetsHit++;
     }
@@ -1139,6 +1178,7 @@ public partial class Spell : IEventSource
     public void Deactivate()
     {
         TryCatch(() => Script.OnDeactivate());
+        (Script as CInstance)?.Cleanup();
         //Console.WriteLine($"{Slot} OnDeactivate");
         ApiEventManager.RemoveAllListenersForOwner(Script);
     }
@@ -1195,8 +1235,9 @@ public partial class Spell : IEventSource
     //TODO: Get rid of this
     internal void RemoveTarget(AttackableUnit target)
     {
+        // A wind-up without its target is refunded. A channel has already begun, so it keeps its cooldown.
         if (State != SpellState.COOLDOWN && CurrentCastInfo?.Target?.Unit == target)
-            CancelCurrentState(true);
+            CancelCurrentState(withoutCooldown: State != SpellState.CHANNELING || IsSummonerSpell);
     }
 
     public void StopChanneling(CSC condition, CSS reason)

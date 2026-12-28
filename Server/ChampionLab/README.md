@@ -30,7 +30,7 @@ ally a1 Janna
 minion m1 enemy|ally [melee|ranged|siege|super] [at=] [hp=] [level=] [attacks=]
 monster j1 SRU_Gromp [at=] [hp=] [level=]
 ward w1 enemy|ally [stealth]
-turret t1 enemy|ally [attacks=]
+turret t1 enemy|ally [invulnerable] [attacks=]
 seed 1 | tickrate 60 | nocooldowns | nomana | origin x,y
 ```
 
@@ -133,5 +133,6 @@ expect slot me q cooldown
 - No client behaviour: key presses, smartcast, charge release, client side prediction or missile drawing.
 - Damage blocked by invulnerability leaves no `DMG` line. The script named on a line is the nearest one on the call
   stack; engine code (auto attacks, timers) shows none.
-- Ally and enemy champions are dummies, not players. Turrets are lab-spawned (no plates or lane rules).
+- Ally and enemy champions are dummies, not players. Turrets are lab-spawned outer turrets that can be
+  attacked and damaged (`invulnerable` for a protected one); they have no lane rules, and their health is not the map's.
 - Random is seeded per run; a change that adds a roll shifts later rolls.

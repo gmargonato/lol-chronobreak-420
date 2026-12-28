@@ -5,11 +5,13 @@ using GameServerLib.Packets;
 using LeaguePackets.Game;
 using LeaguePackets.Game.Events;
 using Chronobreak.GameServer.Chatbox;
+using log4net;
 
 namespace Chronobreak.GameServer.Packets.PacketHandlers
 {
     public class HandleStartGame : IPacketHandler<C2S_ClientReady>
     {
+        private static readonly ILog _loadingLogger = LogManager.GetLogger("Chronobreak.GameServer.Loading");
         public bool HandlePacket(int userId, C2S_ClientReady req)
         {
             var peerInfo = Game.PlayerManager.GetPeerInfo(userId);
@@ -44,6 +46,7 @@ namespace Chronobreak.GameServer.Packets.PacketHandlers
                 }
             }
 
+            _loadingLogger.Info("Game started!");
             Game.StateHandler.Start();
         }
 

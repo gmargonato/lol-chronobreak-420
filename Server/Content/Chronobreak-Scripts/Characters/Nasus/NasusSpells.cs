@@ -120,11 +120,13 @@ namespace Spells
                 TeamId.TEAM_UNKNOWN, default, owner, false, default, default, targetPos, default, default, targetPos,
                 true, false, false, false, false);
 
+            var burned = new HashSet<AttackableUnit>();
             foreach (var unit in GetUnitsInArea(owner, targetPos, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
                 if (IsDead(unit)) continue;
+                burned.Add(unit);
                 BreakSpellShields(unit);
                 ApplyDamage(owner, unit, initialDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, owner);
@@ -132,7 +134,7 @@ namespace Spells
                     BuffAddType.RENEW_EXISTING, BuffType.SHRED, 0, true, false, false);
             }
 
-            AddBuff(owner, owner, new Buffs.NasusEZone(targetPos, radius, dotDmg, armorShred), 1, 1, duration,
+            AddBuff(owner, owner, new Buffs.NasusEZone(targetPos, radius, dotDmg, armorShred, burned), 1, 1, duration,
                 BuffAddType.STACKS_AND_OVERLAPS, BuffType.INTERNAL, 0, true, false, true);
         }
     }
@@ -175,6 +177,15 @@ namespace Buffs
     {
         private static readonly Dictionary<uint, int> QStacks = new();
 
+        static NasusPassive()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                QStacks.Remove(c.NetId);
+                Strikes.Remove(c.NetId);
+            };
+        }
+
         public static int GetStacks(uint netId) => QStacks.TryGetValue(netId, out int s) ? s : 0;
 
         public static int AddStacks(ObjAIBase nasus, int delta)
@@ -185,7 +196,30 @@ namespace Buffs
             return next;
         }
 
-        public static void Reset(uint netId) => QStacks[netId] = 0;
+        // The unit the current Siphoning Strike attack is landing on: stacks come only if that attack kills it.
+        private static readonly Dictionary<uint, (AttackableUnit Target, int Stacks)> Strikes = new();
+
+        public static void Expect(uint netId, AttackableUnit target, int stacks) => Strikes[netId] = (target, stacks);
+
+        public static void Reset(uint netId)
+        {
+            QStacks[netId] = 0;
+            Strikes.Remove(netId);
+        }
+
+        // Raised after armor, shields and health are applied.
+        public override void OnDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        {
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || owner is not ObjAIBase nasus
+                || !Strikes.Remove(nasus.NetId, out var strike))
+            {
+                return;
+            }
+            if (strike.Target == target && target.Stats.CurrentHealth <= 0)
+            {
+                AddStacks(nasus, strike.Stacks);
+            }
+        }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -207,7 +241,8 @@ namespace Buffs
         {
             if (owner is not ObjAIBase { IsBot: true } nasus || target is not Minion || target.Team == nasus.Team
                 || damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss
-                || HasBuff(nasus, nameof(NasusQ)))
+                || HasBuff(nasus, nameof(NasusQ))
+                || nasus.Status.HasFlag(StatusFlags.Silenced) || !nasus.Status.HasFlag(StatusFlags.CanCast))
             {
                 return;
             }
@@ -218,6 +253,8 @@ namespace Buffs
                 return;
             }
             IncPAR(nasus, -q.ManaCost, PrimaryAbilityResourceType.MANA);
+            // Counts as a cast for Sheen and the like.
+            ApiEventManager.OnSpellCast.Publish(q);
             NasusQ.Strike(nasus, target, q.Level, ref damageAmount);
             NasusQ.StartCooldown(nasus, q.Level);
         }
@@ -239,6 +276,11 @@ namespace Buffs
             BuffName = "NasusQ",
             BuffTextureName = "Nasus_Q.dds",
         };
+
+        public override void OnUpdateStats()
+        {
+            IncFlatAttackRangeMod(owner, 25f);
+        }
 
         public override void OnActivate()
         {
@@ -292,21 +334,11 @@ namespace Buffs
             var data = nasus.Spells.Q.Data;
             float bonus = Bonus(nasus, rank);
 
-            if (target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding)
+            damageAmount += bonus;
+            if (!IsStructure(target))
             {
-                damageAmount += bonus;
-            }
-            else
-            {
-                float preHp = target.Stats.CurrentHealth;
-                damageAmount += bonus;
-                bool willKill = preHp > 0 && damageAmount >= preHp;
-                if (willKill)
-                {
-                    int perKill = data.Effect2Amount[rank] > 0 ? (int)data.Effect2Amount[rank] : 3;
-                    bool isLarge = target is Champion || IsLargeUnit(target);
-                    NasusPassive.AddStacks(nasus, isLarge ? perKill * 2 : perKill);
-                }
+                int perKill = data.Effect2Amount[rank] > 0 ? (int)data.Effect2Amount[rank] : 3;
+                NasusPassive.Expect(nasus.NetId, target, IsLargeUnit(target) ? perKill * 2 : perKill);
             }
 
             Chronobreak.GameServer.Scripting.Lua.Functions.SpellEffectCreate(out _, out _, "Nasus_Base_Q_Tar.troy", default, GetTeamID_CS(nasus), 10, 0,
@@ -314,18 +346,18 @@ namespace Buffs
                 true, false, false, false, false);
         }
 
+        // Champions, large monsters and siege/super minions give double stacks.
         private static bool IsLargeUnit(AttackableUnit unit)
         {
-            if (unit.Stats.HealthPoints.Total >= 750f) return true;
-            string name = unit.Name ?? string.Empty;
-            return name.Contains("Siege", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("Super", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("Dragon", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("Baron", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("Ancient", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("Giant", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("Lizard", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("Golem", StringComparison.OrdinalIgnoreCase);
+            return unit switch
+            {
+                Champion => true,
+                NeutralMinion monster => !monster.Model.Contains("Mini", StringComparison.OrdinalIgnoreCase),
+                LaneMinion minion => minion.Model.Contains("Siege", StringComparison.OrdinalIgnoreCase)
+                    || minion.Model.Contains("Super", StringComparison.OrdinalIgnoreCase)
+                    || minion.Model.Contains("Mech", StringComparison.OrdinalIgnoreCase),
+                _ => false,
+            };
         }
     }
 
@@ -369,7 +401,7 @@ namespace Buffs
             float elapsed = Math.Clamp(GetGameTime() - startTime, 0f, duration);
             float t = elapsed / duration;
             float slow = initialSlow + (maxSlow - initialSlow) * t;
-            IncPercentMovementSpeedMod(owner, -slow);
+            IncPercentMultiplicativeMovementSpeedMod(owner, -slow);
             IncPercentAttackSpeedMod(owner, -slow * 0.5f);
         }
     }
@@ -380,12 +412,16 @@ namespace Buffs
         private readonly float radius;
         private readonly float dotDamage;
         private readonly float armorShred;
+        // Units this cast has already burned: a spell shield stops one hit of it, not every tick.
+        private readonly HashSet<AttackableUnit> burned;
         private float nextTick;
         private EffectEmitter? greenRing;
         private EffectEmitter? redRing;
 
-        public NasusEZone(Vector3 center = default, float radius = 380f, float dotDamage = 11f, float armorShred = 20f)
+        public NasusEZone(Vector3 center = default, float radius = 380f, float dotDamage = 11f, float armorShred = 20f,
+            HashSet<AttackableUnit>? burned = null)
         {
+            this.burned = burned ?? new();
             this.center = center;
             this.radius = radius;
             this.dotDamage = dotDamage;
@@ -409,6 +445,11 @@ namespace Buffs
         {
             greenRing?.SetToRemove();
             redRing?.SetToRemove();
+            // The last tick falls due on the frame the zone ends.
+            if (expired && owner is ObjAIBase nasus && GetGameTime() >= nextTick - 0.05f)
+            {
+                Burn(nasus);
+            }
         }
 
         public override void OnUpdateActions()
@@ -425,13 +466,18 @@ namespace Buffs
 
             float now = GetGameTime();
             if (now < nextTick) return;
-            nextTick = now + 1f;
+            nextTick += 1f;
+            Burn(nasus);
+        }
 
+        private void Burn(ObjAIBase nasus)
+        {
             foreach (var unit in GetUnitsInArea(nasus, center, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
                 if (IsDead(unit)) continue;
+                if (burned.Add(unit)) BreakSpellShields(unit);
                 ApplyDamage(nasus, unit, dotDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, nasus);
             }
@@ -495,6 +541,10 @@ namespace Buffs
         public override void OnDeactivate(bool expired)
         {
             auraFx?.SetToRemove();
+            if (expired && owner is ObjAIBase nasus && !IsDead(nasus) && GetGameTime() >= nextTick - 0.05f)
+            {
+                Burn(nasus);
+            }
         }
 
         public override void OnUpdateStats()
@@ -512,8 +562,12 @@ namespace Buffs
             if (owner is not ObjAIBase nasus || IsDead(nasus)) return;
             float now = GetGameTime();
             if (now < nextTick) return;
-            nextTick = now + 1f;
+            nextTick += 1f;
+            Burn(nasus);
+        }
 
+        private void Burn(ObjAIBase nasus)
+        {
             float totalDealt = 0f;
             foreach (var unit in GetUnitsInArea(nasus, GetUnitPosition(nasus), 350f,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
@@ -521,9 +575,11 @@ namespace Buffs
             {
                 if (IsDead(unit)) continue;
                 float dmg = Math.Min(maxPerSec, GetMaxHealth(unit) * pctPerSec);
+                float before = unit.Stats.CurrentHealth;
                 ApplyDamage(nasus, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, nasus);
-                totalDealt += dmg;
+                // The bonus AD comes from the health actually taken, not from the damage before resistances.
+                totalDealt += before - Math.Max(0f, unit.Stats.CurrentHealth);
             }
             bonusAd = Math.Min(300f, bonusAd + totalDealt * 0.06375f);
         }

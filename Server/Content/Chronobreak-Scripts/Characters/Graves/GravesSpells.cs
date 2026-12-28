@@ -75,6 +75,7 @@ namespace Spells
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(graves, unit, coneDmg, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, graves);
                 SpellEffectCreate(out _, out _, "Graves_ChargedShotXplode_tar.troy", default, GetTeamID_CS(graves),
@@ -99,6 +100,8 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // The bullets break spell shields, not the cast.
+            DoesntBreakShields = true,
             CastingBreaksStealth = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
@@ -170,6 +173,7 @@ namespace Spells
             map[target.NetId] = prevHits + 1;
 
             float mult = prevHits == 0 ? 1f : multiPct;
+            BreakSpellShields(target);
             ApplyDamage(owner, target, baseDmg * mult, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                 1, 0, 0, false, false, owner);
             SpellEffectCreate(out _, out _, "Graves_ClusterShot_Tar.troy", default, GetTeamID_CS(owner), 10, 0,
@@ -186,10 +190,10 @@ namespace Spells
         };
     }
 
-    // W — Smoke Screen: Fires canister to target area; explodes for magic damage and creates 4s nearsight/slow cloud.
+    // W — Smoke Screen: Lobs a canister (ExtraSpell4) that explodes for magic damage and leaves a 4s nearsight/slow cloud.
     public class GravesSmokeGrenade : SpellScript
     {
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1650, Range: 900, Radius: 250);
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1500, Range: 950, Radius: 250);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -202,44 +206,27 @@ namespace Spells
         public override void SelfExecute()
         {
             int rank = Math.Clamp(level, 1, 5);
-            var data = spell.Data;
             Vector3 start = GetUnitPosition(owner);
-            Vector3 dest = GravesKit.ClampPoint(start, GetCastSpellTargetPos(spell), 900f);
-            float dist = DistanceBetweenPoints(start, dest);
-            float delay = Math.Max(0.15f, dist / 1650f);
+            Vector3 dest = GravesKit.ClampPoint(start, GetCastSpellTargetPos(spell), spell.Data.CastRange[rank]);
 
             FaceDirection(owner, dest);
             SpellEffectCreate(out _, out _, "Graves_SmokeGrenade_Cas.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true);
 
-            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
-            float slow = -data.Effect2Amount[rank] / 100f;
-            float duration = data.Effect4Amount[rank] > 0 ? data.Effect4Amount[rank] : 4f;
-            float radius = data.CastRadius[rank] > 0 ? data.CastRadius[rank] : 250f;
-            ObjAIBase graves = owner;
-
-            CreateTimer(delay, () =>
-            {
-                SpellEffectCreate(out _, out _, "Graves_SmokeGrenade_Boom.troy", default, GetTeamID_CS(graves), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, graves, false, default, default, dest, default, default, dest, true);
-
-                foreach (AttackableUnit unit in GetUnitsInArea(graves, dest, radius, GravesKit.Enemies, default, true))
-                {
-                    if (unit.Stats.IsDead || GravesKit.IsBuilding(unit))
-                    {
-                        continue;
-                    }
-                    ApplyDamage(graves, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                        1, 0, 0, false, false, graves);
-                }
-
-                AddBuff(graves, graves, new Buffs.GravesSmokeGrenadeBoom(dest, radius, slow), 1, 1, duration,
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-            }, false, false);
+            // A hidden marker is what the canister flies to and what holds the cloud, one per cast.
+            Minion marker = SpawnMinion("SmokeScreen", "TestCubeRender", "idle.lua", dest, GetTeamID_CS(owner),
+                true, true, false, true, true, true, 0, false, true);
+            SetNoRender(marker, true);
+            SetForceRenderParticles(marker, true);
+            SetGhosted(marker, true);
+            SetInvulnerable(marker, true);
+            SpellCast(owner, marker, dest, dest, 3, SpellSlotType.ExtraSlots, rank,
+                true, true, false, false, false, false, default);
+            SetTargetable(marker, false);
         }
     }
 
-    // ExtraSpell4 — Smoke Screen boom missile (implemented cleanly if cast directly).
+    // ExtraSpell4 — the Smoke Screen canister. Numbers come from the W spell it belongs to.
     public class GravesSmokeGrenadeBoom : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -248,6 +235,36 @@ namespace Spells
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
         };
+
+        // The marker is an ally, which the spell's flags never hit: explode when the canister arrives.
+        public override void OnMissileEnd(SpellMissile missile)
+        {
+            AttackableUnit target = missile.CastInfo.Targets[0].Unit;
+            var data = owner.Spells.W.Data;
+            int rank = Math.Clamp(owner.Spells.W.Level, 1, 5);
+            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float slow = -data.Effect2Amount[rank] / 100f;
+            float duration = data.Effect4Amount[rank] > 0 ? data.Effect4Amount[rank] : 4f;
+            float radius = data.CastRadius[rank] > 0 ? data.CastRadius[rank] : 250f;
+            Vector3 center = GetUnitPosition(target);
+
+            SpellEffectCreate(out _, out _, "Graves_SmokeGrenade_Boom.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, center, default, default, center, true);
+
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, center, radius, GravesKit.Enemies, default, true))
+            {
+                if (unit.Stats.IsDead || GravesKit.IsBuilding(unit))
+                {
+                    continue;
+                }
+                BreakSpellShields(unit);
+                ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, owner);
+            }
+
+            AddBuff(owner, target, new Buffs.GravesSmokeGrenadeBoom(center, radius, slow), 1, 1, duration,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+        }
     }
 
     // E — Quickdraw: 425-unit dash + Attack Speed buff for 4s (basic attacks reduce CD by 1s in CharScriptGraves).
@@ -347,6 +364,7 @@ namespace Spells
             int rank = Math.Clamp(owner.Spells.R.Level, 1, 3);
             float primaryDmg = rData.Effect1Amount[rank] + GravesKit.GetBonusAD(owner) * 1.5f;
 
+            BreakSpellShields(target);
             ApplyDamage(owner, target, primaryDmg, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, owner);
 
@@ -418,15 +436,15 @@ namespace Buffs
             BuffTextureName = "GravesTrueGrit.dds",
         };
 
+        // Runs once for every stack, so each adds only its own share.
         public override void OnUpdateStats()
         {
             int stacks = Math.Clamp(GetBuffCountFromAll(owner, nameof(GravesPassiveGrit)), 1, 10);
             int lvl = Math.Clamp(GetLevel(owner), 1, 18);
             float perStack = lvl >= 13 ? 3f : (lvl >= 7 ? 2f : 1f);
-            float bonus = stacks * perStack;
-            IncFlatArmorMod(owner, bonus);
-            IncFlatSpellBlockMod(owner, bonus);
-            SetBuffToolTipVar(1, bonus);
+            IncFlatArmorMod(owner, perStack);
+            IncFlatSpellBlockMod(owner, perStack);
+            SetBuffToolTipVar(1, stacks * perStack);
         }
     }
 
@@ -454,7 +472,7 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            TeamId team = GetTeamID_CS(owner);
+            TeamId team = GetTeamID_CS(attacker);
             SpellEffectCreate(out cloudGreen, out cloudRed, "Graves_SmokeGrenade_Cloud_Team_Green.troy",
                 "Graves_SmokeGrenade_Cloud_Team_Red.troy", team, 10, 0, TeamId.TEAM_UNKNOWN, default,
                 owner, false, default, default, center, default, default, center, false);
@@ -468,14 +486,14 @@ namespace Buffs
                 return;
             }
             lastTick = GetTime();
-            foreach (AttackableUnit unit in GetUnitsInArea((ObjAIBase)owner, center, radius, Spells.GravesKit.Enemies, default, true))
+            foreach (AttackableUnit unit in GetUnitsInArea(attacker, center, radius, Spells.GravesKit.Enemies, default, true))
             {
                 if (unit.Stats.IsDead || Spells.GravesKit.IsBuilding(unit))
                 {
                     continue;
                 }
-                AddBuff((ObjAIBase)owner, unit, new GravesSmokeGrenadeSlow(slow), 1, 1, 0.5f,
-                    BuffAddType.REPLACE_EXISTING, BuffType.NEAR_SIGHT, 0, true, false, false);
+                AddBuff(attacker, unit, new GravesSmokeGrenadeSlow(slow), 1, 1, 0.5f,
+                    BuffAddType.RENEW_EXISTING, BuffType.NEAR_SIGHT, 0, true, false, false);
             }
         }
 
@@ -483,6 +501,10 @@ namespace Buffs
         {
             if (cloudGreen != null) SpellEffectRemove(cloudGreen);
             if (cloudRed != null) SpellEffectRemove(cloudRed);
+            if (owner is ObjAIBase marker && !IsDead(marker))
+            {
+                ApplyDamage(marker, marker, 99999f, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 1, 0, 0, false, false, marker);
+            }
         }
     }
 
@@ -570,13 +592,13 @@ namespace CharScripts
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, ref HitResult hitResult)
         {
-            GrantTrueGritStack();
-
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || Spells.GravesKit.IsBuilding(target))
+            if (hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
             {
                 return;
             }
-            if (hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
+            GrantTrueGritStack();
+
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || Spells.GravesKit.IsBuilding(target))
             {
                 return;
             }

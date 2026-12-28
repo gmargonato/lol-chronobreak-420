@@ -19,22 +19,26 @@ namespace Spells
             SpellDamageRatio = 0.5f,
         };
         int[] effect0 = { 70, 115, 160, 205, 250 };
+        private bool willStun;
+
         public override void SelfExecute()
         {
-            charVars.SpellWillStun = false;
-            int count = GetBuffCountFromCaster(owner, owner, nameof(Buffs.Pyromania_particle));
-            if (count >= 1)
+            willStun = GetBuffCountFromCaster(owner, owner, nameof(Buffs.Pyromania_particle)) > 0;
+            if (willStun)
             {
-                charVars.SpellWillStun = true;
                 SpellBuffRemove(owner, nameof(Buffs.Pyromania_particle), owner, 0);
             }
-            AddBuff(owner, owner, new Buffs.Pyromania(), 4, 1, 25000, BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            else
+            {
+                AddBuff(owner, owner, new Buffs.Pyromania(), 4, 1, 25000, BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            }
         }
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID,
             ref HitResult hitResult)
         {
+            BreakSpellShields(target);
             ApplyDamage(attacker, target, effect0[level - 1], DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0.85f, 0, false, false, attacker);
-            if (charVars.SpellWillStun)
+            if (willStun)
             {
                 ApplyStun(attacker, target, charVars.StunDuration);
             }

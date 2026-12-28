@@ -12,6 +12,8 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            // The first sphere breaks spell shields when it lands, not the cast.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
@@ -25,9 +27,6 @@ namespace Spells
             }
 
             int rank = Math.Clamp(level, 1, 3);
-            var data = owner.Spells.R.Data;
-            float basePerSphere = data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (45f + 45f * rank); // 90/135/180
-            float damagePerSphere = basePerSphere + GetFlatMagicDamageMod(owner) * 0.20f;
 
             // Collect all active ground Dark Spheres (up to 4) + 3 orbiting spheres = up to 7 total.
             var wState = SyndraPackage.GetWState(owner);
@@ -45,13 +44,13 @@ namespace Spells
             int totalSpheres = Math.Min(SyndraPackage.MaxUltSpheres, 3 + consumedSpheres.Count);
             ObjAIBase syndra = owner;
             AttackableUnit victim = target;
+            (syndra.Spells.Extra[3].Script as SyndraRSpell)?.StartVolley();
 
             for (int i = 0; i < totalSpheres; i++)
             {
                 int idx = i;
                 Vector3 origin = idx < 3 ? syndra.Position3D : consumedSpheres[idx - 3];
                 float launchDelay = idx * 0.10f;
-                float impactDelay = launchDelay + 0.25f;
 
                 CreateTimer(launchDelay, () =>
                 {
@@ -62,36 +61,69 @@ namespace Spells
                     SpellEffectCreate(out _, out _, "Syndra_Base_R_sphereActivate.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                         TeamId.TEAM_UNKNOWN, default, syndra, false, default, default, origin, syndra, default, default,
                         true, false, false, false, false);
-                }, false, false);
 
-                CreateTimer(impactDelay, () =>
-                {
+                    Vector3 from = idx < 3 ? syndra.Position3D : origin;
+                    float flight = Vector2.Distance(from.ToVector2(), victim.Position) / MissileSpeed(syndra);
                     if (!IsDead(victim))
                     {
-                        ApplyDamage(syndra, victim, damagePerSphere, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
-                            1, 0, 0, false, false, syndra);
-
-                        SpellEffectCreate(out _, out _, "syndra_base_r_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                            TeamId.TEAM_UNKNOWN, default, victim, false, victim, default, default, victim, default, default,
-                            true, false, false, false, false);
+                        // ExtraSpell4 (slot 3) = SyndraRSpell
+                        SpellCast(syndra, victim, victim.Position3D, victim.Position3D, 3, SpellSlotType.ExtraSlots,
+                            rank, true, true, false, false, false, true, from);
                     }
 
                     // Leave fired spheres on the ground around the target afterward.
-                    float angle = (idx / (float)totalSpheres) * MathF.PI * 2f;
-                    Vector2 landOffset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * 120f;
-                    Vector2 landPos = victim.Position + landOffset;
-                    SyndraPackage.SpawnSphere(syndra, landPos, SyndraPackage.SphereDuration);
+                    CreateTimer(flight, () =>
+                    {
+                        float angle = (idx / (float)totalSpheres) * MathF.PI * 2f;
+                        Vector2 landOffset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * 120f;
+                        SyndraPackage.SpawnSphere(syndra, victim.Position + landOffset, SyndraPackage.SphereDuration);
+                    }, false, false);
                 }, false, false);
             }
         }
+
+        private static float MissileSpeed(ObjAIBase syndra) => syndra.Spells.Extra[3].SpellData.MissileSpeed;
     }
 
+    // ExtraSpell4 — one sphere of Unleashed Power.
     public class SyndraRSpell : SpellScript
     {
+        // A shield that stops the first sphere stops them all.
+        private bool landed;
+        private bool blocked;
+
+        public void StartVolley() => landed = blocked = false;
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
+            IsDamagingSpell = true,
         };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile? missileNetworkID, ref HitResult hitResult)
+        {
+            if (IsDead(target))
+            {
+                return;
+            }
+            if (!landed)
+            {
+                landed = true;
+                blocked = SyndraPackage.IsBlocked(owner, target);
+            }
+            if (blocked)
+            {
+                return;
+            }
+            int rank = Math.Clamp(owner.Spells.R.Level, 1, 3);
+            var data = owner.Spells.R.Data;
+            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
+                1, 0, 0, false, false, owner);
+            SpellEffectCreate(out _, out _, "syndra_base_r_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, target, false, target, default, default, target, default, default,
+                true, false, false, false, false);
+        }
     }
 
     public class SyndraRBounce : SpellScript

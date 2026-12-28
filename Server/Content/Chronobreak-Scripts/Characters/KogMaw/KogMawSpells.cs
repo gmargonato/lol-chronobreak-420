@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using GameServerCore;
+using Chronobreak.GameServer.API;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
@@ -23,6 +24,10 @@ namespace Spells
 
         public static bool IsBuilding(AttackableUnit target) =>
             target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding;
+
+        // Skillshots and area spells pass over wards; Void Ooze leaves from inside Kog'Maw, so allies need excluding too.
+        public static bool CanDamage(ObjAIBase kogMaw, AttackableUnit target) =>
+            !target.Stats.IsDead && target.Team != kogMaw.Team && !IsBuilding(target) && !ApiFunctionManager.IsWard(target);
 
         public static Vector3 ClampPoint(Vector3 start, Vector3 target, float maxRange)
         {
@@ -92,7 +97,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Stats.IsDead || KogMawKit.IsBuilding(target))
+            if (!KogMawKit.CanDamage(owner, target))
             {
                 return;
             }
@@ -109,6 +114,7 @@ namespace Spells
             float shredPercent = data.Effect3Amount[rank] / 100f;
             float shredDuration = data.Effect4Amount[rank];
 
+            BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
             if (!target.Stats.IsDead)
             {
@@ -149,6 +155,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // An attack, not a spell: it goes through spell shields.
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
         };
@@ -156,7 +164,8 @@ namespace Spells
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
             float baseDamage = GetBaseAttackDamage(owner);
-            ApplyDamage(attacker, target, baseDamage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 1, 1, false, false, attacker);
+            // The physical ratio adds bonus AD to the base; AP only counts in the max health damage.
+            ApplyDamage(attacker, target, baseDamage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 1, false, false, attacker);
         }
     }
 
@@ -221,7 +230,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Stats.IsDead || KogMawKit.IsBuilding(target))
+            if (!KogMawKit.CanDamage(owner, target))
             {
                 return;
             }
@@ -238,6 +247,7 @@ namespace Spells
             int rank = Math.Clamp(owner.Spells.E.Level, 1, 5);
             float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
 
+            BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
             SpellEffectCreate(out _, out _, "KogMaw_Base_E_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, target, false, target, default, default, target, default, default, true, false, false, false, false);
@@ -296,10 +306,11 @@ namespace Spells
 
                 foreach (AttackableUnit unit in GetUnitsInArea(owner, targetPos, radius, KogMawKit.Enemies, default, true))
                 {
-                    if (unit.Stats.IsDead || KogMawKit.IsBuilding(unit))
+                    if (!KogMawKit.CanDamage(owner, unit))
                     {
                         continue;
                     }
+                    BreakSpellShields(unit);
                     float dmg = (unit is Champion ? baseDmg * champBonusMult : baseDmg) + scalingDmg;
                     ApplyDamage(owner, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
                     if (!unit.Stats.IsDead && !GetStealthed(unit))
@@ -369,6 +380,8 @@ namespace Buffs
             BuffName = "KogMawIcathianSurprise",
             BuffTextureName = "KogMaw_IcathianSurprise.dds",
             NonDispellable = true,
+            // Given during the death itself, which strips every other buff.
+            PersistsThroughDeath = true,
         };
 
         public override void OnActivate()
@@ -405,7 +418,7 @@ namespace Buffs
 
                 foreach (AttackableUnit unit in GetUnitsInArea(ai, pos, 400f, Spells.KogMawKit.Enemies, default, true))
                 {
-                    if (!unit.Stats.IsDead && !Spells.KogMawKit.IsBuilding(unit))
+                    if (Spells.KogMawKit.CanDamage(ai, unit))
                     {
                         ApplyDamage(ai, unit, trueDamage, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_RAW, 1, 0, 0, false, false, ai);
                     }
@@ -536,6 +549,7 @@ namespace Buffs
         {
             BuffName = "KogMawVoidOozeZone",
             BuffTextureName = "KogMaw_VoidOoze.dds",
+            PersistsThroughDeath = true,
         };
 
         public override void OnActivate()

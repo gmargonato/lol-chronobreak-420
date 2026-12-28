@@ -121,6 +121,10 @@ namespace Draven
     internal static class AxeStates
     {
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ObjAIBase, AxeState> States = new();
+        static AxeStates()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => States.Remove(c);
+        }
         internal static AxeState For(ObjAIBase owner) => States.GetValue(owner, _ => new AxeState());
     }
 }
@@ -196,7 +200,6 @@ namespace Spells
     {
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Draven cast {spell.Name}, rank {level}");
             var state = Draven.AxeStates.For(owner);
             Draven.Effects.At(owner, $"Draven_{Draven.Effects.Skin(owner)}_Q_activation", owner.Position);
             state.Held = System.Math.Min(2, state.Held + 1);

@@ -339,7 +339,7 @@ public static class Functions_CS
     public static float GetPARCost(Spell spell) => spell.ManaCost;
     public static int GetSpellSlot(Spell spell) => spell.Slot;
     public static int GetSpellLevelPlusOne(Spell spell) => spell.Level;
-    public static bool GetIsAttackOverride(Spell spell) => spell.IsAutoAttack;
+    public static bool GetIsAttackOverride(Spell spell) => spell.IsAutoAttack || spell.IsAutoAttackOverride;
     public static int GetSpellTargetsHitPlusOne(Spell spell) => spell.GetTargetsHit() + 1;
     #endregion
 

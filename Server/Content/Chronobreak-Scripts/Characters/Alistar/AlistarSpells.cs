@@ -29,6 +29,10 @@ namespace Spells
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
             {
+                if (ApiFunctionManager.IsWard(unit))
+                {
+                    continue;
+                }
                 BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
                 AddBuff(owner, unit, new Buffs.Pulverize(), 1, 1, 1, BuffAddType.RENEW_EXISTING, BuffType.STUN, 0, true, false, false);
@@ -55,7 +59,7 @@ namespace Spells
             PlayAnimation("Spell2", factor, owner, false, false, false);
             Vector3 origin = owner.Position3D;
             Move(owner, target.Position3D, 1500, 2, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, distance, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
-            AddBuff(owner, owner, new Buffs.Headbutt(target, damage, origin), 1, 1, 2, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0.25f, true, false, true);
+            AddBuff(owner, owner, new Buffs.Headbutt(target, damage, origin, target.Position3D), 1, 1, 2, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
         }
     }
 
@@ -78,6 +82,10 @@ namespace Spells
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, radius,
                 SpellDataFlags.AffectFriends | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.NotAffectSelf, default, true))
             {
+                if (ApiFunctionManager.IsWard(unit))
+                {
+                    continue;
+                }
                 IncHealth(unit, heal * 0.5f, owner);
                 ApplyAssistMarker(attacker, unit, 10);
                 SpellEffectCreate(out _, out _, "Meditate_eff.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, unit, default, default, unit, default, default, true, false, false, false, false);
@@ -139,7 +147,11 @@ namespace Buffs
             SetCanAttack(owner, true);
             SetCanCast(owner, true);
             SetCanMove(owner, true);
-            ApplyStun(attacker, owner, 0.5f);
+            // A cleansed or otherwise removed knockup does not leave the landing stun behind.
+            if (expired)
+            {
+                ApplyStun(attacker, owner, 0.5f);
+            }
         }
 
         public override void OnUpdateStats()
@@ -155,13 +167,17 @@ namespace Buffs
         private readonly AttackableUnit victim;
         private readonly float damage;
         private readonly Vector3 origin;
+        private Vector3 aim;
         private bool resolved;
+        private bool stopped;
+        private bool reaiming;
 
-        public Headbutt(AttackableUnit victim = null, float damage = 0, Vector3 origin = default)
+        public Headbutt(AttackableUnit victim = null, float damage = 0, Vector3 origin = default, Vector3 aim = default)
         {
             this.victim = victim;
             this.damage = damage;
             this.origin = origin;
+            this.aim = aim;
         }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -170,23 +186,51 @@ namespace Buffs
             BuffTextureName = "Minotaur_Headbutt.dds",
         };
 
+        // The engine reports a charge stopped by his own cast as a success too, so check that he arrived.
         public override void OnMoveSuccess()
         {
-            Resolve();
+            if (victim != null && DistanceBetweenObjects(owner, victim) <= 60f)
+            {
+                Resolve();
+            }
         }
 
         public override void OnMoveEnd()
         {
-            SpellBuffRemoveCurrent(owner);
+            if (!reaiming)
+            {
+                stopped = true;
+            }
+        }
+
+        // The charge follows a target that moves or blinks. Casting stops it, but the Headbutt-Pulverize combo
+        // needs it to carry on through the wind-up; anything else that stops it ends it where he is.
+        public override void OnUpdateActions()
+        {
+            bool combo = stopped && owner is ObjAIBase { CastSpell.IsAutoAttack: false, MovementParameters: null };
+            if (victim != null && !resolved && !IsDead(victim) &&
+                (combo || (!stopped && Vector3.Distance(aim, victim.Position3D) > 150f && DistanceBetweenObjects(owner, victim) <= 1100f)))
+            {
+                stopped = false;
+                aim = victim.Position3D;
+                reaiming = true;
+                Move(owner, aim, 1500, 2, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, DistanceBetweenObjects(owner, victim), ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+                reaiming = false;
+            }
+            if (stopped)
+            {
+                Resolve();
+                SpellBuffRemoveCurrent(owner);
+            }
         }
 
         private void Resolve()
         {
-            if (resolved || victim == null || owner is not ObjAIBase alistar)
+            if (resolved || victim == null || IsDead(victim) || owner is not ObjAIBase alistar)
             {
                 return;
             }
-            if (DistanceBetweenObjects(owner, victim) > 400f)
+            if (DistanceBetweenObjects(owner, victim) > 200f)
             {
                 return;
             }
@@ -195,8 +239,11 @@ namespace Buffs
             ApplyDamage(alistar, victim, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, alistar);
             ApplyAssistMarker(alistar, victim, 10);
             SpellEffectCreate(out _, out _, "HeadButt_tar.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, victim, "C_Buffbone_Glb_Center_Loc", default, victim, default, default, true, false, false, false, false);
-            AddBuff(alistar, victim, new Buffs.HeadbuttTarget(origin), 1, 1, 1, BuffAddType.REPLACE_EXISTING, BuffType.STUN, 0, true, false, false);
-            SpellBuffRemoveCurrent(owner);
+            // A target already knocked up by Pulverize stays where it is instead of being knocked back.
+            if (GetBuffCountFromCaster(victim, alistar, nameof(Pulverize)) == 0)
+            {
+                AddBuff(alistar, victim, new Buffs.HeadbuttTarget(origin), 1, 1, 1, BuffAddType.REPLACE_EXISTING, BuffType.STUN, 0, true, false, false);
+            }
         }
     }
 
@@ -319,6 +366,10 @@ namespace Buffs
             foreach (AttackableUnit unit in GetUnitsInArea(alistar, owner.Position3D, 300,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectBuildings | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectTurrets, default, true))
             {
+                if (ApiFunctionManager.IsWard(unit))
+                {
+                    continue;
+                }
                 bool minion = unit is not Champion && unit is ObjAIBase && unit is not BaseTurret;
                 ApplyDamage(alistar, unit, minion ? damage * 2f : damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, alistar);
             }
@@ -367,14 +418,14 @@ namespace CharScripts
             AddBuff(owner, owner, new Buffs.ColossalStrength(), 1, 1, 25000, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
 
-        public override void OnKill(AttackableUnit target)
+        // Every enemy dying nearby counts, whoever killed it.
+        public override void OnNearbyDeath(ObjAIBase attacker, AttackableUnit target)
         {
-            RefundTriumphantRoar();
-        }
-
-        public override void OnAssist(ObjAIBase attacker, AttackableUnit target)
-        {
-            RefundTriumphantRoar();
+            if (target.Team != owner.Team && !ApiFunctionManager.IsWard(target) &&
+                DistanceBetweenObjects(owner, target) <= owner.Spells.E.Data.CastRadius[0])
+            {
+                RefundTriumphantRoar();
+            }
         }
 
         private void RefundTriumphantRoar()

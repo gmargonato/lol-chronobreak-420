@@ -31,6 +31,11 @@ namespace Spells
 
         private static readonly Dictionary<uint, State> States = new();
 
+        static LeeSinKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => States.Remove(c.NetId);
+        }
+
         public static State For(ObjAIBase unit)
         {
             if (!States.TryGetValue(unit.NetId, out var s))
@@ -48,7 +53,7 @@ namespace Spells
 
         public static void GrantFlurry(ObjAIBase lee)
         {
-            AddBuff(lee, lee, new Buffs.BlindMonkFlurry(), 2, 2, 3f,
+            AddBuff(lee, lee, new Buffs.BlindMonkPassive(), 1, 1, 3f,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
 
@@ -102,6 +107,22 @@ namespace Spells
                 out _, out _, fx, default, caster.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, caster,
                 false, target, default, default, target, default, default, true, false, false, false, false);
 
+        public static Chronobreak.GameServer.GameObjects.EffectEmitter FxEmit(ObjAIBase caster, string fx, AttackableUnit target)
+        {
+            Chronobreak.GameServer.Scripting.Lua.Functions.SpellEffectCreate(
+                out var effect, out _, fx, default, caster.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, caster,
+                false, target, default, default, target, default, default, true, false, false, false, false);
+            return effect;
+        }
+
+        public static void FxRemove(Chronobreak.GameServer.GameObjects.EffectEmitter effect)
+        {
+            if (effect != null)
+            {
+                Chronobreak.GameServer.Scripting.Lua.Functions.SpellEffectRemove(effect);
+            }
+        }
+
         public static void FxPos(ObjAIBase caster, string fx, Vector3 pos) =>
             Chronobreak.GameServer.Scripting.Lua.Functions.SpellEffectCreate(
                 out _, out _, fx, default, caster.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, caster,
@@ -144,7 +165,8 @@ namespace Spells
             BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, true, owner);
-            LeeSinKit.Fx(owner, "blindMonk_Q_tar.troy", target);
+            var hitFx = LeeSinKit.FxEmit(owner, "blindMonk_Q_tar.troy", target);
+            CreateTimer(0.5f, () => LeeSinKit.FxRemove(hitFx), false, false);
 
             if (!target.Stats.IsDead)
             {
@@ -222,11 +244,12 @@ namespace Spells
             float travelTime = Math.Clamp(dist / dashSpeed, 0.05f, 0.85f);
 
             FaceDirection(owner, GetUnitPosition(target));
-            LeeSinKit.Fx(owner, "blindMonk_Q_resonatingStrike_mis.troy", owner);
+            var dashFx = LeeSinKit.FxEmit(owner, "blindMonk_Q_resonatingStrike_mis.troy", owner);
             owner.DashToLocation(target.Position, dashSpeed, 0f, false, false);
 
             CreateTimer(travelTime, () =>
             {
+                LeeSinKit.FxRemove(dashFx);
                 if (owner.Stats.IsDead || target.Stats.IsDead) return;
                 SpellBuffRemove(target, nameof(Buffs.BlindMonkQOne), owner, 0);
                 LeeSinKit.For(owner).QMarkedTarget = null;
@@ -286,9 +309,12 @@ namespace Spells
 
             if (target != owner)
             {
+                float dist = Vector2.Distance(owner.Position, target.Position);
+                float travelTime = Math.Clamp(dist / 1500f, 0.05f, 0.85f);
                 FaceDirection(owner, GetUnitPosition(target));
-                LeeSinKit.Fx(owner, "blindMonk_W_self_mis.troy", owner);
+                var dashFx = LeeSinKit.FxEmit(owner, "blindMonk_W_self_mis.troy", owner);
                 owner.DashToLocation(target.Position, 1500f, 0f, false, false);
+                CreateTimer(travelTime, () => LeeSinKit.FxRemove(dashFx), false, false);
             }
 
             if (isChamp)
@@ -449,29 +475,15 @@ namespace Spells
             float damage = BaseDamage[rank - 1] + 2.00f * LeeSinKit.BonusAD(owner);
             Vector3 origin = GetUnitPosition(owner);
             Vector3 targetPos = GetUnitPosition(target);
-            Vector3 dir = targetPos - origin;
-            dir.Y = 0f;
-            if (dir.LengthSquared() < 1f)
-            {
-                dir = owner.Direction;
-                dir.Y = 0f;
-            }
-            dir = dir.LengthSquared() > 0.0001f ? Vector3.Normalize(dir) : new Vector3(1, 0, 0);
 
             FaceDirection(owner, targetPos);
             BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, true, owner);
-            LeeSinKit.Fx(owner, "blindMonk_R_self_mis.troy", target);
 
             if (!target.Stats.IsDead)
             {
-                // Knock target back 1200 units and check collisions along the flight path
-                MoveAway(target, origin, 1500f, 10f, 1200f, 0f,
-                    ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 0f,
-                    ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
-
-                AddBuff(owner, target, new Buffs.BlindMonkRKickKnockback(damage), 1, 1, 0.85f,
+                AddBuff(owner, target, new Buffs.BlindMonkRKick(damage, origin), 1, 1, 0.85f,
                     BuffAddType.REPLACE_EXISTING, BuffType.KNOCKBACK, 0, true, false, false);
             }
         }
@@ -480,14 +492,22 @@ namespace Spells
 
 namespace Buffs
 {
-    public class BlindMonkFlurry : BuffScript
+    public class BlindMonkPassive : BuffScript
     {
+        private int _charges = 2;
+
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "blindMonk_passive_buf.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "L_hand", "R_hand", },
+            AutoBuffActivateEffect = new[] { "blindMonk_passive_buf.troy", "blindMonk_passive_buf.troy", },
             BuffName = "BlindMonkFlurry",
             BuffTextureName = "BlindMonkPassive.dds",
         };
+
+        public override void OnActivate()
+        {
+            _charges = 2;
+        }
 
         public override void OnUpdateStats()
         {
@@ -501,7 +521,11 @@ namespace Buffs
             if (owner is ObjAIBase lee)
             {
                 IncPAR(lee, 15f, PrimaryAbilityResourceType.Energy);
-                SpellBuffRemoveStacks(lee, lee, nameof(BlindMonkFlurry), 1);
+                _charges--;
+                if (_charges <= 0)
+                {
+                    SpellBuffRemoveCurrent(lee);
+                }
             }
         }
     }
@@ -704,21 +728,25 @@ namespace Buffs
         }
     }
 
-    public class BlindMonkRKickKnockback : BuffScript
+    public class BlindMonkRKick : BuffScript
     {
         private readonly float _collisionDamage;
+        private readonly Vector3 _origin;
         private readonly HashSet<uint> _hitIds = new();
         private float _lastCheck;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            BuffName = "BlindMonkRKickKnockback",
-            BuffTextureName = "BlindMonkRKick.dds",
+            AutoBuffActivateAttachBoneName = new[] { "" },
+            AutoBuffActivateEffect = new[] { "blindMonk_R_self_mis.troy" },
+            BuffName = "BlindMonkDragonsRage",
+            BuffTextureName = "BlindMonkR.dds",
         };
 
-        public BlindMonkRKickKnockback(float collisionDamage = 200f)
+        public BlindMonkRKick(float collisionDamage = 200f, Vector3 origin = default)
         {
             _collisionDamage = collisionDamage;
+            _origin = origin;
         }
 
         public override void OnActivate()
@@ -727,6 +755,10 @@ namespace Buffs
             SetCanMove(owner, false);
             SetCanCast(owner, false);
             SetCanAttack(owner, false);
+            // Knock target back 1200 units and check collisions along the flight path
+            MoveAway(owner, _origin, 1500f, 10f, 1200f, 0f,
+                ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 0f,
+                ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
         }
 
         public override void OnDeactivate(bool expired)
@@ -750,23 +782,23 @@ namespace Buffs
                 BreakSpellShields(unit);
                 ApplyDamage(lee, unit, _collisionDamage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, true, lee);
-                Spells.LeeSinKit.Fx(lee, "blindMonk_thunderCrash_impact_unit_tar.troy", unit);
+                Spells.LeeSinKit.Fx(lee, "blind_monk_ult_unit_impact.troy", unit);
 
                 if (!unit.Stats.IsDead)
                 {
-                    AddBuff(lee, unit, new BlindMonkRKnockup(), 1, 1, 1f,
+                    AddBuff(lee, unit, new BlindMonkRDamage(), 1, 1, 1f,
                         BuffAddType.REPLACE_EXISTING, BuffType.KNOCKUP, 0, true, false, false);
                 }
             }
         }
     }
 
-    public class BlindMonkRKnockup : BuffScript
+    public class BlindMonkRDamage : BuffScript
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            BuffName = "BlindMonkRKnockup",
-            BuffTextureName = "BlindMonkRKick.dds",
+            BuffName = "BlindMonkRDamage",
+            BuffTextureName = "BlindMonkR.dds",
         };
 
         public override void OnActivate()

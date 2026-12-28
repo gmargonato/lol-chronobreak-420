@@ -27,6 +27,7 @@ namespace GameServerCore.NetInfo
         /// </summary>
         public bool IsStartedClient { get; set; }
         public int SkinNo { get; private set; }
+        internal void SetSkin(int skinNo) => SkinNo = skinNo;
         public string[] SummonerSkills { get; private set; }
         public string Name { get; private set; }
         public string Rank { get; private set; }

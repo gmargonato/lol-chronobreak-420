@@ -60,6 +60,8 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // Broken by hand below: a broken shield does not stop attack damage by itself.
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
         };
@@ -68,10 +70,20 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
+            // Skillshots fly past wards.
+            if (ApiFunctionManager.IsWard(target))
+            {
+                return;
+            }
             var data = owner.Spells.Q.Data;
             int rank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
             float damage = data.Effect1Amount[rank] + GetTotalAttackDamage(owner) * data.Coefficient + GetFlatMagicDamageMod(owner) * data.Coefficient2;
-            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, true, attacker);
+            BreakSpellShields(target);
+            // A spell shield refuses this marker.
+            if (HasBuff(target, "SpellShieldMarker"))
+            {
+                ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, true, attacker);
+            }
             if (!reduced)
             {
                 reduced = true;
@@ -97,7 +109,7 @@ namespace Spells
     {
     }
 
-    // W — Essence Flux. ExtraSpell3 is slot 2. Allies are hasted; enemies are damaged and slowed in attack speed.
+    // W — Essence Flux. ExtraSpell3 is slot 2. Allied champions gain attack speed; enemy champions are damaged.
     public class EzrealEssenceFlux : SpellScript
     {
         // Bots: the missile's own wind-up.
@@ -120,16 +132,12 @@ namespace Spells
 
     public class EzrealEssenceFluxMissile : SpellScript
     {
-        bool stacked;
-
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
         };
-
-        public override void SelfExecute() => stacked = false;
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
@@ -150,11 +158,7 @@ namespace Spells
                 float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
                 ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, attacker);
             }
-            if (!stacked)
-            {
-                stacked = true;
-                EzrealKit.Stack(owner);
-            }
+            EzrealKit.Stack(owner);
         }
     }
 
@@ -172,13 +176,17 @@ namespace Spells
         public override void SelfExecute()
         {
             Vector3 destination = EzrealKit.Clamp(owner, GetCastSpellTargetPos(spell), 475f);
+            SpellEffectCreate(out _, out _, "Ezreal_arcaneshift_cas.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, default, false, default, default, owner.Position3D, default, default, owner.Position3D, true);
             TeleportToPosition(owner, destination);
+            SpellEffectCreate(out _, out _, "Ezreal_arcaneshift_flash.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, default, false, owner, default, default, owner, default, default, true);
             AttackableUnit nearest = null;
             float best = 750f;
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, 750f,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
             {
-                if (unit.Stats.IsDead || !unit.IsVisibleByTeam(owner.Team))
+                if (unit.Stats.IsDead || !unit.IsVisibleByTeam(owner.Team) || ApiFunctionManager.IsWard(unit))
                 {
                     continue;
                 }
@@ -222,7 +230,6 @@ namespace Spells
     public class EzrealTrueshotBarrage : SpellScript
     {
         int hits;
-        bool stacked;
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -231,14 +238,14 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
-        public override void SelfExecute()
-        {
-            hits = 0;
-            stacked = false;
-        }
+        public override void SelfExecute() => hits = 0;
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
+            if (ApiFunctionManager.IsWard(target))
+            {
+                return;
+            }
             int rank = Math.Clamp(level, 1, 3);
             var data = spell.Data;
             float falloff = 1f - 0.1f * Math.Min(hits, 7);
@@ -247,11 +254,7 @@ namespace Spells
             // The ini coefficient 0.9 is the AP ratio. Bonus AD stays at 1.0.
             float damage = (data.Effect1Amount[rank] + bonusAd + GetFlatMagicDamageMod(owner) * data.Coefficient) * falloff;
             ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
-            if (!stacked)
-            {
-                stacked = true;
-                EzrealKit.Stack(owner);
-            }
+            EzrealKit.Stack(owner);
         }
     }
 }
@@ -272,10 +275,11 @@ namespace Buffs
             SetBuffToolTipVar(1, count * 10f);
         }
 
+        // Runs once for every stack, so each adds only its own share.
         public override void OnUpdateStats()
         {
             int count = Math.Max(1, GetBuffCountFromAll(owner, nameof(EzrealRisingSpellForce)));
-            IncPercentAttackSpeedMod(owner, 0.1f * count);
+            IncPercentAttackSpeedMod(owner, 0.1f);
             SetBuffToolTipVar(1, count * 10f);
         }
     }
@@ -298,23 +302,6 @@ namespace Buffs
         public override void OnUpdateStats() => IncPercentAttackSpeedMod(owner, attackSpeed);
     }
 
-    public class EzrealEssenceFluxMissile : BuffScript
-    {
-        readonly float attackSpeed;
-
-        public EzrealEssenceFluxMissile(float attackSpeed = 0)
-        {
-            this.attackSpeed = attackSpeed;
-        }
-
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            BuffName = "EzrealEssenceFluxDebuff",
-            BuffTextureName = "Ezreal_EssenceFlux.dds",
-        };
-
-        public override void OnUpdateStats() => IncPercentAttackSpeedMod(owner, attackSpeed);
-    }
 }
 
 namespace CharScripts

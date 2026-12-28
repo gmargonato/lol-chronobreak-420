@@ -47,6 +47,7 @@ internal class StateHandler
     internal void Start()
     {
         SetGameState(GameState.GAMELOOP);
+        Game.NotifyMatchStarted();
         // Clear any stale bot-team blackboard state (leash requests, etc.) from a previous match.
         Chronobreak.GameServer.Scripting.CSharp.BotTeamCoordinator.Reset();
         try

@@ -29,6 +29,7 @@ namespace Spells
 
         private float chargeStart;
         private bool fired;
+        private Vector3? releaseAim;
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -44,6 +45,8 @@ namespace Spells
         {
             chargeStart = GetGameTime();
             fired = false;
+            releaseAim = null;
+            spell.SpellChargePosition = default;
             if (owner.IsBot)
             {
                 // Bots can't hold and release: fire at once with full range.
@@ -53,17 +56,43 @@ namespace Spells
             }
             AddBuff(owner, owner, new Buffs.XerathQCharge(), 1, 1, 3.1f,
                 BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+            ApiEventManager.OnSpellPreCast.AddListener(this, spell, Release);
         }
+
+        // The second press releases the beam at its aim. Ending the channel here puts Q on cooldown
+        // before the press is handled, so it can't start (and charge mana for) a new Q.
+        private void Release(Spell q, AttackableUnit target, Vector2 aim, Vector2 end)
+        {
+            releaseAim = new Vector3(aim.X, owner.Position3D.Y, aim.Y);
+            StopChanneling(owner, ChannelingStopCondition.Cancel, ChannelingStopSource.Casting);
+        }
+
+        public override void ChannelingStop() => ApiEventManager.OnSpellPreCast.RemoveListener(this);
 
         public override void ChannelingCancelStop()
         {
             SpellBuffRemove(owner, nameof(Buffs.XerathQCharge), owner);
-            if (!fired && !IsDead(owner))
+            if (fired || IsDead(owner)) return;
+            fired = true;
+            if (IsInterrupted())
             {
-                FireBeam(owner, Math.Clamp(level, 1, 5), GetGameTime() - chargeStart, GetCastSpellTargetPos(spell));
-                fired = true;
+                RefundHalfCost();
+                return;
             }
+            Vector3 aim = releaseAim
+                ?? (spell.SpellChargePosition != default ? spell.SpellChargePosition : GetCastSpellTargetPos(spell));
+            FireBeam(owner, Math.Clamp(level, 1, 5), GetGameTime() - chargeStart, aim);
         }
+
+        private bool IsInterrupted()
+        {
+            const StatusFlags interrupting = StatusFlags.Stunned | StatusFlags.Silenced | StatusFlags.Suppressed
+                | StatusFlags.Taunted | StatusFlags.Feared | StatusFlags.Charmed | StatusFlags.Sleep;
+            return (owner.Status & interrupting) != 0 || owner.MovementParameters != null;
+        }
+
+        private void RefundHalfCost() =>
+            IncPAR(owner, (spell.CurrentCastInfo?.ManaCost ?? 0f) * 0.5f, PrimaryAbilityResourceType.MANA);
 
         public override void ChannelingSuccessStop()
         {
@@ -71,9 +100,7 @@ namespace Spells
             if (!fired && !IsDead(owner))
             {
                 // Full 3s timeout without releasing: refund 50% mana cost
-                int rank = Math.Clamp(level, 1, 5);
-                float manaCost = spell.Data.ManaCost[rank] > 0 ? spell.Data.ManaCost[rank] : (70f + 10f * rank);
-                IncPAR(owner, manaCost * 0.5f, PrimaryAbilityResourceType.MANA);
+                RefundHalfCost();
                 fired = true;
             }
         }
@@ -104,7 +131,7 @@ namespace Spells
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
-                if (IsDead(unit)) continue;
+                if (!IsValidEnemyTarget(xerath, unit)) continue;
                 Vector3 toU = GetUnitPosition(unit) - start;
                 toU.Y = 0;
                 float proj = Vector3.Dot(toU, dir);
@@ -156,6 +183,10 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
+        // An ammo spell with one charge: its real cooldown is the recharge time, not the 1s in Cooldown.
+        public override float AdjustCooldown() =>
+            spell.Data.AmmoRechargeTime[spell.Level - 1] * (1f + GetPercentCooldownMod(owner));
+
         public override void SelfExecute()
         {
             int rank = Math.Clamp(level, 1, 5);
@@ -193,7 +224,7 @@ namespace Spells
                     SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                     default, true))
                 {
-                    if (IsDead(unit)) continue;
+                    if (!IsValidEnemyTarget(caster, unit)) continue;
                     BreakSpellShields(unit);
                     bool sweetspot = DistanceBetweenPoints(GetUnitPosition(unit), targetPos) <= CenterRadius + unit.CollisionRadius;
                     float dmg = sweetspot ? baseDmg * 1.5f : baseDmg;
@@ -215,8 +246,6 @@ namespace Spells
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Speed: 1400, Range: 1050, Radius: 60, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         private const float MaxRange = 1050f;
-        private const float MissileSpeed = 1400f;
-        private const float HalfWidth = 60f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -227,72 +256,57 @@ namespace Spells
             NotSingleTargetSpell = false,
         };
 
+        // An ammo spell with one charge, like W: Cooldown holds 18..10s, the 13..11s recharge is what applies.
+        public override float AdjustCooldown() =>
+            spell.Data.AmmoRechargeTime[spell.Level - 1] * (1f + GetPercentCooldownMod(owner));
+
         public override void SelfExecute()
         {
-            int rank = Math.Clamp(level, 1, 5);
-            var data = spell.Data;
-            float damage = (data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (50f + 30f * rank))
-                + GetFlatMagicDamageMod(owner) * (data.Coefficient > 0 ? data.Coefficient : 0.45f);
-
             Vector3 start = GetUnitPosition(owner);
-            Vector3 targetPos = GetCastSpellTargetPos(spell);
-            Vector3 dir = targetPos - start;
+            Vector3 dir = GetCastSpellTargetPos(spell) - start;
             dir.Y = 0;
             if (dir.LengthSquared() < 0.001f) dir = owner.Direction;
             dir = Vector3.Normalize(dir);
             FaceDirection(owner, start + dir * 200f);
 
-            AttackableUnit? firstHit = null;
-            float bestDist = MaxRange;
-            foreach (var unit in GetUnitsInArea(owner, start + dir * (MaxRange * 0.5f), MaxRange * 0.55f,
-                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
-                default, true))
-            {
-                if (IsDead(unit)) continue;
-                Vector3 toU = GetUnitPosition(unit) - start;
-                toU.Y = 0;
-                float proj = Vector3.Dot(toU, dir);
-                if (proj < 0 || proj > MaxRange) continue;
-                float perp = (toU - dir * proj).Length();
-                if (perp <= HalfWidth + unit.CollisionRadius && proj < bestDist)
-                {
-                    bestDist = proj;
-                    firstHit = unit;
-                }
-            }
-
-            Vector3 endPos = start + dir * bestDist;
-            endPos.Y = start.Y;
-            float travelTime = Math.Max(0.06f, bestDist / MissileSpeed);
-
-            SpellEffectCreate(out var misFx, out _, "Xerath_Base_E_mis.troy", default, GetTeamID_CS(owner), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, default, default, endPos,
-                true, false, false, false, false);
-
-            var caster = owner;
-            var hitUnit = firstHit;
-            float hitDist = bestDist;
-            CreateTimer(travelTime, () =>
-            {
-                misFx?.SetToRemove();
-                if (hitUnit == null || IsDead(hitUnit)) return;
-
-                BreakSpellShields(hitUnit);
-                ApplyDamage(caster, hitUnit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
-                    1, 0, 0, false, false, caster);
-                float stunDur = 0.75f + 1.25f * Math.Clamp(hitDist / MaxRange, 0f, 1f);
-                ApplyStun(caster, hitUnit, stunDur);
-                SpellEffectCreate(out _, out _, "Xerath_Base_E_tar.troy", default, GetTeamID_CS(caster), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, caster, false, hitUnit, default, default, hitUnit, default, default,
-                    true, false, false, false, false);
-            }, false, false);
+            // E has already played its wind-up, so the orb leaves at once.
+            Vector3 end = start + dir * MaxRange;
+            SpellCast(owner, default, end, end, 5, SpellSlotType.ExtraSlots, Math.Clamp(level, 1, 5),
+                true, true, false, false, false, false);
         }
     }
 
-    // ExtraSpell6
+    // ExtraSpell6 — the orb. It hits the first enemy in its path and stuns longer the farther it flew.
     public class XerathMageSpearMissile : SpellScript
     {
-        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false };
+        private const float MaxRange = 1050f;
+        private SpellMissile? spentOrb;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile? missile, ref HitResult hitResult)
+        {
+            if (missile == null || missile == spentOrb || !IsValidEnemyTarget(owner, target)) return;
+            spentOrb = missile;
+            missile.SetToRemove();
+
+            int rank = Math.Clamp(owner.Spells.E.Level, 1, 5);
+            var data = owner.Spells.E.Data;
+            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float flown = DistanceBetweenPoints(missile.CastInfo.SpellCastLaunchPosition, GetUnitPosition(target));
+
+            BreakSpellShields(target);
+            ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
+                1, 0, 0, false, false, owner);
+            ApplyStun(owner, target, 0.75f + 1.25f * Math.Clamp(flown / MaxRange, 0f, 1f));
+            SpellEffectCreate(out _, out _, "Xerath_Base_E_tar.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default,
+                true, false, false, false, false);
+        }
     }
 
     // R — Rite of the Arcane (roots self, fires 3 long-range artillery barrages)
@@ -307,13 +321,11 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
-        public override void SelfExecute()
-        {
-            if (Buffs.XerathLocusOfPower2.TryFireBarrage(owner, GetCastSpellTargetPos(spell)))
-            {
-                return;
-            }
+        private Buffs.XerathLocusOfPower2? rite;
 
+        // The rite lasts as long as the channel: it starts after the windup and ends on a move order, CC or death.
+        public override void ChannelingStart()
+        {
             int rank = Math.Clamp(level, 1, 3);
             var data = spell.Data;
             float duration = data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : 10f;
@@ -322,10 +334,17 @@ namespace Spells
                 + GetFlatMagicDamageMod(owner) * (data.Coefficient > 0 ? data.Coefficient : 0.43f);
             float range = data.Effect5Amount[rank] > 0 ? data.Effect5Amount[rank] : (2000f + 1200f * rank);
 
-            AddBuff(owner, owner, new Buffs.XerathLocusOfPower2(rank, shots, damage, range), 1, 1, duration,
+            rite = new Buffs.XerathLocusOfPower2(rank, shots, damage, range);
+            AddBuff(owner, owner, rite, 1, 1, duration,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            SetSlotSpellCooldownTimeVer2(0.6f, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner, false);
         }
+
+        public override void ChannelingCancelStop() => SpellBuffRemove(owner, nameof(Buffs.XerathLocusOfPower2), owner);
+
+        public override void ChannelingSuccessStop() => SpellBuffRemove(owner, nameof(Buffs.XerathLocusOfPower2), owner);
+
+        // The channel cools down the spell that was swapped out of the slot, so it must match what the buff set.
+        public override float AdjustCooldown() => rite?.FullCooldown(owner) ?? float.NaN;
     }
 
     // ExtraSpell4 / ExtraSpell7 — Artillery pulse recast
@@ -333,9 +352,14 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // The barrage breaks spell shields when it lands.
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
+            // Instant, so firing a shot does not cancel the Rite's channel.
+            OverrideFlags = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions
+                | SpellDataFlags.AffectHeroes | SpellDataFlags.InstantCast,
         };
 
         public override void SelfExecute()
@@ -362,6 +386,9 @@ namespace Buffs
     // Passive — Mana Surge: every 12s next AA restores 30..195 mana (doubled vs champions)
     public class XerathAscended2 : BuffScript
     {
+        private static readonly float[] ManaByLevel =
+            { 30, 33, 36, 42, 48, 54, 63, 72, 81, 90, 102, 114, 126, 138, 150, 165, 180, 195 };
+
         private float nextReadyTime;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -378,7 +405,7 @@ namespace Buffs
             {
                 return;
             }
-            if (target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding)
+            if (IsStructure(target) || IsWard(target) || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
             {
                 return;
             }
@@ -387,7 +414,7 @@ namespace Buffs
             nextReadyTime = now + 12f;
 
             int lvl = Math.Clamp(GetLevel(xerath), 1, 18);
-            float mana = Math.Min(195f, 30f + (lvl - 1) * 10f);
+            float mana = ManaByLevel[lvl - 1];
             if (target is Champion) mana *= 2f;
 
             IncPAR(xerath, mana, PrimaryAbilityResourceType.MANA);
@@ -412,6 +439,7 @@ namespace Buffs
         {
             startTime = GetGameTime();
             SetCanAttack(owner, false);
+            SealOtherSpells(true);
             SpellEffectCreate(out fx, out _, "Xerath_Base_Q_cas_charge.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 false, false, false, false, false);
@@ -419,8 +447,19 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
-            SetCanAttack(owner, true);
+            SealOtherSpells(false);
             fx?.SetToRemove();
+        }
+
+        private void SealOtherSpells(bool state)
+        {
+            if (owner is not ObjAIBase xerath) return;
+            for (int slot = 1; slot <= 3; slot++)
+            {
+                // Unlearned slots are sealed by the engine and must stay so.
+                if (xerath.Spells[slot].Level == 0) continue;
+                SealSpellSlot(slot, SpellSlotType.SpellSlots, xerath, state, SpellbookType.SPELLBOOK_CHAMPION);
+            }
         }
 
         public override void OnUpdateStats()
@@ -470,11 +509,17 @@ namespace Buffs
     {
         private static readonly Dictionary<uint, XerathLocusOfPower2> Active = new();
 
+        static XerathLocusOfPower2()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Active.Remove(c.NetId);
+        }
+
         private readonly int rank;
         private readonly float damage;
         private readonly float range;
         private int shotsRemaining;
         private int shotsFired;
+        private bool ended;
         private EffectEmitter? auraFx;
 
         public XerathLocusOfPower2(int rank = 1, int shots = 3, float damage = 190f, float range = 3200f)
@@ -487,7 +532,7 @@ namespace Buffs
 
         public static bool TryFireBarrage(ObjAIBase xerath, Vector3 targetPos)
         {
-            if (Active.TryGetValue(xerath.NetId, out var state) && state.shotsRemaining > 0)
+            if (Active.TryGetValue(xerath.NetId, out var state) && state.shotsRemaining > 0 && !state.ended)
             {
                 state.Fire(xerath, targetPos);
                 return true;
@@ -506,6 +551,12 @@ namespace Buffs
             Active[owner.NetId] = this;
             SetCanMove(owner, false);
             SetCanAttack(owner, false);
+            if (owner is ObjAIBase xerath)
+            {
+                // Shots go through the free, ground-targeted pulse; Q, W and E are locked meanwhile.
+                SetSpell(xerath, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.XerathLocusPulse));
+                SealBasicSpells(xerath, true);
+            }
             SpellEffectCreate(out auraFx, out _, "Xerath_Base_R_buf.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 false, false, false, false, false);
@@ -523,18 +574,33 @@ namespace Buffs
             {
                 Active.Remove(owner.NetId);
             }
-            SetCanMove(owner, true);
-            SetCanAttack(owner, true);
             auraFx?.SetToRemove();
+            ended = true;
 
             if (owner is ObjAIBase xerath)
             {
-                float cd = xerath.Spells.R.Data.Cooldown[rank];
-                if (cd <= 0) cd = 145f - 15f * rank;
-                float cdr = GetPercentCooldownMod(xerath);
-                float finalCd = cd * (1f + cdr);
-                if (shotsFired == 0) finalCd *= 0.5f;
-                SetSlotSpellCooldownTimeVer2(finalCd, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, xerath, false);
+                SealBasicSpells(xerath, false);
+                SetSpell(xerath, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.XerathLocusOfPower2));
+                // Ends the channel when the last shot ended the rite.
+                StopChanneling(xerath, ChannelingStopCondition.Cancel, ChannelingStopSource.Casting);
+                SetSlotSpellCooldownTimeVer2(FullCooldown(xerath), 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, xerath, false);
+            }
+        }
+
+        // 130/115/100s, held to the 60s limit on abilities, and halved when no shot was fired.
+        public float FullCooldown(ObjAIBase xerath)
+        {
+            float cd = Math.Min(145f - 15f * rank, Spell.MaxAbilityCooldown) * (1f + GetPercentCooldownMod(xerath));
+            return shotsFired == 0 ? cd * 0.5f : cd;
+        }
+
+        private static void SealBasicSpells(ObjAIBase xerath, bool state)
+        {
+            for (int slot = 0; slot <= 2; slot++)
+            {
+                // Unlearned slots are sealed by the engine and must stay so.
+                if (xerath.Spells[slot].Level == 0) continue;
+                SealSpellSlot(slot, SpellSlotType.SpellSlots, xerath, state, SpellbookType.SPELLBOOK_CHAMPION);
             }
         }
 
@@ -570,7 +636,7 @@ namespace Buffs
                     SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                     default, true))
                 {
-                    if (IsDead(unit)) continue;
+                    if (!IsValidEnemyTarget(xerath, unit)) continue;
                     BreakSpellShields(unit);
                     ApplyDamage(xerath, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                         1, 0, 0, false, false, xerath);

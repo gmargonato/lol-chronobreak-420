@@ -1,6 +1,7 @@
 // Patch 4.20 Gold Standard — Galio
 // Verified against Galio.ini, GalioResoluteSmite.ini, GalioBulwark.ini, GalioRighteousGust.ini, GalioIdolOfDurand.ini, and 4.20 tooltips.
 using System;
+using System.Collections.Generic;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
@@ -104,18 +105,28 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
+        private const float TrailNodeSpacing = 100f;
+        private Vector3? lastNodePosition;
+
         public override void OnMissileUpdate(SpellMissile missileNetworkID, Vector3 missilePosition)
         {
+            if (lastNodePosition is Vector3 last && Vector3.Distance(last, missilePosition) < TrailNodeSpacing)
+            {
+                return;
+            }
+            lastNodePosition = missilePosition;
+
             TeamId teamID = GetTeamID_CS(owner);
             Vector3 targetPos = GetSpellTargetPos(spell);
             int rank = Math.Clamp(GetSpellLevelPlusOne(spell), 1, 5);
 
-            float[] hasteByRank = { 0.20f, 0.28f, 0.36f, 0.44f, 0.52f };
-            float moveSpeedMod = hasteByRank[rank - 1];
+            // The caster here is the launcher dummy, whose owner is Galio.
+            ObjAIBase galio = ((Minion)owner).Owner;
+            float moveSpeedMod = galio.Spells.E.Data.Effect2Amount[rank] / 100f;
 
-            Minion trailNode = SpawnMinion("RighteousGust", "TestCube", "idle.lua", missilePosition, teamID, false, false, false, false, false, true, 100, false, true);
+            Minion trailNode = SpawnMinion("RighteousGust", "TestCube", "idle.lua", missilePosition, teamID, false, false, false, true, true, true, 100, false, true);
             FaceDirection(trailNode, targetPos);
-            AddBuff(owner, trailNode, new Buffs.GalioRighteousGustMissile(moveSpeedMod), 1, 1, 5f, BuffAddType.RENEW_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            AddBuff(owner, trailNode, new Buffs.GalioRighteousGustMissile(galio, moveSpeedMod), 1, 1, 5f, BuffAddType.RENEW_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
     }
 
@@ -143,15 +154,21 @@ namespace Spells
             float drFraction = data.Effect4Amount[rank] / 100f;
             float radius = data.CastRadius[0] > 0f ? data.CastRadius[0] : 550f;
 
-            AddBuff(owner, owner, new Buffs.GalioIdolOfDurand(baseDamage, apRatio, perHitBonus, maxBonus, drFraction), 1, 1, 2f, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            var statue = new Buffs.GalioIdolOfDurand(baseDamage, apRatio, perHitBonus, maxBonus, drFraction);
+            AddBuff(owner, owner, statue, 1, 1, 2f, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
 
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
             {
+                if (ApiFunctionManager.IsWard(unit))
+                {
+                    continue;
+                }
                 ApplyAssistMarker(owner, unit, 10);
                 AddBuff(owner, unit, new Buffs.GalioIdolOfDurandMarker(), 1, 1, 2f, BuffAddType.RENEW_EXISTING, BuffType.INTERNAL, 0, true, false, false);
                 BreakSpellShields(unit);
                 ApplyTaunt(owner, unit, 2f);
+                statue.Taunted(unit);
                 AddBuff(owner, unit, new Buffs.GalioIdolOfDurandTaunt(), 1, 1, 2f, BuffAddType.RENEW_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             }
         }
@@ -310,6 +327,8 @@ namespace Buffs
         private readonly float moveSpeedMod;
         private readonly int spellRank;
 
+        private bool fired;
+
         public GalioRighteousGust(Vector3 targetPos = default, float damage = 60f, float moveSpeedMod = 0.2f, int spellRank = 1)
         {
             this.targetPos = targetPos;
@@ -331,7 +350,17 @@ namespace Buffs
             FaceDirection(owner, targetPos);
             var ai = (ObjAIBase)owner;
             SetSpell(ai, 0, SpellSlotType.ExtraSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.GalioRighteousGustMissile));
-            SpellCast(ai, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, spellRank, true, true, false, false, false, false);
+        }
+
+        public override void OnUpdateActions()
+        {
+            var ai = (ObjAIBase)owner;
+            // A spell set this tick is still disabled and a cast would be dropped.
+            if (!fired && ai.Spells[(int)SpellSlotType.ExtraSlots].Enabled)
+            {
+                fired = true;
+                SpellCast(ai, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, spellRank, true, true, false, false, false, false);
+            }
         }
 
         public override void OnDeactivate(bool expired)
@@ -373,9 +402,11 @@ namespace Buffs
         private EffectEmitter windVfxAlly;
         private EffectEmitter windVfxEnemy;
         private float lastTimeExecuted;
+        private readonly ObjAIBase galio;
 
-        public GalioRighteousGustMissile(float moveSpeedMod = 0.2f)
+        public GalioRighteousGustMissile(ObjAIBase galio = null, float moveSpeedMod = 0.2f)
         {
+            this.galio = galio;
             this.moveSpeedMod = moveSpeedMod;
         }
 
@@ -413,8 +444,6 @@ namespace Buffs
         {
             if (ExecutePeriodically(0.25f, ref lastTimeExecuted, true))
             {
-                TeamId teamID = GetTeamID_CS(owner);
-                ObjAIBase galio = GetChampionBySkinName("Galio", teamID) ?? attacker;
                 foreach (AttackableUnit unit in GetUnitsInArea(attacker, owner.Position3D, 175f,
                     SpellDataFlags.AffectFriends | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, nameof(Buffs.GalioRighteousGustMissile), false))
                 {
@@ -484,6 +513,7 @@ namespace Buffs
         private EffectEmitter areaVfxAlly;
         private EffectEmitter areaVfxEnemy;
         private EffectEmitter channelVfx;
+        private readonly HashSet<AttackableUnit> taunted = new();
 
         public GalioIdolOfDurand(float baseDamage = 220f, float apRatio = 0.6f, float perHitBonus = 0.05f, float maxBonus = 0.40f, float drFraction = 0.50f)
         {
@@ -497,6 +527,7 @@ namespace Buffs
         public override void OnActivate()
         {
             hitCount = 0;
+            taunted.Clear();
             TeamId teamID = GetTeamID_CS(owner);
             SpellEffectCreate(out areaVfxAlly, out areaVfxEnemy, "galio_beguilingStatue_taunt_indicator_team_green.troy", "galio_beguilingStatue_taunt_indicator_team_red.troy", teamID, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
             SpellEffectCreate(out channelVfx, out _, "galio_talion_channel.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
@@ -521,10 +552,20 @@ namespace Buffs
             {
                 BreakSpellShields(unit);
                 ApplyDamage(ai, unit, totalDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, ai);
-                SpellBuffRemove(unit, "Taunt", ai, 0);
-                SpellBuffRemove(unit, nameof(Buffs.GalioIdolOfDurandTaunt), ai, 0);
                 SpellEffectCreate(out _, out _, "galio_builingStatue_unit_impact_01.troy", default, teamID, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, unit, default, default, unit, default, default, true, false, false, false, false);
             }
+
+            // The taunt ends with the statue, also for units no longer in range.
+            foreach (AttackableUnit unit in taunted)
+            {
+                SpellBuffRemove(unit, "Taunt", ai, 0);
+                SpellBuffRemove(unit, nameof(Buffs.GalioIdolOfDurandTaunt), ai, 0);
+            }
+        }
+
+        public void Taunted(AttackableUnit unit)
+        {
+            taunted.Add(unit);
         }
 
         public override void OnUpdateActions()
@@ -535,11 +576,17 @@ namespace Buffs
                 foreach (AttackableUnit unit in GetUnitsInArea(ai, owner.Position3D, 550f,
                     SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, nameof(Buffs.GalioIdolOfDurandMarker), false))
                 {
+                    if (ApiFunctionManager.IsWard(unit))
+                    {
+                        continue;
+                    }
                     ApplyAssistMarker(ai, unit, 10);
                     AddBuff(ai, unit, new Buffs.GalioIdolOfDurandMarker(), 1, 1, 2f, BuffAddType.RENEW_EXISTING, BuffType.INTERNAL, 0, true, false, false);
                     BreakSpellShields(unit);
-                    ApplyTaunt(ai, unit, 1.5f);
-                    AddBuff(ai, unit, new Buffs.GalioIdolOfDurandTaunt(), 1, 1, 1.5f, BuffAddType.RENEW_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+                    float remaining = Math.Min(1.5f, GetBuffRemainingDuration(owner, nameof(Buffs.GalioIdolOfDurand)));
+                    ApplyTaunt(ai, unit, remaining);
+                    taunted.Add(unit);
+                    AddBuff(ai, unit, new Buffs.GalioIdolOfDurandTaunt(), 1, 1, remaining, BuffAddType.RENEW_EXISTING, BuffType.INTERNAL, 0, true, false, false);
                 }
             }
         }

@@ -33,20 +33,24 @@ namespace Buffs
         float armorAmount;
         float mRAmount;
         float healthAmount;
+        float damageAmount;
         float finalDamage;
         float rCooldownEndTime;
         EffectEmitter a;
         float lastTimeExecuted;
-        public InfernalGuardianBurning(float armorAmount = default, float mRAmount = default, float healthAmount = default, float finalDamage = default, float rCooldownEndTime = default)
+        public InfernalGuardianBurning(float armorAmount = default, float mRAmount = default, float healthAmount = default, float finalDamage = default, float rCooldownEndTime = default, float damageAmount = default)
         {
             this.armorAmount = armorAmount;
             this.mRAmount = mRAmount;
             this.healthAmount = healthAmount;
             this.finalDamage = finalDamage;
             this.rCooldownEndTime = rCooldownEndTime;
+            this.damageAmount = damageAmount;
         }
         public override void OnActivate()
         {
+            // Once: as a per-update current health gain this healed Tibbers to full every tick.
+            IncPermanentFlatHPPoolMod(owner, healthAmount);
             // No distinct Frost Queen Annie (skin05) aura particle exists in ContentCache.json
             // ("sunfirecapeaura_tar.troy" is the only resolvable variant); use the same
             // particle for all skins to avoid a silent "Could not find ParticleData" failure.
@@ -66,7 +70,7 @@ namespace Buffs
         }
         public override void OnUpdateStats()
         {
-            IncMaxHealth(owner, healthAmount, true);
+            IncFlatPhysicalDamageMod(owner, damageAmount);
             IncFlatArmorMod(owner, armorAmount);
             IncFlatSpellBlockMod(owner, mRAmount);
         }

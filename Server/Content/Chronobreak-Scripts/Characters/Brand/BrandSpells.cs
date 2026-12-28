@@ -78,7 +78,7 @@ namespace Spells
                 foreach (AttackableUnit unit in GetRandomUnitsInArea(brand, current.Position3D, 600f,
                     SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, 10, default, false))
                 {
-                    if (unit != current && !IsDead(unit) && (!GetStealthed(unit) || CanSeeTarget(brand, unit)))
+                    if (unit != current && !IsDead(unit) && !ApiFunctionManager.IsWard(unit) && (!GetStealthed(unit) || CanSeeTarget(brand, unit)))
                     {
                         return unit;
                     }
@@ -87,7 +87,7 @@ namespace Spells
 
             foreach (AttackableUnit unit in GetRandomUnitsInArea(brand, current.Position3D, 600f, Enemies, 10, default, false))
             {
-                if (unit != current && !IsDead(unit) && (!GetStealthed(unit) || CanSeeTarget(brand, unit)))
+                if (unit != current && !IsDead(unit) && !ApiFunctionManager.IsWard(unit) && (!GetStealthed(unit) || CanSeeTarget(brand, unit)))
                 {
                     return unit;
                 }
@@ -142,7 +142,8 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (BrandKit.IsBuilding(target))
+            // Returning before DestroyMissile lets the fireball fly on past wards.
+            if (BrandKit.IsBuilding(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
             }
@@ -236,7 +237,7 @@ namespace Spells
                 Vector3 origin = GetUnitPosition(target);
                 foreach (AttackableUnit unit in GetUnitsInArea(owner, origin, 300f, BrandKit.Enemies, default, true))
                 {
-                    if (unit == target || BrandKit.IsBuilding(unit))
+                    if (unit == target || BrandKit.IsBuilding(unit) || ApiFunctionManager.IsWard(unit))
                     {
                         continue;
                     }
@@ -336,7 +337,8 @@ namespace Buffs
         };
     }
 
-    // Blaze: 2% max HP magic damage per second for 4 seconds (8% total).
+    // Blaze: 2% max HP magic damage per second for 4 seconds (8% total), capped at 80 per tick on monsters.
+    // Three periodic ticks and one as it expires, as in Riot's script.
     public class BrandAblaze : BuffScript
     {
         private EffectEmitter? fx;
@@ -360,19 +362,32 @@ namespace Buffs
             {
                 SpellEffectRemove(fx);
             }
+            if (expired)
+            {
+                Burn();
+            }
         }
 
         public override void OnUpdateActions()
         {
-            if (ExecutePeriodically(1f, ref tickTimer, false))
+            if (ExecutePeriodically(1.05f, ref tickTimer, false))
             {
-                if (attacker == null || IsDead(owner))
-                {
-                    return;
-                }
-                float dmg = GetMaxHealth(owner) * 0.02f;
-                ApplyDamage(attacker, owner, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLPERSIST, 1, 0, 0, false, false, attacker);
+                Burn();
             }
+        }
+
+        private void Burn()
+        {
+            if (attacker == null || IsDead(owner))
+            {
+                return;
+            }
+            float dmg = GetMaxHealth(owner) * 0.02f;
+            if (GetTeamID_CS(owner) == TeamId.TEAM_NEUTRAL)
+            {
+                dmg = Math.Min(dmg, 80f);
+            }
+            ApplyDamage(attacker, owner, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLPERSIST, 1, 0, 0, false, false, attacker);
         }
     }
 
@@ -400,10 +415,11 @@ namespace Buffs
             SetCallForHelpSuppresser(owner, true);
 
             TeamId teamID = GetTeamID_CS(attacker);
+            Vector3 pos = owner.Position3D;
             SpellEffectCreate(out greenFx, out redFx, "BrandPOF_tar_green.troy", "BrandPOF_tar_red.troy",
-                teamID, 240, 0, TeamId.TEAM_UNKNOWN, default, default, false, owner, default, default, owner, default, default, true, false, false, false, false);
+                teamID, 240, 0, TeamId.TEAM_UNKNOWN, default, default, false, default, default, pos, default, default, pos, true, false, false, false, false);
             SpellEffectCreate(out chargeFx, out _, "BrandPOF_charge.troy", default,
-                teamID, 240, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
+                teamID, 240, 0, TeamId.TEAM_UNKNOWN, default, default, false, default, default, pos, default, default, pos, true, false, false, false, false);
         }
 
         public override void OnDeactivate(bool expired)

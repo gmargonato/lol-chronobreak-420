@@ -27,6 +27,21 @@ namespace Spells
             }
         }
 
+        // The previous stance buff is deactivated after the next one has set its attack, so
+        // it may only take back its own.
+        public static void ClearAttack(ObjAIBase owner, string attackName)
+        {
+            if (owner.AutoAttackSpell?.Name == attackName)
+            {
+                RemoveOverrideAutoAttack(owner, true);
+            }
+        }
+
+        public static bool Connected(HitResult hitResult)
+        {
+            return hitResult is not (HitResult.HIT_Miss or HitResult.HIT_Dodge);
+        }
+
         public static int Rank(ObjAIBase owner, int slot, int max = 5)
         {
             return System.Math.Clamp(GetSlotSpellLevel(owner, slot, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, max);
@@ -51,7 +66,7 @@ namespace Spells
             UdyrStance.LockOthers(owner, 0);
             int rank = System.Math.Clamp(level, 1, 5);
             float attackSpeed = spell.Data.Effect2Amount[rank] / 100f;
-            AddBuff(owner, owner, new Buffs.UdyrTigerStance(), 1, 1, 25000, BuffAddType.REPLACE_EXISTING, BuffType.AURA, 0, true, false, false);
+            AddBuff(owner, owner, new Buffs.UdyrTigerStance(), 1, 1, 25000, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
             AddBuff(owner, owner, new Buffs.UdyrTigerPunch(attackSpeed), 1, 1, 5, BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             AddBuff(owner, owner, new Buffs.UdyrTigerShred(), 1, 1, 25000, BuffAddType.RENEW_EXISTING, BuffType.INTERNAL, 0, true, false, true);
             SpellEffectCreate(out _, out _, "TigerStance.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
@@ -73,7 +88,7 @@ namespace Spells
         {
             float totalAd = GetTotalAttackDamage(owner);
             float damage = totalAd;
-            if (target is not BaseTurret)
+            if (target is not BaseTurret && UdyrStance.Connected(hitResult))
             {
                 int rank = UdyrStance.Rank(owner, 0);
                 var data = owner.Spells.Q.Data;
@@ -121,7 +136,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
         {
-            if (target is ObjAIBase && target is not BaseTurret)
+            if (target is ObjAIBase && target is not BaseTurret && UdyrStance.Connected(hitResult))
             {
                 SpellEffectCreate(out _, out _, "globalhit_physical.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, false, false, false, false, false);
             }
@@ -164,7 +179,7 @@ namespace Spells
         public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
         {
             ApplyDamage(attacker, target, GetTotalAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, false, attacker);
-            if (target is not ObjAIBase || target is BaseTurret)
+            if (target is not ObjAIBase || target is BaseTurret || !UdyrStance.Connected(hitResult))
             {
                 return;
             }
@@ -222,7 +237,7 @@ namespace Spells
         public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
         {
             ApplyDamage(attacker, target, GetTotalAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, false, attacker);
-            if (target is not ObjAIBase)
+            if (target is not ObjAIBase || target is BaseTurret || !UdyrStance.Connected(hitResult))
             {
                 return;
             }
@@ -232,7 +247,7 @@ namespace Spells
             {
                 return;
             }
-            SpellEffectCreate(out _, out _, "PhoenixBreath_cas.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, "goatee", default, target, default, default, true, false, false, false, false);
+            SpellEffectCreate(out _, out _, "Udyr_PhoenixBreath_cas.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, "goatee", default, target, default, default, true, false, false, false, false);
             Vector3 targetPos = GetPointByUnitFacingOffset(owner, 400, 0);
             SpellCast(owner, default, targetPos, targetPos, 0, SpellSlotType.ExtraSlots, 1, true, true, false, false, false, false);
         }
@@ -291,7 +306,7 @@ namespace Buffs
             {
                 PopCharacterData(owner, modelId);
             }
-            RemoveOverrideAutoAttack(owner, true);
+            Spells.UdyrStance.ClearAttack((ObjAIBase)owner, nameof(Spells.UdyrTigerAttack));
             if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.UdyrTigerPunch)) == 0)
             {
                 SpellBuffRemove(owner, nameof(Buffs.UdyrTigerShred), (ObjAIBase)owner);
@@ -349,7 +364,8 @@ namespace Buffs
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target is not ObjAIBase || target is BaseTurret)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target is not ObjAIBase || target is BaseTurret
+                || !Spells.UdyrStance.Connected(hitResult))
             {
                 return;
             }
@@ -419,22 +435,22 @@ namespace Buffs
             {
                 PopCharacterData(owner, modelId);
             }
-            RemoveOverrideAutoAttack(owner, true);
+            Spells.UdyrStance.ClearAttack((ObjAIBase)owner, nameof(Spells.UdyrTurtleAttack));
         }
 
-        public override void OnPreDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        // Attacks restore Health (Effect2) and Mana (Effect3) as a share of the damage dealt.
+        public override void OnDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || owner is not ObjAIBase udyr)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || owner is not ObjAIBase udyr
+                || target is not ObjAIBase || target is BaseTurret || damageAmount <= 0)
             {
                 return;
             }
             int rank = Spells.UdyrStance.Rank(udyr, 1);
-            float lifeSteal = udyr.Spells.W.Data.Effect2Amount[rank] / 100f;
-            if (lifeSteal > 0 && damageAmount > 0)
-            {
-                IncHealth(owner, damageAmount * lifeSteal, udyr);
-                SpellEffectCreate(out _, out _, "ItemLifesteal.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
-            }
+            var data = udyr.Spells.W.Data;
+            IncHealth(owner, damageAmount * data.Effect2Amount[rank] / 100f, udyr);
+            IncPAR(owner, damageAmount * data.Effect3Amount[rank] / 100f, PrimaryAbilityResourceType.MANA);
+            SpellEffectCreate(out _, out _, "ItemLifesteal.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
         }
     }
 
@@ -521,7 +537,7 @@ namespace Buffs
             {
                 PopCharacterData(owner, modelId);
             }
-            RemoveOverrideAutoAttack(owner, true);
+            Spells.UdyrStance.ClearAttack((ObjAIBase)owner, nameof(Spells.UdyrBearAttack));
             ClearOverrideAnimation("Run", owner);
             ClearOverrideAnimation("Idle1", owner);
         }
@@ -598,13 +614,15 @@ namespace Buffs
             {
                 PopCharacterData(owner, modelId);
             }
-            RemoveOverrideAutoAttack(owner, true);
+            Spells.UdyrStance.ClearAttack((ObjAIBase)owner, nameof(Spells.UdyrPhoenixAttack));
         }
     }
 
     public class UdyrPhoenixActivation : BuffScript
     {
         private readonly float pulseDamage;
+        // Units already pulsed: a spell shield stops one pulse of this cast, not every one.
+        private readonly HashSet<AttackableUnit> struck = new();
         private float tickTimer;
 
         public UdyrPhoenixActivation(float pulseDamage = 0)
@@ -629,7 +647,7 @@ namespace Buffs
             foreach (AttackableUnit unit in GetUnitsInArea((ObjAIBase)owner, owner.Position3D, 325,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
             {
-                BreakSpellShields(unit);
+                if (struck.Add(unit)) BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, pulseDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
             }
         }

@@ -2,6 +2,7 @@
 // (Content/LeagueSandbox-Scripts/Characters/Jinx).
 // Numbers come from the 4.20 spell data: JinxQ.ini, JinxW.ini, JinxE.ini, JinxR.ini.
 // EffectNAmount is 1-based (index 0 is EffectNLevel0Amount).
+using Chronobreak.GameServer.API;
 using GameServerCore;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
@@ -24,6 +25,11 @@ namespace Spells
 
         public static readonly Dictionary<uint, PendingMine> Mines = new();
 
+        static JinxKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Mines.Remove(c.NetId);
+        }
+
         public static void FinishMine(ObjAIBase jinx, PendingMine spot)
         {
             if (spot == null || spot.Done)
@@ -31,6 +37,10 @@ namespace Spells
                 return;
             }
             spot.Done = true;
+            if (spot.Dummy != null)
+            {
+                Mines.Remove(spot.Dummy.NetId);
+            }
             if (spot.Dummy != null && !IsDead(spot.Dummy))
             {
                 Kill(spot.Dummy, jinx);
@@ -122,6 +132,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // An attack, not a spell: it goes through spell shields.
+            DoesntBreakShields = true,
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
@@ -149,7 +161,7 @@ namespace Spells
     public class JinxW : SpellScript
     {
         // The script gives the missile its own cast time, after the wrapper's.
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.6f);
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.6f, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -163,11 +175,17 @@ namespace Spells
             Vector3 pos = GetCastSpellTargetPos(spell);
             int rank = System.Math.Clamp(level, 1, 5);
             SpellCast(owner, default, pos, pos, 6, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+            // Zap's warning line, for as long as the wind-up. The client hears nothing of the missile's own cast time.
+            SpellEffectCreate(out _, out _, "Jinx_W_Beam.troy", default, TeamId.TEAM_UNKNOWN, 0, FXFlags.GivenDirection,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, owner.Position3D, default, default, pos,
+                true, false, false, false, false, orientTowards: pos);
         }
     }
 
     public class JinxWMissile : SpellScript
     {
+        uint _spentMissile;
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -175,15 +193,32 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
+        public override void SelfExecute()
+        {
+            SpellEffectCreate(out _, out _, "Jinx_W_Cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, "Cstm_Buffbone_Pistol", default, owner, default, default, true, false, false, false, false);
+        }
+
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target.Team == owner.Team || IsDead(target))
+            if (target.Team == owner.Team || IsDead(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
+            }
+            // Zap! stops at the first enemy it hits.
+            if (missileNetworkID != null)
+            {
+                if (_spentMissile == missileNetworkID.NetId)
+                {
+                    return;
+                }
+                _spentMissile = missileNetworkID.NetId;
+                missileNetworkID.SetToRemove();
             }
             var data = owner.Spells.W.Data;
             int rank = System.Math.Clamp(level, 1, 5);
             float damage = data.Effect1Amount[rank] + GetTotalAttackDamage(owner) * data.Coefficient;
+            BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
             float slow = -data.Effect2Amount[rank] / 100f;
             AddBuff(owner, target, new Buffs.JinxWSlow(slow), 1, 1, 2f,
@@ -238,7 +273,8 @@ namespace Spells
                     0f);
                 var spot = new JinxKit.PendingMine { Pos = pos, Dummy = dummy };
                 JinxKit.Mines[dummy.NetId] = spot;
-                SpellCast(owner, dummy, pos, pos, 4, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+                // Fired without casting: as three casts in one frame, each would cancel the one before.
+                SpellCast(owner, dummy, pos, pos, 4, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false);
                 CreateTimer(1.25f, () => JinxKit.FinishMine(owner, spot), false);
             }
         }
@@ -264,7 +300,7 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Range: 2500, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Champions);
 
-        static readonly HashSet<uint> Popped = new();
+        uint _spentMissile;
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -279,11 +315,15 @@ namespace Spells
             {
                 return;
             }
-            if (missileNetworkID != null && !Popped.Add(missileNetworkID.NetId))
+            if (missileNetworkID != null)
             {
-                return;
+                if (_spentMissile == missileNetworkID.NetId)
+                {
+                    return;
+                }
+                _spentMissile = missileNetworkID.NetId;
+                missileNetworkID.SetToRemove();
             }
-            missileNetworkID?.SetToRemove();
 
             int rank = System.Math.Clamp(level, 1, 3);
             var data = spell.Data;
@@ -295,14 +335,18 @@ namespace Spells
             float ramp = System.Math.Clamp(distance / 1700f, 0f, 1f);
             float missing = System.MathF.Max(0f, GetMaxHealth(target) - GetHealth(target));
             float damage = min + (max - min) * ramp + missing * (data.Effect3Amount[rank] / 100f);
+            SpellEffectCreate(out _, out _, "Jinx_R_Tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN,
+                default, default, false, default, default, target.Position3D, target, default, default, false, false, false, false, false);
+            BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
 
             foreach (AttackableUnit unit in GetUnitsInArea(owner, target.Position3D, 200f, JinxKit.Enemies).ToList())
             {
-                if (unit == target || unit.Team == owner.Team || IsDead(unit) || unit is BaseTurret)
+                if (unit == target || unit.Team == owner.Team || IsDead(unit) || ApiFunctionManager.IsWard(unit))
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, damage * 0.8f, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
             }
         }
@@ -320,6 +364,10 @@ namespace Buffs
             NonDispellable = true,
         };
 
+        private static readonly (string State, string Rocket)[] RocketClips =
+            [("Run", "R_Run"), ("Idle1", "R_idle1"), ("Attack1", "R_Attack1"), ("Attack2", "R_Attack2"),
+             ("Spell2", "R_spell2"), ("Spell3", "R_spell3"), ("Spell4", "R_spell4")];
+
         public override void OnActivate()
         {
             if (owner is not ObjAIBase jinx)
@@ -328,6 +376,12 @@ namespace Buffs
             }
             OverrideAutoAttack(2, SpellSlotType.ExtraSlots, jinx, 1, false);
             SetSlotSpellIcon(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, jinx, 1);
+            // The attack spell alone does not change the weapon she holds: the client's rocket clips do.
+            foreach (var (state, rocket) in RocketClips)
+            {
+                OverrideAnimation(state, rocket, jinx);
+            }
+            PlayAnimation("Minigun_To_Rlauncher", 0, jinx, false, false, false);
         }
 
         public override void OnDeactivate(bool expired)
@@ -337,6 +391,14 @@ namespace Buffs
                 return;
             }
             RemoveOverrideAutoAttack(jinx, false);
+            foreach (var (state, _) in RocketClips)
+            {
+                ClearOverrideAnimation(state, jinx);
+            }
+            if (!IsDead(jinx))
+            {
+                PlayAnimation("Rlauncher_To_Minigun", 0, jinx, false, false, false);
+            }
             SetSlotSpellIcon(0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, jinx, 0);
         }
 
@@ -358,10 +420,8 @@ namespace Buffs
             {
                 return;
             }
-            if (GetBuffCountFromCaster(jinx, jinx, nameof(JinxQRamp)) > 0)
-            {
-                SpellBuffRemove(jinx, nameof(JinxQRamp), jinx);
-            }
+            // Only the first rocket keeps the minigun's ramp: drop every stack, not one per rocket.
+            SpellBuffClear(jinx, nameof(JinxQRamp));
             int rank = System.Math.Clamp(jinx.Spells.Q.Level, 1, 5);
             float cost = jinx.Spells.Q.Data.Effect4Amount[rank];
             if (GetPAR(jinx, PrimaryAbilityResourceType.MANA) < cost)
@@ -376,7 +436,8 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || owner is not ObjAIBase jinx)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss
+                || owner is not ObjAIBase jinx)
             {
                 return;
             }
@@ -385,10 +446,13 @@ namespace Buffs
             {
                 return;
             }
-            float splash = damageAmount;
+            SpellEffectCreate(out _, out _, "Jinx_Q_Rocket_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, jinx, false, default, default, target.Position3D, target, default, target.Position3D, true, false, false, false, false);
+            // The blast crits with the rocket; the engine only multiplies the hit itself, after this.
+            float splash = damageAmount * (hitResult == HitResult.HIT_Critical ? jinx.Stats.CriticalDamage.Total : 1f);
             foreach (AttackableUnit unit in GetUnitsInArea(jinx, target.Position3D, 200f, Spells.JinxKit.Enemies).ToList())
             {
-                if (unit == target || unit is BaseTurret || IsDead(unit))
+                if (unit == target || ApiFunctionManager.IsWard(unit) || IsDead(unit))
                 {
                     continue;
                 }
@@ -417,7 +481,8 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target is BaseTurret || owner is not ObjAIBase jinx)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target is BaseTurret || owner is not ObjAIBase jinx
+                || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
             {
                 return;
             }
@@ -538,8 +603,22 @@ namespace Buffs
                 return;
             }
             _triggered = true;
+            Explode(jinx, mine);
             DamageAround(jinx, mine.Position3D, 125f, false);
-            Spells.JinxKit.Kill(mine, jinx);
+        }
+
+        // The mine has no death clip and would stay in sight while the client fades it: hide it, then kill it once the
+        // client knows. Jinx_E_Fire is the only one of her mine effects with a sound.
+        void Explode(ObjAIBase jinx, AttackableUnit mine)
+        {
+            Vector3 pos = mine.Position3D;
+            SpellEffectCreate(out _, out _, "Jinx_E_Mine_Explosion.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, jinx, false, default, default, pos, default, default, pos, true, false, false, false, false);
+            SpellEffectCreate(out EffectEmitter fire, out _, "Jinx_E_Fire.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, jinx, false, default, default, pos, default, default, pos, false, false, false, false, false);
+            SetNoRender(mine, true);
+            CreateTimer(0.1f, () => Spells.JinxKit.Kill(mine, jinx), false);
+            CreateTimer(1.5f, () => SpellEffectRemove(fire), false);
         }
 
         void Trigger(ObjAIBase jinx, AttackableUnit victim)
@@ -556,13 +635,14 @@ namespace Buffs
             }
             if (owner is AttackableUnit mine)
             {
-                Spells.JinxKit.Kill(mine, jinx);
+                Explode(jinx, mine);
             }
             SpellBuffRemoveCurrent(owner);
         }
 
         void Snare(ObjAIBase jinx, AttackableUnit victim)
         {
+            BreakSpellShields(victim);
             AddBuff(jinx, victim, new JinxEMineLockout(), 1, 1, 5f,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             ApplyRoot(jinx, victim, 1.5f);
@@ -586,7 +666,7 @@ namespace Buffs
             SpellDataFlags flags = championsOnly ? Spells.JinxKit.EnemyChamps : Spells.JinxKit.Enemies;
             foreach (AttackableUnit unit in GetUnitsInArea(jinx, center, radius, flags).ToList())
             {
-                if (unit.Team == jinx.Team || IsDead(unit) || unit is BaseTurret)
+                if (unit.Team == jinx.Team || IsDead(unit) || ApiFunctionManager.IsWard(unit))
                 {
                     continue;
                 }
@@ -594,6 +674,7 @@ namespace Buffs
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(jinx, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, jinx);
             }
         }
@@ -730,9 +811,31 @@ namespace CharScripts
             }
         }
 
+        // The minigun's attack is one missile in the data; the burst is an effect of its own, one per distance.
+        public override void OnLaunchMissile(SpellMissile missile)
+        {
+            if (!missile.SpellOrigin.IsAutoAttack || missile.TargetUnit == null || HasBuff(owner, nameof(Buffs.JinxQ)))
+            {
+                return;
+            }
+            string reach = Vector2.Distance(owner.Position, missile.TargetUnit.Position) switch
+            {
+                < 150f => "PointBlank",
+                < 275f => "Short",
+                < 400f => "Medium",
+                _ => "Long"
+            };
+            string crit = owner.IsNextAutoCrit ? "Crit_" : "";
+            SpellEffectCreate(out _, out _, $"Jinx_Q_Minigun_{crit}Cas_{reach}.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, "Cstm_Buffbone_Minigun", default, owner, default, default, true, false, false, false, false);
+        }
+
+        // Death ends the rockets without a toggle: she comes back with a working minigun.
+        public override void OnResurrect() => OnLevelUpSpell(0);
+
         public override void OnLevelUpSpell(int slot)
         {
-            if (slot == 0
+            if (slot == 0 && owner.Spells.Q.Level > 0
                 && GetBuffCountFromCaster(owner, owner, nameof(Buffs.JinxQ)) == 0
                 && GetBuffCountFromCaster(owner, owner, nameof(Buffs.JinxQIcon)) == 0)
             {

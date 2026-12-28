@@ -19,6 +19,16 @@ namespace Spells
         public static readonly Dictionary<uint, float[]> HumanCdEnd = new();
         public static readonly Dictionary<uint, float[]> CougarCdEnd = new();
 
+        static NidaleeKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                JavelinOrigin.Remove(c.NetId);
+                HumanCdEnd.Remove(c.NetId);
+                CougarCdEnd.Remove(c.NetId);
+            };
+        }
+
         public static void Fx(ObjAIBase caster, string fx, AttackableUnit target) =>
             SpellEffectCreate(out _, out _, fx, default, bindObject: target, caster: caster);
 

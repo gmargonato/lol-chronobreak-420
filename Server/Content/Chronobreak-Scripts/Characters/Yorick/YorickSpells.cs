@@ -125,10 +125,12 @@ namespace Spells
                 true, false, false, false, false);
 
             BreakSpellShields(target);
+            float healthBefore = target.Stats.CurrentHealth;
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, owner);
 
-            IncHealth(owner, damage * healRatio, owner);
+            // Heals from the damage actually dealt, not the pre-mitigation number.
+            IncHealth(owner, Math.Clamp(healthBefore - target.Stats.CurrentHealth, 0f, healthBefore) * healRatio, owner);
             SpellEffectCreate(out _, out _, "yorick_ravenousGhoul_activeHeal.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 true, false, false, false, false);
@@ -203,6 +205,11 @@ namespace Buffs
     public class YorickUnholySymbiosis : BuffScript
     {
         private static readonly Dictionary<uint, HashSet<uint>> ActiveSummons = new();
+
+        static YorickUnholySymbiosis()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => ActiveSummons.Remove(c.NetId);
+        }
 
         public static void Reset(uint yorickNetId) => ActiveSummons[yorickNetId] = new HashSet<uint>();
 
@@ -289,6 +296,7 @@ namespace Buffs
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
             if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target == null || owner is not ObjAIBase yorick) return;
+            if (hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss) return;
 
             // Bonus physical damage: Effect1 + 0.2 total AD (total 1.2 AD + Effect1)
             float extra = bonusDmg + GetTotalAttackDamage(yorick) * 0.2f;
@@ -299,7 +307,7 @@ namespace Buffs
                 true, false, false, false, false);
 
             // Summon Spectral Ghoul if target is not a building
-            if (target is not BaseTurret && target is not Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding)
+            if (!ApiFunctionManager.IsStructure(target) && !ApiFunctionManager.IsWard(target))
             {
                 Vector3 pos = GetUnitPosition(target);
                 var ghoul = SpawnMinion("Spectral Ghoul", "YorickSpectralGhoul", "Minion.lua", pos, GetTeamID_CS(yorick),
@@ -367,6 +375,28 @@ namespace Buffs
         };
 
         public override void OnUpdateStats() => IncPercentMovementSpeedMod(owner, -slowPct);
+    }
+
+    // The Decayed Ghoul's weaker slow; the summoning burst's slow comes first and the two do not stack.
+    public class YorickDecayedAuraSlow : BuffScript
+    {
+        private readonly float slowPct;
+
+        public YorickDecayedAuraSlow(float slowPct = 0.10f) => this.slowPct = slowPct;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "YorickDecayedSlow",
+            BuffTextureName = "YorickOmenOfPestilence.dds",
+        };
+
+        public override void OnUpdateStats()
+        {
+            if (!owner.HasBuff(nameof(YorickDecayedSlow)))
+            {
+                IncPercentMovementSpeedMod(owner, -slowPct);
+            }
+        }
     }
 
     public class YorickGhoulBrain : BuffScript
@@ -441,7 +471,7 @@ namespace Buffs
                         default, true))
                     {
                         if (IsDead(enemy)) continue;
-                        AddBuff(attacker, enemy, new YorickDecayedSlow(auraSlowPct), 1, 1, 0.75f,
+                        AddBuff(attacker, enemy, new YorickDecayedAuraSlow(auraSlowPct), 1, 1, 0.75f,
                             BuffAddType.RENEW_EXISTING, BuffType.SLOW, 0, true, false, false);
                     }
                 }
@@ -450,13 +480,16 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target == null) return;
-
-            if (kind == YorickGhoulKind.Spectral && bonusDmg > 0f)
+            if (damageSource == DamageSource.DAMAGE_SOURCE_ATTACK && kind == YorickGhoulKind.Spectral)
             {
                 damageAmount += bonusDmg;
             }
-            else if (kind == YorickGhoulKind.Ravenous && !IsDead(attacker))
+        }
+
+        // The Ravenous Ghoul heals Yorick from the damage actually dealt.
+        public override void OnDealDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        {
+            if (damageSource == DamageSource.DAMAGE_SOURCE_ATTACK && kind == YorickGhoulKind.Ravenous && !IsDead(attacker))
             {
                 float heal = target is Champion ? damageAmount : damageAmount * 0.5f;
                 IncHealth(attacker, heal, attacker);
@@ -568,10 +601,9 @@ namespace Buffs
             }
         }
 
-        public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
+        public override void OnLethalDamage(ObjAIBase lethalAttacker, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
             if (triggered || revenant == null || IsDead(revenant)) return;
-            if (GetHealth(owner) - damageAmount > 0f) return;
 
             // Sacrifice revenant to reanimate ally for 10 seconds
             triggered = true;
@@ -585,7 +617,7 @@ namespace Buffs
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 true, false, false, false, false);
 
-            AddBuff(attacker, owner, new YorickReanimatedBuff(reanimateDur), 1, 1, reanimateDur,
+            AddBuff(attacker, owner, new YorickReanimatedBuff(reanimateDur, lethalAttacker), 1, 1, reanimateDur,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             SpellBuffRemoveCurrent(owner);
         }
@@ -594,10 +626,15 @@ namespace Buffs
     public class YorickReanimatedBuff : BuffScript
     {
         private readonly float duration;
+        private readonly ObjAIBase? killer; // Whoever dealt the lethal hit gets the kill, not Yorick
         private float lastTick;
         private EffectEmitter? fx;
 
-        public YorickReanimatedBuff(float duration = 10f) => this.duration = duration > 0 ? duration : 10f;
+        public YorickReanimatedBuff(float duration = 10f, ObjAIBase? killer = null)
+        {
+            this.duration = duration > 0 ? duration : 10f;
+            this.killer = killer;
+        }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -630,8 +667,8 @@ namespace Buffs
             fx?.SetToRemove();
             if (expired && !IsDead(owner))
             {
-                ApplyDamage(attacker, owner, GetMaxHealth(owner) + 9999f, DamageType.DAMAGE_TYPE_TRUE,
-                    DamageSource.DAMAGE_SOURCE_INTERNALRAW, 1, 0, 0, true, true, attacker);
+                ApplyDamage(killer ?? attacker, owner, GetMaxHealth(owner) + 9999f, DamageType.DAMAGE_TYPE_TRUE,
+                    DamageSource.DAMAGE_SOURCE_INTERNALRAW, 1, 0, 0, true, true, killer ?? attacker);
             }
         }
     }

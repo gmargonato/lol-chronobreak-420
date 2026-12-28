@@ -12,7 +12,6 @@ namespace Syndra
         public AttackableUnit? HeldUnit;
         public bool IsSphere;
         public int Rank;
-        public float CastTime;
         public bool Active;
     }
 
@@ -28,6 +27,15 @@ namespace Syndra
 
         private static readonly ConcurrentDictionary<uint, List<Minion>> ActiveSpheres = new();
         private static readonly ConcurrentDictionary<uint, SyndraWState> WStates = new();
+
+        static SyndraPackage()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                ActiveSpheres.TryRemove(c.NetId, out _);
+                WStates.TryRemove(c.NetId, out _);
+            };
+        }
 
         public static bool IsQMaxRank(ObjAIBase syndra) =>
             GetSlotSpellLevel(syndra, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) >= 5;
@@ -139,11 +147,17 @@ namespace Syndra
                 return;
             }
             state.Active = false;
-            if (state.HeldUnit is not null && !IsDead(state.HeldUnit))
-            {
-                SpellBuffRemove(state.HeldUnit, nameof(Buffs.SyndraWHeld), syndra, 0);
-            }
+            AttackableUnit? held = state.HeldUnit;
             state.HeldUnit = null;
+            if (held is not null && !IsDead(held))
+            {
+                if (state.IsSphere && held is Minion sphere)
+                {
+                    // A dropped sphere gets a fresh lifetime.
+                    RefreshSphereLifetime(syndra, sphere);
+                }
+                SpellBuffRemove(held, nameof(Buffs.SyndraWHeld), syndra, 0);
+            }
             RestoreWSlot(syndra, state.Rank);
         }
 
@@ -157,6 +171,14 @@ namespace Syndra
                 float cd = Math.Max(0.5f, baseCd * (1f + GetPercentCooldownMod(syndra)));
                 syndra.Spells.W.SetCooldown(cd);
             }
+        }
+
+        /// <summary>Whether the target's spell shield is stopping the hit: a breaking shield refuses the mark.</summary>
+        public static bool IsBlocked(ObjAIBase syndra, AttackableUnit target)
+        {
+            AddBuff(syndra, target, new Buffs.SyndraHit(), 1, 1, 0.1f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            return GetBuffCountFromCaster(target, syndra, nameof(Buffs.SyndraHit)) == 0;
         }
 
         public static float PointToSegmentDistanceSq(Vector2 p, Vector2 a, Vector2 b)

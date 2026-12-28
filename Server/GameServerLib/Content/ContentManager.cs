@@ -127,15 +127,15 @@ internal class ContentManager
     internal ContentManager(Config config)
     {
         ContentPath = Path.Join(config.ContentPath);
-        TalentsPath = Path.Join(ContentPath, TalentsPath);
-        SpellsPath = Path.Join(ContentPath, SpellsPath);
-        SpellsSharedPath = Path.Join(ContentPath, SpellsSharedPath);
-        CharactersPath = Path.Join(ContentPath, CharactersPath);
-        ItemsPath = Path.Join(ContentPath, ItemsPath);
-        ParticlesPath = Path.Join(ContentPath, ParticlesPath);
-        ParticlesSharedPath = Path.Join(ContentPath, ParticlesSharedPath);
-        MapPath = Path.Join(ContentPath, MapPath + config.GameConfig.Map);
-        ScenePath = Path.Join(MapPath, ScenePath);
+        TalentsPath = Path.Join(ContentPath, "DATA/Talents");
+        SpellsPath = Path.Join(ContentPath, "DATA/Spells");
+        SpellsSharedPath = Path.Join(ContentPath, "DATA/Shared/Spells");
+        CharactersPath = Path.Join(ContentPath, "DATA/Characters");
+        ItemsPath = Path.Join(ContentPath, "DATA/Items");
+        ParticlesPath = Path.Join(ContentPath, "DATA/Particles");
+        ParticlesSharedPath = Path.Join(ContentPath, "DATA/Shared/Particles");
+        MapPath = Path.Join(ContentPath, "LEVELS/Map" + config.GameConfig.Map);
+        ScenePath = Path.Join(MapPath, "Scene");
         MapConfig = new INIContentFile(Path.Join(ScenePath, "CFG/ObjectCFG.cfg"));
 
         foreach (var contentDirectory in new[]
@@ -231,11 +231,275 @@ internal class ContentManager
         }
     }
 
+    private static readonly HashSet<string> NonPlayableChampionIds =
+        new(["OriannaNoBall", "QuinnValor", "ZedShadow", "SyndraOrbs"], StringComparer.OrdinalIgnoreCase);
+
+    private static readonly Dictionary<string, string> ChampionAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["wukong"] = "MonkeyKing",
+        ["monkey"] = "MonkeyKing",
+        ["j4"] = "JarvanIV",
+        ["jarvan"] = "JarvanIV",
+        ["jarvan4"] = "JarvanIV",
+        ["tf"] = "TwistedFate",
+        ["mf"] = "MissFortune",
+        ["yi"] = "MasterYi",
+        ["mundo"] = "DrMundo",
+        ["gp"] = "Gangplank",
+        ["fiddle"] = "FiddleSticks",
+        ["blitz"] = "Blitzcrank",
+        ["cait"] = "Caitlyn",
+        ["cass"] = "Cassiopeia",
+        ["cassio"] = "Cassiopeia",
+        ["cho"] = "Chogath",
+        ["eve"] = "Evelynn",
+        ["ez"] = "Ezreal",
+        ["heimer"] = "Heimerdinger",
+        ["donger"] = "Heimerdinger",
+        ["kass"] = "Kassadin",
+        ["kat"] = "Katarina",
+        ["kata"] = "Katarina",
+        ["kog"] = "KogMaw",
+        ["lb"] = "Leblanc",
+        ["lee"] = "LeeSin",
+        ["malph"] = "Malphite",
+        ["malz"] = "Malzahar",
+        ["morde"] = "Mordekaiser",
+        ["morg"] = "Morgana",
+        ["nid"] = "Nidalee",
+        ["nida"] = "Nidalee",
+        ["noc"] = "Nocturne",
+        ["ori"] = "Orianna",
+        ["panth"] = "Pantheon",
+        ["sej"] = "Sejuani",
+        ["shyv"] = "Shyvana",
+        ["trist"] = "Tristana",
+        ["trynd"] = "Tryndamere",
+        ["trynda"] = "Tryndamere",
+        ["vlad"] = "Vladimir",
+        ["voli"] = "Volibear",
+        ["ww"] = "Warwick",
+        ["xin"] = "XinZhao",
+        ["zil"] = "Zilean",
+        ["kha"] = "Khazix",
+        ["vel"] = "Velkoz",
+        ["renek"] = "Renekton",
+    };
+
+    private static readonly object ChampionCatalogLock = new();
+    private static string _championCatalogPath = string.Empty;
+    private static Dictionary<string, string>? _championCatalog;
+    private static List<string> _playableChampions = [];
+
+    private static string NormalizeChampionKey(string raw)
+    {
+        Span<char> buf = stackalloc char[raw.Length];
+        int len = 0;
+        foreach (char ch in raw)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                buf[len++] = char.ToLowerInvariant(ch);
+            }
+        }
+        return new string(buf[..len]);
+    }
+
+    private static void EnsureChampionCatalog()
+    {
+        lock (ChampionCatalogLock)
+        {
+            if (_championCatalog is not null && string.Equals(_championCatalogPath, CharactersPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            var catalog = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var playable = new List<string>();
+
+            if (Directory.Exists(CharactersPath))
+            {
+                const int mapPropId = 997;
+                var byChampionId = new Dictionary<int, string>();
+
+                foreach (string dir in Directory.EnumerateDirectories(CharactersPath))
+                {
+                    string id = Path.GetFileName(dir);
+                    if (NonPlayableChampionIds.Contains(id))
+                    {
+                        continue;
+                    }
+
+                    string iniPath = Path.Join(dir, $"{id}.ini");
+                    if (!File.Exists(iniPath))
+                    {
+                        continue;
+                    }
+
+                    var ini = new INIContentFile(iniPath);
+                    int champNum = ini.GetInt("Data", "ChampionId", 0);
+                    if (champNum <= 0 || champNum == mapPropId)
+                    {
+                        continue;
+                    }
+
+                    // Alternate forms (e.g. EliseSpider, Nidalee_Cougar, NasusUlt) share ChampionId and have longer names.
+                    if (!byChampionId.TryGetValue(champNum, out string? existing) || id.Length < existing.Length)
+                    {
+                        byChampionId[champNum] = id;
+                    }
+                }
+
+                playable = byChampionId.Values.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+                foreach (string id in playable)
+                {
+                    catalog[NormalizeChampionKey(id)] = id;
+                }
+
+                foreach (var (alias, target) in ChampionAliases)
+                {
+                    if (catalog.TryGetValue(NormalizeChampionKey(target), out string? canonical))
+                    {
+                        catalog.TryAdd(NormalizeChampionKey(alias), canonical);
+                    }
+                }
+            }
+
+            _championCatalog = catalog;
+            _playableChampions = playable;
+            _championCatalogPath = CharactersPath;
+        }
+    }
+
+    internal static bool TryResolveChampion(string input, out string canonicalId, out IReadOnlyList<string> suggestions)
+    {
+        canonicalId = string.Empty;
+        suggestions = [];
+
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return false;
+        }
+
+        EnsureChampionCatalog();
+        string normalized = NormalizeChampionKey(input);
+        if (string.IsNullOrEmpty(normalized))
+        {
+            return false;
+        }
+
+        if (_championCatalog!.TryGetValue(normalized, out string? found))
+        {
+            canonicalId = found;
+            return true;
+        }
+
+        var prefixMatches = _playableChampions
+            .Where(c => NormalizeChampionKey(c).StartsWith(normalized, StringComparison.Ordinal))
+            .ToList();
+        if (prefixMatches.Count == 1 && normalized.Length >= 3)
+        {
+            canonicalId = prefixMatches[0];
+            return true;
+        }
+
+        var matches = prefixMatches.Count > 0
+            ? prefixMatches
+            : _playableChampions
+                .Where(c => NormalizeChampionKey(c).Contains(normalized, StringComparison.Ordinal))
+                .ToList();
+        suggestions = matches.Take(5).ToList();
+        return false;
+    }
+
+    internal static IReadOnlyList<int> GetValidSkins(string canonicalId)
+    {
+        var numbers = new SortedSet<int> { 0 };
+        if (string.IsNullOrWhiteSpace(canonicalId) || !Directory.Exists(CharactersPath))
+        {
+            return [0];
+        }
+
+        string charDir = Path.Join(CharactersPath, canonicalId);
+        if (!Directory.Exists(charDir))
+        {
+            return [0];
+        }
+
+        string skinsDir = Path.Join(charDir, "Skins");
+        if (!Directory.Exists(skinsDir))
+        {
+            skinsDir = Path.Join(charDir, "skins");
+        }
+
+        if (Directory.Exists(skinsDir))
+        {
+            foreach (string folder in Directory.EnumerateDirectories(skinsDir))
+            {
+                var m = Regex.Match(Path.GetFileName(folder), @"^Skin(\d\d+)$", RegexOptions.IgnoreCase);
+                if (m.Success && int.TryParse(m.Groups[1].Value, out int num) && num > 0)
+                {
+                    numbers.Add(num);
+                }
+            }
+        }
+        else
+        {
+            string iniPath = Path.Join(charDir, $"{canonicalId}.ini");
+            if (File.Exists(iniPath))
+            {
+                string iniText = File.ReadAllText(iniPath);
+                foreach (Match m in Regex.Matches(iniText, @"^\[MeshSkin(\d+)\]", RegexOptions.Multiline))
+                {
+                    if (int.TryParse(m.Groups[1].Value, out int num) && num > 0)
+                    {
+                        numbers.Add(num);
+                    }
+                }
+            }
+        }
+
+        return numbers.ToList();
+    }
+
     private static void LoadPlayer(PlayerConfig player)
     {
         _ = GetSpellData(player.Summoner1.ToLowerInvariant());
         _ = GetSpellData(player.Summoner2.ToLowerInvariant());
-        var charDirs = Directory.EnumerateDirectories(CharactersPath, $"{player.Champion}*", SearchOption.AllDirectories);
+        LoadChampionAssets(player.Champion, player.Skin);
+    }
+
+    internal static IReadOnlyList<string> GetChampionFormModels(string canonicalId)
+    {
+        if (string.IsNullOrWhiteSpace(canonicalId) || !Directory.Exists(CharactersPath))
+        {
+            return [];
+        }
+
+        var forms = new List<string>();
+        foreach (string dir in Directory.EnumerateDirectories(CharactersPath, $"{canonicalId}*", SearchOption.TopDirectoryOnly))
+        {
+            string name = Path.GetFileName(dir);
+            if (string.Equals(name, canonicalId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (File.Exists(Path.Join(dir, $"{name}.ini")))
+            {
+                forms.Add(name);
+            }
+        }
+        return forms;
+    }
+
+    internal static void LoadChampionAssets(string championName, int skinId)
+    {
+        if (string.IsNullOrWhiteSpace(championName) || !Directory.Exists(CharactersPath))
+        {
+            return;
+        }
+
+        var charDirs = Directory.EnumerateDirectories(CharactersPath, $"{championName}*", SearchOption.TopDirectoryOnly);
         Parallel.ForEach(charDirs, characterPath =>
         {
             string charName = Path.GetFileName(characterPath);
@@ -246,24 +510,19 @@ internal class ContentManager
             }
 
             //Skin
-            string skinsPath = Path.Join(characterPath, "Skins");
-            if (!Directory.Exists(skinsPath))
+            string skinsRoot = Path.Join(characterPath, "Skins");
+            if (!Directory.Exists(skinsRoot))
             {
-                skinsPath = Path.Combine(characterPath, "skins");
-                if (!Directory.Exists(skinsPath))
+                skinsRoot = Path.Combine(characterPath, "skins");
+                if (!Directory.Exists(skinsRoot))
                 {
-                    goto GetParticles;
+                    return;
                 }
             }
 
-            if (player.Skin > 0)
-            {
-                skinsPath = Path.Combine(skinsPath, $"Skin{player.Skin:D2}");
-            }
-            else
-            {
-                skinsPath = Path.Combine(skinsPath, "Base");
-            }
+            string skinsPath = skinId > 0
+                ? Path.Combine(skinsRoot, $"Skin{skinId:D2}")
+                : Path.Combine(skinsRoot, "Base");
 
             // Not every form has every skin (NasusUlt has no Skin04).
             if (Directory.Exists(skinsPath))
@@ -271,12 +530,15 @@ internal class ContentManager
                 foreach (var file in Directory.EnumerateFiles(skinsPath, "*.troy"))
                 {
                     var particleName = Path.GetFileName(file);
-                    LoadParticle(particleName, player.Champion, player.Skin);
+                    LoadParticle(particleName, championName, skinId);
                 }
             }
 
-        GetParticles:
             var partDirPath = Path.Join(skinsPath, "Particles");
+            if (!Directory.Exists(partDirPath))
+            {
+                partDirPath = Path.Join(skinsRoot, "Base", "Particles");
+            }
             if (Directory.Exists(partDirPath))
             {
                 foreach (string file in Directory.EnumerateFiles(partDirPath, "*.troy"))
@@ -353,7 +615,9 @@ internal class ContentManager
         ReadMapINIData(toReturnMapData.UnpurchasableItemList, contentFile, "UnpurchasableItemList", "Item");
         ReadMapINIData(toReturnMapData.UnpurchasableItemList, contentFile, $"UnpurchasableItemList_{Game.Config.GameConfig.GameMode.ToUpperInvariant()}", "Item");
 
-        bool useMapRespawnRate = mapId == 1 && !File.Exists($"{MapPath}/DeathTimes.ini");
+        // Map 1 (old Summoner's Rift) is disabled; Map 11 always provides DeathTimes.ini.
+        // bool useMapRespawnRate = mapId == 1 && !File.Exists($"{MapPath}/DeathTimes.ini");
+        const bool useMapRespawnRate = false;
         if (!useMapRespawnRate)
         {
             contentFile = new($"{MapPath}/DeathTimes.ini");

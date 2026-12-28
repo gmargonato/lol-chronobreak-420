@@ -25,9 +25,17 @@ namespace Spells
             public bool IsDragon;
             public int BurnoutExtensions;
             public readonly HashSet<uint> UltHits = new();
+            public readonly Dictionary<uint, float> LastBurn = new();
+            public Vector3 LeapDestination;
+            public float LeapDamage;
         }
 
         private static readonly Dictionary<uint, State> States = new();
+
+        static ShyvanaKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => States.Remove(c.NetId);
+        }
 
         public static State For(ObjAIBase unit)
         {
@@ -77,6 +85,10 @@ namespace Spells
             foreach (AttackableUnit unit in GetUnitsInArea(shyvana, center, radius, Enemies, default, true).ToList())
             {
                 if (unit.Stats.IsDead) continue;
+                // The aura and every trail patch share one burn per unit, so overlaps do not stack.
+                var lastBurn = For(shyvana).LastBurn;
+                if (lastBurn.TryGetValue(unit.NetId, out float burnedAt) && GetGameTime() - burnedAt < 0.45f) continue;
+                lastBurn[unit.NetId] = GetGameTime();
                 ApplyDamage(shyvana, unit, tickDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, shyvana);
                 SpellEffectCreate(out _, out _, "Shyvana_Base_W_tar.troy", default, shyvana.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, shyvana, false, unit, default, default, unit, default, default, true, false, false, false, false);
@@ -254,17 +266,17 @@ namespace Spells
 
     public class ShyvanaFireballDragonFxMissile : SpellScript
     {
-        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false };
+        // Only a visual: the cone breaks the shields of those it hits.
+        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false, DoesntBreakShields = true };
     }
 
     // ---------------- R: Dragon's Descent ----------------
     public class ShyvanaTransformCast : SpellScript
     {
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash, Delay: 0.25f);
 
         private static readonly float[] BaseDamage = { 175f, 300f, 425f };
         private const float MaxRange = 1000f;
-        private const float DashSpeed = 1100f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -283,7 +295,6 @@ namespace Spells
         {
             int rank = Math.Clamp(level, 1, 3);
             var st = ShyvanaKit.For(owner);
-            st.UltHits.Clear();
 
             Vector3 start = GetUnitPosition(owner);
             Vector3 targetPos = GetCastSpellTargetPos(spell);
@@ -301,23 +312,36 @@ namespace Spells
             Vector3 dest = start + dir * clampedDist;
             FaceDirection(owner, dest);
 
-            AddBuff(owner, owner, new Buffs.ShyvanaTransform(), 1, 1, 25000f,
-                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            st.LeapDestination = dest;
+            st.LeapDamage = BaseDamage[rank - 1] + 0.70f * GetFlatMagicDamageMod(owner);
 
-            float flightTime = clampedDist / DashSpeed;
-            float damage = BaseDamage[rank - 1] + 0.70f * GetFlatMagicDamageMod(owner);
-
-            AddBuff(owner, owner, new Buffs.ShyvanaTransformLeap(dest, damage), 1, 1, flightTime + 0.1f,
-                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-
-            SpellEffectCreate(out _, out _, "Shyvana_Base_ult_cast_02.troy", default, owner.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
-            owner.DashToLocation(dest.ToVector2(), DashSpeed, 0f, true, false);
+            // The wind-up belongs to ExtraSpell3 (slot 2); breaking it leaves Shyvana human with her Fury.
+            SpellCast(owner, default, dest, dest, 2, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false, default);
         }
     }
 
     public class ShyvanaTransformLeap : SpellScript
     {
-        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false };
+        private const float DashSpeed = 1100f;
+
+        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false, DoesntBreakShields = true };
+
+        public override void SelfExecute()
+        {
+            var st = ShyvanaKit.For(owner);
+            st.UltHits.Clear();
+            Vector3 dest = st.LeapDestination;
+            float flightTime = Vector3.Distance(GetUnitPosition(owner), dest) / DashSpeed;
+            FaceDirection(owner, dest);
+
+            AddBuff(owner, owner, new Buffs.ShyvanaTransform(), 1, 1, 25000f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            AddBuff(owner, owner, new Buffs.ShyvanaTransformLeap(dest, st.LeapDamage), 1, 1, flightTime + 0.1f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+
+            SpellEffectCreate(out _, out _, "Shyvana_Base_ult_cast_02.troy", default, owner.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
+            owner.DashToLocation(dest.ToVector2(), DashSpeed, 0f, true, false);
+        }
     }
 }
 
@@ -468,6 +492,9 @@ namespace Buffs
             BuffName = "ShyvanaTransformLeap",
         };
 
+        // A spell cast in flight would cut the leap short.
+        public override void OnActivate() => SetCanCast(owner, false);
+
         public override bool OnAllowAdd(ObjAIBase attacker, BuffType type, string scriptName, int maxStack, ref float duration)
         {
             // Unstoppable during Dragon's Descent flight
@@ -517,9 +544,9 @@ namespace Buffs
             Spells.ShyvanaKit.For(shyv).IsDragon = true;
             modelId = PushCharacterData("ShyvanaDragon", shyv, false);
 
-            SetSpell(shyv, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.ShyvanaDoubleAttackDragon));
-            SetSpell(shyv, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.ShyvanaImmolateDragon));
-            SetSpell(shyv, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.ShyvanaFireballDragon2));
+            SwapSpell(shyv, 0, nameof(Spells.ShyvanaDoubleAttackDragon));
+            SwapSpell(shyv, 1, nameof(Spells.ShyvanaImmolateDragon));
+            SwapSpell(shyv, 2, nameof(Spells.ShyvanaFireballDragon2));
         }
 
         public override void OnDeactivate(bool expired)
@@ -528,11 +555,19 @@ namespace Buffs
             Spells.ShyvanaKit.For(shyv).IsDragon = false;
             PopCharacterData(shyv, modelId);
 
-            SetSpell(shyv, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.ShyvanaDoubleAttack));
-            SetSpell(shyv, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.ShyvanaImmolationAura));
-            SetSpell(shyv, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.ShyvanaFireball));
+            SwapSpell(shyv, 0, nameof(Spells.ShyvanaDoubleAttack));
+            SwapSpell(shyv, 1, nameof(Spells.ShyvanaImmolationAura));
+            SwapSpell(shyv, 2, nameof(Spells.ShyvanaFireball));
 
             SpellEffectCreate(out _, out _, "Shyvana_Base_ult_transform_end.troy", default, shyv.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, shyv, false, shyv, default, default, shyv, default, default, true, false, false, false, false);
+        }
+
+        // Both forms share the basic ability cooldowns.
+        private static void SwapSpell(ObjAIBase shyv, int slot, string name)
+        {
+            float cooldown = GetSlotSpellCooldownTime(shyv, slot, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
+            SetSpell(shyv, slot, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, name);
+            SetSlotSpellCooldownTimeVer2(cooldown, slot, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, shyv, false);
         }
 
         public override void OnUpdateActions()

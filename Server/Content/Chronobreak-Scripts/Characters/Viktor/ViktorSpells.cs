@@ -36,6 +36,17 @@ namespace Spells
         public static readonly Dictionary<uint, Vector3> StormTargetPos = new();
         public static readonly Dictionary<uint, Minion> ActiveStorm = new();
 
+        static ViktorKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                DeathRayHits.Remove(c.NetId);
+                AftershockHits.Remove(c.NetId);
+                StormTargetPos.Remove(c.NetId);
+                ActiveStorm.Remove(c.NetId);
+            };
+        }
+
         public static void Fx(ObjAIBase caster, string fx, AttackableUnit target) =>
             SpellEffectCreate(out _, out _, fx, default, bindObject: target, caster: caster);
 

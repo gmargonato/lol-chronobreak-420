@@ -56,6 +56,9 @@ public static class SpecialEffectService
             {
                 emitter.SpecificTeam = specificTeam;
             }
+            // A client draws an effect on a unit it does not have yet at the caster.
+            Game.ObjectManager.SpawnIfNew(emitter.BindObject);
+            Game.ObjectManager.SpawnIfNew(emitter.TargetObject);
             Game.ObjectManager.AddObject(emitter);
             // Sync right away (instead of at the end of the frame) so the effect is created
             // before any movement/teleport the script performs next is sent.

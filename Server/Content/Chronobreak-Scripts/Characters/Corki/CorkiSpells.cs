@@ -207,7 +207,8 @@ namespace Spells
             FaceDirection(owner, targetPos);
             AddBuff(owner, owner, new Buffs.CarpetBombDash(dps), 1, 1, dashDuration,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-            Move(owner, targetPos, speed, 0, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
+            // Gravity gives the flight its arc: the same as the common knock-up, well under Tristana's jump (35).
+            Move(owner, targetPos, speed, 20f, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
                 ForceMovementOrdersType.CANCEL_ORDER, maxRange, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
         }
     }
@@ -594,8 +595,6 @@ namespace Buffs
         public override void OnActivate()
         {
             lastTick = GetGameTime() - 0.5f;
-            SpellEffectCreate(out gunFx, out _, "corki_gatlin_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
         }
 
         public override void OnDeactivate(bool expired)
@@ -616,6 +615,10 @@ namespace Buffs
             }
             lastTick = now;
 
+            // Each emitter in corki_gatlin_cas.troy has e-life=0.5s, so re-spawn every tick to keep tracers firing.
+            SpellEffectCreate(out gunFx, out _, "corki_gatlin_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, FXFlags.BindDirection,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+
             int r = System.Math.Clamp(rank, 1, 5);
             var data = corki.Spells.E.Data;
             float bonusAd = GetTotalAttackDamage(corki) - GetBaseAttackDamage(corki);
@@ -623,9 +626,11 @@ namespace Buffs
             float tickDamage = (data.Effect3Amount[r] + bonusAd * 0.4f) * 0.5f;
             float shredPerTick = (data.Effect2Amount[r] > 0 ? data.Effect2Amount[r] : 2f * r) * 0.5f;
 
-            foreach (var unit in GetUnitsInArea(corki, corki.Position3D, 600f, Spells.CorkiKit.Enemies, default, true))
+            // CastConeAngle is the angle to each side of his facing, as the engine's own cone targeting reads it.
+            float halfAngle = data.CastConeAngle * System.MathF.PI / 180f;
+            foreach (var unit in GetUnitsInArea(corki, corki.Position3D, data.CastConeDistance + 200f, Spells.CorkiKit.Enemies, default, true))
             {
-                if (unit == corki || IsDead(unit) || !IsInFront(corki, unit))
+                if (unit == corki || IsDead(unit) || !IsInCone(corki, unit, halfAngle, data.CastConeDistance))
                 {
                     continue;
                 }
@@ -655,8 +660,8 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            int stacks = GetBuffCountFromCaster(owner, attacker, nameof(GGunArmorShred));
-            IncFlatArmorMod(owner, armorPerStack * System.Math.Max(1, stacks));
+            // Runs once for every stack, so each adds only its own share.
+            IncFlatArmorMod(owner, armorPerStack);
         }
     }
 
@@ -672,6 +677,11 @@ namespace Buffs
         };
 
         private static readonly Dictionary<uint, MissileBarrageAmmo> Instances = new();
+
+        static MissileBarrageAmmo()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
+        }
         private int charges = 7;
         private int shotsFired;
         private float lastRecharge;
@@ -688,8 +698,10 @@ namespace Buffs
             charges = 7;
             shotsFired = 0;
             lastRecharge = GetGameTime();
-            UpdateSeal();
+            Show();
         }
+
+        public override void OnResurrect() => Show();
 
         public override void OnDeactivate(bool expired)
         {
@@ -710,7 +722,7 @@ namespace Buffs
             charges--;
             shotsFired++;
             isBigOne = (shotsFired % 3) == 0;
-            UpdateSeal();
+            Show();
             return true;
         }
 
@@ -725,23 +737,33 @@ namespace Buffs
                 lastRecharge = GetGameTime();
                 return;
             }
-            int rRank = System.Math.Clamp(GetSlotSpellLevel(corki, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 3);
-            float baseRecharge = rRank == 1 ? 12f : rRank == 2 ? 10f : 8f;
-            float cdr = System.Math.Clamp(-GetPercentCooldownMod(corki), 0f, 0.4f);
-            float rechargeTime = baseRecharge * (1f - cdr);
             float now = GetGameTime();
-            if (now - lastRecharge >= rechargeTime)
+            if (now - lastRecharge >= RechargeTime(corki))
             {
                 lastRecharge = now;
                 charges = System.Math.Min(7, charges + 1);
-                UpdateSeal();
+                Show();
             }
         }
 
-        private void UpdateSeal()
+        private static float RechargeTime(ObjAIBase corki)
+        {
+            int rRank = System.Math.Clamp(GetSlotSpellLevel(corki, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 3);
+            float baseRecharge = rRank == 1 ? 12f : rRank == 2 ? 10f : 8f;
+            float cdr = System.Math.Clamp(-GetPercentCooldownMod(corki), 0f, 0.4f);
+            return baseRecharge * (1f - cdr);
+        }
+
+        // The button: the count, the time to the next charge, and the big rocket's icon when the next shot is one.
+        private void Show()
         {
             if (owner is ObjAIBase corki)
             {
+                float total = charges < 7 ? RechargeTime(corki) : 0f;
+                float left = charges < 7 ? System.Math.Max(0f, total - (GetGameTime() - lastRecharge)) : 0f;
+                ShowSpellCharges(corki, 3, SpellSlotType.SpellSlots, charges, 7, left, total);
+                // Index 1 is InventoryIcon2.
+                SetSlotSpellIcon(3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, corki, (shotsFired + 1) % 3 == 0 ? 1 : 0);
                 SealSpellSlot(3, SpellSlotType.SpellSlots, corki, charges <= 0, SpellbookType.SPELLBOOK_CHAMPION);
             }
         }

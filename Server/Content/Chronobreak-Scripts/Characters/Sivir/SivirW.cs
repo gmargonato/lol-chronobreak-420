@@ -9,6 +9,8 @@
 //    bounced hits) is used instead.
 // GetSpellTargetsHitPlusOne lives in the "Converted" Functions_CS helper, which
 // Chronobreak-Scripts' Globals.cs doesn't statically import (unlike CBProject-Converted's).
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
+using Chronobreak.GameServer.API;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 
 namespace Spells
@@ -30,7 +32,7 @@ namespace Spells
 
             // Put the spell on cooldown once all empowered attacks are consumed (or window expires).
             SetSlotSpellCooldownTimeVer2(0, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner, false);
-            float fullCooldown = spell.GetCooldown(rank);
+            float fullCooldown = spell.GetCooldown(rank); // CDR already applied
             AddBuff(owner, owner, new Buffs.Ricochet(fullCooldown), attacks, attacks, 6f,
                 BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
@@ -53,8 +55,9 @@ namespace Spells
                 ApplyDamage(attacker, target, totalAd, DamageType.DAMAGE_TYPE_PHYSICAL,
                     DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, false, attacker);
             }
-            else
+            else if (ApiFunctionManager.IsValidEnemyTarget(owner, target))
             {
+                // The missile can still pick allies, wards or structures to bounce to; they take nothing.
                 // Bounced targets: SivirW.ini Effect3Level1-5 = 50/55/60/65/70% of total AD (1-indexed).
                 int rank = System.Math.Clamp(level, 1, 5);
                 float percent = owner.Spells.W.Data.Effect3Amount[rank] / 100f;
@@ -80,6 +83,13 @@ namespace Spells
             TriggersSpellCasts = false,
             NotSingleTargetSpell = true,
         };
+
+        // The blade leaves her hand: a cancelled wind-up costs no stack. Here and not on the Ricochet buff,
+        // where every stack would listen and spend one each.
+        public override void SelfExecute()
+        {
+            SpellBuffRemoveStacks(owner, owner, nameof(Buffs.Ricochet), 1);
+        }
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
@@ -143,16 +153,14 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
-            float cooldownStat = GetPercentCooldownMod(owner);
-            float newCooldown = (1 + cooldownStat) * spellCooldown;
-            SetSlotSpellCooldownTimeVer2(newCooldown, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, (ObjAIBase)owner, false);
+            // Each stack is its own instance: only the last one to go ends Ricochet.
+            if (GetBuffCountFromCaster(owner, owner, nameof(Ricochet)) > 1) // this one still counts
+            {
+                return;
+            }
+            SetSlotSpellCooldownTimeVer2(spellCooldown, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, (ObjAIBase)owner, false);
             RemoveOverrideAutoAttack(owner, false);
             SealSpellSlot(1, SpellSlotType.SpellSlots, (ObjAIBase)owner, false, SpellbookType.SPELLBOOK_CHAMPION);
-        }
-
-        public override void OnLaunchAttack(AttackableUnit target)
-        {
-            Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.SpellBuffRemoveStacks(owner, (ObjAIBase)owner, nameof(Ricochet), 1);
         }
     }
 }

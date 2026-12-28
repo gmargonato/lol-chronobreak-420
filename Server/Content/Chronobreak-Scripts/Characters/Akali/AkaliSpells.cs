@@ -62,6 +62,8 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,
+            // The slow of the shroud neither breaks nor is blocked by spell shields.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             NotSingleTargetSpell = true,
         };
@@ -118,6 +120,7 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            // Akali still dashes at a spell-shielded target: the strike breaks the shield.
             DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
@@ -145,20 +148,9 @@ namespace Spells
             Vector3 destination = LandShort(start, GetUnitPosition(target), 75f);
             Vector3 flat = destination - start;
             flat.Y = 0;
-            float distance = flat.Length();
             float speed = GetMovementSpeed(owner) + 1600f;
-            if (distance > 1f)
-            {
-                owner.DashToLocation(destination.ToVector2(), speed, 0, true, false);
-            }
-            AttackableUnit victim = target;
-            CreateTimer(Math.Max(0.05f, distance / speed), () =>
-            {
-                if (!victim.Stats.IsDead)
-                {
-                    ApplyDamage(owner, victim, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, owner);
-                }
-            }, false, false);
+            AddBuff(owner, owner, new Buffs.AkaliShadowDanceKick(target, destination, speed, damage), 1, 1, flat.Length() / speed + 0.5f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
 
         static Vector3 LandShort(Vector3 from, Vector3 to, float stopShort)
@@ -251,6 +243,8 @@ namespace Buffs
         {
             BuffName = "AkaliSmokeBomb",
             BuffTextureName = "AkaliTwilightShroud.dds",
+            // The shroud stays on the ground if Akali dies.
+            PersistsThroughDeath = true,
         };
 
         public override void OnActivate()
@@ -273,7 +267,7 @@ namespace Buffs
         public override void OnUpdateActions()
         {
             var akali = (ObjAIBase)owner;
-            bool inside = DistanceBetweenObjectAndPoint(owner, center) <= radius;
+            bool inside = !akali.Stats.IsDead && DistanceBetweenObjectAndPoint(owner, center) <= radius;
             if (inside && !wasInside && GetBuffCountFromCaster(owner, owner, nameof(AkaliWBuff)) == 0)
             {
                 AddBuff(akali, owner, new AkaliWBuff(speedBurst), 1, 1, 1f, BuffAddType.REPLACE_EXISTING, BuffType.HASTE, 0, true, false, false);
@@ -402,6 +396,65 @@ namespace Buffs
         };
     }
 
+    // The dash. It strikes on arrival, not when Akali died or was knocked away on the way.
+    public class AkaliShadowDanceKick : BuffScript
+    {
+        readonly AttackableUnit victim;
+        readonly Vector3 destination;
+        readonly float speed;
+        readonly float damage;
+        OwnDash dash;
+        EffectEmitter trail;
+
+        public AkaliShadowDanceKick(AttackableUnit victim = null, Vector3 destination = default, float speed = 0, float damage = 0)
+        {
+            this.victim = victim;
+            this.destination = destination;
+            this.speed = speed;
+            this.damage = damage;
+        }
+
+        public override void OnActivate()
+        {
+            dash = new OwnDash((ObjAIBase)owner, destination, speed, 0, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
+            PlayAnimation("Spell4", 0, owner, true, false, true);
+            SpellEffectCreate(out trail, out _, "akali_shadowDance_mis.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, victim, default, default, false, false, false, false, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            UnlockAnimation(owner, true);
+            SpellEffectRemove(trail);
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (!dash.Flying())
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
+        }
+
+        public override void OnMoveSuccess()
+        {
+            if (!dash.Arrived)
+            {
+                return;
+            }
+            var akali = (ObjAIBase)owner;
+            if (!victim.Stats.IsDead)
+            {
+                BreakSpellShields(victim);
+                ApplyDamage(akali, victim, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, akali);
+                if (victim is Champion)
+                {
+                    dash.Attack(victim);
+                }
+            }
+            SpellBuffRemoveCurrent(owner);
+        }
+    }
+
     public class AkaliShadowDanceTimer : BuffScript
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -486,7 +539,7 @@ namespace Buffs
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
-            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target is BaseTurret)
+            if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target))
             {
                 return;
             }

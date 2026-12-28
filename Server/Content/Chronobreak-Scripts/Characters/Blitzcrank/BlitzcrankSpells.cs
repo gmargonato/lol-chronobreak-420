@@ -209,7 +209,8 @@ namespace Buffs
                         SpellEffectCreate(out _, out _, "SteamGolemShield_hit.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
                     }
                 }
-                AddBuff((ObjAIBase)owner, owner, new Buffs.ManaBarrierCooldown(), 1, 1, 90f, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
+                // 90 s in 4.20; no ability may exceed 60 s.
+                AddBuff((ObjAIBase)owner, owner, new Buffs.ManaBarrierCooldown(), 1, 1, 60f, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
             }
         }
     }

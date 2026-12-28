@@ -22,6 +22,7 @@ public class BuffManager(AttackableUnit owner)
     private static readonly ILog _logger = LoggerProvider.GetLogger();
     private readonly AttackableUnit _owner = owner;
     private readonly List<Slot> _slots = new(255);
+    private bool _suppressAdd;
     private class Slot(AttackableUnit owner, int slotIndex, string name, ObjAIBase? attacker)
     {
         private AttackableUnit owner = owner;
@@ -146,19 +147,19 @@ public class BuffManager(AttackableUnit owner)
             Buff[] runningBuffs = Stacks.Where(x => !x.IsToRemove).ToArray();
             if (runningBuffs.Any())
             {
-                Buff expiringFirst = runningBuffs.MinBy(buff => buff.RemainingDuration)!;
+                Buff expiringLast = runningBuffs.MaxBy(buff => buff.RemainingDuration)!;
                 if (!HasBeenNotified)
                 {
-                    bool isInternal = Stacks.Any(buff => buff.IsInternal);
+                    bool isInternal = runningBuffs.Any(buff => buff.IsInternal);
                     if (!isInternal)
                     {
                         HasBeenNotified = true;
-                        Game.PacketNotifier.NotifyNPC_BuffAdd2(expiringFirst, runningBuffs.Length);
+                        Game.PacketNotifier.NotifyNPC_BuffAdd2(expiringLast, runningBuffs.Length);
                     }
                 }
                 else
                 {
-                    Game.PacketNotifier.NotifyNPC_BuffUpdateCount(expiringFirst, runningBuffs.Length);
+                    Game.PacketNotifier.NotifyNPC_BuffUpdateCount(expiringLast, runningBuffs.Length);
                 }
             }
             else if (HasBeenNotified)
@@ -344,7 +345,7 @@ public class BuffManager(AttackableUnit owner)
         Spell? spell
     )
     {
-        if (_owner.Stats.IsDead || !IsAllowed(attacker, type, checkedName, maxStack, ref duration))
+        if (_suppressAdd || _owner.Stats.IsDead || !IsAllowed(attacker, type, checkedName, maxStack, ref duration))
         {
             return;
         }
@@ -577,6 +578,65 @@ public class BuffManager(AttackableUnit owner)
             {
                 slot.RemoveAllStacks(true);
             }
+        }
+    }
+
+    /// <summary>
+    /// Removes every active buff (including internal and death-persistent ones) and flushes their deactivation
+    /// and client removal packets immediately. When <paramref name="suppressReAdd"/> is true, any buffs added
+    /// re-entrantly from buff <c>OnDeactivate</c> hooks are ignored and draining repeats until empty.
+    /// </summary>
+    internal void RemoveAll(bool suppressReAdd = false)
+    {
+        bool prevSuppress = _suppressAdd;
+        if (suppressReAdd)
+        {
+            _suppressAdd = true;
+        }
+        try
+        {
+            int guard = 0;
+            while (_slots.Count > 0 && guard++ < 16)
+            {
+                foreach (var slot in new List<Slot>(_slots))
+                {
+                    slot.RemoveAllStacks(true);
+                }
+                FlushRemoved();
+            }
+        }
+        finally
+        {
+            _suppressAdd = prevSuppress;
+        }
+    }
+
+    /// <summary>
+    /// Removes all buff stacks sourced by <paramref name="source"/> and flushes their deactivation immediately,
+    /// looping in case an <c>OnDeactivate</c> hook re-adds a buff with the same source.
+    /// </summary>
+    internal void RemoveBySource(ObjAIBase source)
+    {
+        int guard = 0;
+        while (guard++ < 16)
+        {
+            bool any = false;
+            foreach (var slot in _slots.ToList())
+            {
+                foreach (var buff in slot.Stacks.ToList())
+                {
+                    if (buff.SourceUnit == source)
+                    {
+                        buff.SetToRemove(true);
+                        any = true;
+                    }
+                }
+            }
+            if (!any)
+            {
+                break;
+            }
+            FlushRemoved();
         }
     }
 

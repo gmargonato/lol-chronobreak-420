@@ -31,14 +31,22 @@ namespace Spells
 
         private const float ZoneLength = 750f;
         private const float HalfWidth = 150f;
+        private const StatusFlags Interrupts = StatusFlags.Stunned | StatusFlags.Silenced | StatusFlags.Suppressed
+            | StatusFlags.Feared | StatusFlags.Charmed | StatusFlags.Taunted | StatusFlags.Sleep;
 
         private float chargeStart;
         private Vector3 aimDir;
         private bool slammed;
+        private bool surged;
         private EffectEmitter? indicatorFx;
+
+        // Charging Q would stop him in the middle of Unstoppable Onslaught and waste it.
+        public override bool CanCast() => !HasBuff(owner, nameof(Buffs.SionRCharge));
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // A queued Q would stop the charge as well.
+            DropRefusedCast = true,
             CastingBreaksStealth = true,
             ChannelDuration = 2f,
             DoesntBreakShields = true,
@@ -49,10 +57,11 @@ namespace Spells
 
         public override void ChannelingStart()
         {
-            if (Buffs.SionPassiveZombie.TryTriggerDeathSurge(owner))
+            // In zombie form the press is Death Surge. The channel can only be stopped once it is running.
+            surged = Buffs.SionPassiveZombie.TryTriggerDeathSurge(owner);
+            if (surged)
             {
                 slammed = true;
-                StopChanneling(owner, ChannelingStopCondition.Cancel, ChannelingStopSource.Casting);
                 return;
             }
 
@@ -70,9 +79,24 @@ namespace Spells
                 false, false, false, false, false);
         }
 
+        // Pressing Q again while charging releases the slam. The channel ends and goes on cooldown here,
+        // before the press is checked, so it cannot start a second charge.
+        public override void AdjustCastInfo()
+        {
+            if (spell.State == SpellState.CHANNELING)
+            {
+                StopChanneling(owner, ChannelingStopCondition.Cancel, ChannelingStopSource.Casting);
+            }
+        }
+
         // Bots: slam once it stuns, or early when the last champion is walking out.
         public override void ChannelingUpdateActions()
         {
+            if (surged)
+            {
+                StopChanneling(owner, ChannelingStopCondition.Cancel, ChannelingStopSource.Casting);
+                return;
+            }
             if (!owner.IsBot || slammed) return;
             float elapsed = GetGameTime() - chargeStart;
             Vector2 aim = new(aimDir.X, aimDir.Z);
@@ -96,7 +120,8 @@ namespace Spells
         private void Slam()
         {
             indicatorFx?.SetToRemove();
-            if (slammed || IsDead(owner)) return;
+            // Crowd control that interrupts the charge stops the slam; a knock-up only takes his casting away.
+            if (slammed || IsDead(owner) || (owner.Status & Interrupts) != 0 || !GetCanCast(owner)) return;
             slammed = true;
 
             int rank = Math.Clamp(level, 1, 5);
@@ -132,7 +157,7 @@ namespace Spells
                 if (perp > HalfWidth + unit.CollisionRadius) continue;
 
                 BreakSpellShields(unit);
-                float unitDmg = unit is Champion ? damage : damage * 0.6f;
+                float unitDmg = unit is Champion ? damage : unit is NeutralMinion ? damage * 0.8f : damage * 0.6f;
                 ApplyDamage(owner, unit, unitDmg, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, owner);
                 SpellEffectCreate(out _, out _, hitFx, default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN,
@@ -167,7 +192,12 @@ namespace Spells
         public override void SelfExecute()
         {
             if (Buffs.SionPassiveZombie.TryTriggerDeathSurge(owner)) return;
-            if (Buffs.SionWShield.TryDetonate(owner)) return;
+            if (Buffs.SionWShield.TryDetonate(owner))
+            {
+                // Detonating is free; the press was charged like a cast.
+                IncPAR(owner, spell.Data.ManaCost[Math.Clamp(level, 1, 5)], PrimaryAbilityResourceType.MANA);
+                return;
+            }
 
             int rank = Math.Clamp(level, 1, 5);
             var data = spell.Data;
@@ -247,7 +277,7 @@ namespace Spells
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
-                if (IsDead(unit)) continue;
+                if (IsDead(unit) || ApiFunctionManager.IsWard(unit)) continue;
                 Vector3 toU = GetUnitPosition(unit) - start;
                 toU.Y = 0;
                 float proj = Vector3.Dot(toU, dir);
@@ -298,7 +328,7 @@ namespace Spells
                         SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                         default, true))
                     {
-                        if (victim == firstHit || IsDead(victim)) continue;
+                        if (victim == firstHit || IsDead(victim) || ApiFunctionManager.IsWard(victim)) continue;
                         Vector3 toV = GetUnitPosition(victim) - kickStart;
                         toV.Y = 0;
                         float proj = Vector3.Dot(toV, dir);
@@ -306,13 +336,19 @@ namespace Spells
                         float perp = (toV - dir * proj).Length();
                         if (perp > HalfWidth + victim.CollisionRadius) continue;
 
-                        BreakSpellShields(victim);
-                        ApplyDamage(caster, victim, bonusDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                            1, 0, 0, false, false, caster);
-                        AddBuff(caster, victim, new Buffs.SionSlow(slowPct), 1, 1, 2.5f,
-                            BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
-                        AddBuff(caster, victim, new Buffs.SionEArmorShred(armorShredPct), 1, 1, 2.5f,
-                            BuffAddType.REPLACE_EXISTING, BuffType.SHRED, 0, true, false, false);
+                        // Hit as the kicked unit reaches it.
+                        AttackableUnit passed = victim;
+                        CreateTimer(Math.Max(0.01f, proj / Speed), () =>
+                        {
+                            if (IsDead(passed)) return;
+                            BreakSpellShields(passed);
+                            ApplyDamage(caster, passed, bonusDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                                1, 0, 0, false, false, caster);
+                            AddBuff(caster, passed, new Buffs.SionSlow(slowPct), 1, 1, 2.5f,
+                                BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+                            AddBuff(caster, passed, new Buffs.SionEArmorShred(armorShredPct), 1, 1, 2.5f,
+                                BuffAddType.REPLACE_EXISTING, BuffType.SHRED, 0, true, false, false);
+                        }, false, false);
                     }
                 }
             }, false, false);
@@ -344,11 +380,30 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
-        public override void SelfExecute()
-        {
-            if (Buffs.SionPassiveZombie.TryTriggerDeathSurge(owner)) return;
-            if (Buffs.SionRCharge.TryCancel(owner)) return;
+        private bool surged;
 
+        // Pressing R during the charge ends it. The charge goes on cooldown here, before the press is
+        // checked, so it cannot start a second one (and costs no mana).
+        public override void AdjustCastInfo() => Buffs.SionRCharge.TryCancel(owner);
+
+        // The data makes R an 8 s channel that can move. The charge starts with the channel; the dash then
+        // ends the channel, so nothing here may wait for it to complete.
+        public override void ChannelingStart()
+        {
+            surged = Buffs.SionPassiveZombie.TryTriggerDeathSurge(owner);
+            if (!surged) Charge();
+        }
+
+        public override void ChannelingUpdateActions()
+        {
+            if (surged)
+            {
+                StopChanneling(owner, ChannelingStopCondition.Cancel, ChannelingStopSource.Casting);
+            }
+        }
+
+        private void Charge()
+        {
             int rank = Math.Clamp(level, 1, 3);
             var data = spell.Data;
             float bonusAd = GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner);
@@ -371,7 +426,6 @@ namespace Spells
 
             AddBuff(owner, owner, new Buffs.SionRCharge(rank, dir, start, minDmg, maxDmg, slowPct, minStun, maxStun),
                 1, 1, 8f, BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            SetSlotSpellCooldownTimeVer2(0.5f, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner, false);
         }
     }
 
@@ -403,6 +457,11 @@ namespace Buffs
     {
         private static readonly Dictionary<uint, float> BonusHpMap = new();
 
+        static SionPassive()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => BonusHpMap.Remove(c.NetId);
+        }
+
         public static void Reset(uint netId) => BonusHpMap[netId] = 0f;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -432,7 +491,8 @@ namespace Buffs
             if (owner is not ObjAIBase sion || target == null) return;
             if (GetSlotSpellLevel(sion, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) <= 0) return;
 
-            bool isLarge = target is Champion || target.Stats.HealthPoints.Total >= 750f;
+            const UnitTag Large = UnitTag.Monster_Large | UnitTag.Monster_Epic | UnitTag.Minion_Lane_Siege | UnitTag.Minion_Lane_Super;
+            bool isLarge = target is Champion || (target is ObjAIBase unit && (unit.CharData.UnitTags & Large) != 0);
             float gain = isLarge ? 10f : 2f;
             IncPermanentFlatHPPoolMod(sion, gain);
             IncHealth(sion, gain, sion);
@@ -458,6 +518,11 @@ namespace Buffs
     {
         private static readonly Dictionary<uint, SionPassiveZombie> Active = new();
 
+        static SionPassiveZombie()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Active.Remove(c.NetId);
+        }
+
         private float nextDrainTime;
         private int drainTicks;
         private bool surgeUsed;
@@ -479,6 +544,8 @@ namespace Buffs
         {
             BuffName = "SionPassiveZombie",
             BuffTextureName = "Sion_Passive2.dds",
+            // It is added as he dies: without this the death takes it straight off again.
+            PersistsThroughDeath = true,
         };
 
         public override void OnActivate()
@@ -498,6 +565,8 @@ namespace Buffs
                 Active.Remove(owner.NetId);
             }
             fx?.SetToRemove();
+            // Still standing when the time runs out: he falls now.
+            if (owner.Stats.IsZombie) ForceDead(owner);
         }
 
         public override void OnUpdateStats()
@@ -508,7 +577,12 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
-            if (IsDead(owner)) return;
+            // The drain or an enemy finished the zombie off.
+            if (!owner.Stats.IsZombie)
+            {
+                SpellBuffRemoveCurrent(owner);
+                return;
+            }
             float now = GetGameTime();
             if (now < nextDrainTime) return;
             nextDrainTime = now + 0.25f;
@@ -561,6 +635,11 @@ namespace Buffs
     public class SionWShield : BuffScript
     {
         private static readonly Dictionary<uint, SionWShield> Active = new();
+
+        static SionWShield()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Active.Remove(c.NetId);
+        }
 
         private readonly int rank;
         private readonly float amount;
@@ -700,6 +779,11 @@ namespace Buffs
     {
         private static readonly Dictionary<uint, SionRCharge> Active = new();
 
+        static SionRCharge()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Active.Remove(c.NetId);
+        }
+
         private readonly int rank;
         private readonly Vector3 dir;
         private readonly Vector3 startPos;
@@ -709,6 +793,7 @@ namespace Buffs
         private readonly float minStun;
         private readonly float maxStun;
         private bool impacted;
+        private bool recastOpen;
         private EffectEmitter? fx;
 
         public SionRCharge(int rank = 1, Vector3 dir = default, Vector3 startPos = default,
@@ -773,6 +858,12 @@ namespace Buffs
         public override void OnUpdateActions()
         {
             if (impacted || owner is not ObjAIBase sion || IsDead(sion)) return;
+            // The cancelled channel put R on cooldown: open it again for the recast.
+            if (!recastOpen && sion.Spells.R.State == SpellState.COOLDOWN)
+            {
+                recastOpen = true;
+                SetSlotSpellCooldownTimeVer2(0.5f, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, sion, false);
+            }
             Vector3 pos = GetUnitPosition(sion);
             // A bot that missed stops instead of running on into the enemy base.
             if (sion.IsBot && DistanceBetweenPoints(startPos, pos) >= 2000f)
@@ -801,19 +892,15 @@ namespace Buffs
             }
             fx?.SetToRemove();
             if (!impacted && !IsDead(owner)) Impact();
+            else if (!impacted && owner is ObjAIBase dead) StartCooldown(dead);
+        }
 
-            if (owner is ObjAIBase sion)
-            {
-                if (sion.IsBot)
-                {
-                    // The data keeps him channelling for 8 s; a bot gives no orders until that ends.
-                    StopChanneling(sion, ChannelingStopCondition.Cancel, ChannelingStopSource.Casting);
-                }
-                float cd = sion.Spells.R.Data.Cooldown[rank];
-                if (cd <= 0) cd = 180f - 40f * rank;
-                float cdr = GetPercentCooldownMod(sion);
-                SetSlotSpellCooldownTimeVer2(cd * (1f + cdr), 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, sion, false);
-            }
+        private void StartCooldown(ObjAIBase sion)
+        {
+            float cd = sion.Spells.R.Data.Cooldown[rank];
+            if (cd <= 0) cd = 180f - 40f * rank;
+            float cdr = GetPercentCooldownMod(sion);
+            SetSlotSpellCooldownTimeVer2(cd * (1f + cdr), 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, sion, false);
         }
 
         private void Impact()
@@ -821,6 +908,7 @@ namespace Buffs
             if (impacted || owner is not ObjAIBase sion) return;
             impacted = true;
             StopMove(sion);
+            StartCooldown(sion);
 
             Vector3 pos = GetUnitPosition(sion);
             float dist = DistanceBetweenPoints(startPos, pos);

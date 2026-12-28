@@ -18,6 +18,8 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            // The cone and the pushed spheres break spell shields themselves, before their damage.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -62,10 +64,11 @@ namespace Spells
             float halfAngleRad = (maxRank ? 30f : 20f) * (MathF.PI / 180f);
             float minCos = MathF.Cos(halfAngleRad);
 
-            float baseDmg = 25f + 45f * rank; // 70/115/160/205/250
-            float damage = baseDmg + GetFlatMagicDamageMod(owner) * 0.40f;
+            var data = spell.Data;
+            float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
 
             var damagedByCone = new HashSet<uint>();
+            var blocked = new HashSet<uint>();
             foreach (var unit in GetUnitsInArea(owner, startPos, ConeDistance, SyndraPackage.Enemies))
             {
                 if (unit is null || IsDead(unit))
@@ -81,6 +84,14 @@ namespace Spells
                     {
                         continue;
                     }
+                }
+
+                BreakSpellShields(unit);
+                if (SyndraPackage.IsBlocked(owner, unit))
+                {
+                    // The shield stops all of this cast: the knockback and the spheres' stun too.
+                    blocked.Add(unit.NetId);
+                    continue;
                 }
 
                 damagedByCone.Add(unit.NetId);
@@ -146,7 +157,7 @@ namespace Spells
                 Vector3 mid = new Vector3((sphereStart.X + sphereEnd.X) * 0.5f, startPos.Y, (sphereStart.Y + sphereEnd.Y) * 0.5f);
                 foreach (var unit in GetUnitsInArea(syndra, mid, travelDist * 0.55f + 150f, SyndraPackage.Enemies))
                 {
-                    if (unit is null || IsDead(unit) || !stunnedTargets.Add(unit.NetId))
+                    if (unit is null || IsDead(unit) || blocked.Contains(unit.NetId) || !stunnedTargets.Add(unit.NetId))
                     {
                         continue;
                     }
@@ -162,6 +173,7 @@ namespace Spells
                             {
                                 return;
                             }
+                            BreakSpellShields(victim);
                             if (!alreadyDamaged)
                             {
                                 ApplyDamage(syndra, victim, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
@@ -187,6 +199,7 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
+            DoesntBreakShields = true,
         };
     }
 
@@ -195,6 +208,7 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
+            DoesntBreakShields = true,
         };
     }
 
@@ -203,6 +217,7 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
+            DoesntBreakShields = true,
         };
     }
 }

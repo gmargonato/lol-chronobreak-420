@@ -11,12 +11,14 @@ namespace Chronobreak.GameServer.Scripting.CSharp
         private float _currentTime;
         private Action _callback;
         internal bool ToRemove;
+        internal uint? OwnerNetId { get; set; }
 
-        public GameScriptTimer(float duration, Action callback, bool executeImmediately = true, bool repeat = false)
+        public GameScriptTimer(float duration, Action callback, bool executeImmediately = true, bool repeat = false, uint? ownerNetId = null)
         {
             _duration = duration * 1000;
             _callback = callback;
             _repeat = repeat;
+            OwnerNetId = ownerNetId;
 
             if (executeImmediately)
             {

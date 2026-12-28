@@ -26,7 +26,7 @@ namespace Aatrox
         internal const float DecayDelay = 5f;
         internal const float ReviveDuration = 3f;
         // The level-based cooldown was introduced after the 4.20 client.
-        internal const float ReviveCooldown = 225f;
+        internal const float ReviveCooldown = 60f; // 225 s in 4.20; no ability may exceed 60 s
 
         // Patch 3.13–4.20: 30 / 35 / 40 / 45 / 50 / 55% max attack speed at levels 1 / 4 / 7 / 10 / 13 / 16.
         internal static float MaxAttackSpeed(int level) => 0.30f + 0.05f * ((System.Math.Clamp(level, 1, 18) - 1) / 3);
@@ -45,6 +45,11 @@ namespace Aatrox
             !dead && health <= 0 && source != DamageSource.DAMAGE_SOURCE_INTERNALRAW && now >= readyAt;
 
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AttackableUnit, State> States = new();
+
+        static Kit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => States.Remove(c);
+        }
 
         internal static State For(AttackableUnit unit) => States.GetValue(unit, _ => new State());
 
@@ -300,7 +305,7 @@ namespace CharScripts
         {
             if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss) return;
             Aatrox.Kit.EnterCombat(owner);
-            if (target is BaseTurret or ObjBuilding) return;
+            if (target is BaseTurret or ObjBuilding || ApiFunctionManager.IsWard(target)) return;
             int level = GetSlotSpellLevel(owner, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
             if (level <= 0) return;
             var s = Aatrox.Kit.For(owner);
@@ -351,8 +356,10 @@ namespace Buffs
         };
     }
 
+    // Custom (not 4.20): he can walk while he revives, through units, and nothing can hurt or target him.
     public class AatroxPassiveDeath : BuffScript
     {
+        private bool walking;
         private readonly float totalHeal;
         private readonly float stored;
         private float healed;
@@ -372,8 +379,8 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            Buff.SetStatusEffect(StatusFlags.Targetable | StatusFlags.CanAttack | StatusFlags.CanCast | StatusFlags.CanMove, false);
-            Buff.SetStatusEffect(StatusFlags.Invulnerable, true);
+            Buff.SetStatusEffect(StatusFlags.Targetable | StatusFlags.CanAttack | StatusFlags.CanCast, false);
+            Buff.SetStatusEffect(StatusFlags.Invulnerable | StatusFlags.Ghosted, true);
             owner.StopMovement();
             if (owner is ObjAIBase unit && unit.IsAttacking) unit.CancelAutoAttack(true, true);
             owner.PlayAnimation("Passive_Death", 3f);
@@ -383,7 +390,16 @@ namespace Buffs
         internal static float Progress(float elapsed) =>
             System.Math.Clamp(System.MathF.Floor(elapsed * 2f) / 6f, 0f, 1f);
 
-        public override void OnUpdateActions() => ApplyProgress(Progress(lifeTime));
+        public override void OnUpdateActions()
+        {
+            ApplyProgress(Progress(lifeTime));
+            // The death pose would slide over the ground: from his first step on he runs.
+            if (!walking && !owner.IsPathEnded())
+            {
+                walking = true;
+                owner.UnlockAnimation();
+            }
+        }
 
         private void ApplyProgress(float progress)
         {

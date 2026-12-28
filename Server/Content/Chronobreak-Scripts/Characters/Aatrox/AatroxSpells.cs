@@ -113,11 +113,11 @@ namespace Spells
         {
             Aatrox.Kit.For(owner).BloodPrice = bloodPrice;
             SpellBuffRemove(owner, removeBuff, owner, 0);
-            CreateTimer(0.05f, () =>
+            Chronobreak.GameServer.API.ApiFunctionManager.CreateTimer(0.05f, () =>
             {
                 if (Aatrox.Kit.For(owner).BloodPrice == bloodPrice)
                     owner.SetSpell(nextSpell, 1, true, networkOld: true);
-            }, false, false);
+            }, false, false, owner.NetId);
         }
     }
 
@@ -217,6 +217,8 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // Broken by hand on each champion hit.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -231,6 +233,7 @@ namespace Spells
             const SpellDataFlags enemyChampions = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes;
             foreach (var unit in GetUnitsInArea(owner, center, Radius, enemyChampions).ToList())
             {
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, BaseDamage[rank], DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 1.0f, 0, false, true, owner);
                 Aatrox.Kit.Fx(owner, "Aatrox_{skin}_R_active_hit_tar.troy", unit);
@@ -361,21 +364,8 @@ namespace Buffs
             Move(owner, bouncePos, 10, 20, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
                 ForceMovementOrdersType.CANCEL_ORDER, 10, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
             ApplyAssistMarker(attacker, owner, 10);
-            OnUpdateStats();
-        }
-
-        public override void OnUpdateStats()
-        {
-            SetCanAttack(owner, false);
-            SetCanCast(owner, false);
-            SetCanMove(owner, false);
-        }
-
-        public override void OnDeactivate(bool expired)
-        {
-            SetCanAttack(owner, true);
-            SetCanCast(owner, true);
-            SetCanMove(owner, true);
+            // Ends with this buff and leaves other stuns alone.
+            Buff.SetStatusEffect(StatusFlags.CanAttack | StatusFlags.CanCast | StatusFlags.CanMove, false);
         }
     }
 

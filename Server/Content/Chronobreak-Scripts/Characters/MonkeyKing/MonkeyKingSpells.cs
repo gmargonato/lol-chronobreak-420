@@ -29,6 +29,11 @@ namespace Spells
 
         private static readonly Dictionary<uint, State> States = new();
 
+        static MonkeyKingKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => States.Remove(c.NetId);
+        }
+
         public static State For(ObjAIBase unit)
         {
             if (!States.TryGetValue(unit.NetId, out var s))
@@ -50,8 +55,8 @@ namespace Spells
                 SetSpell(wukong, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(MonkeyKingSpinToWin));
             }
             int rank = Math.Clamp(wukong.Spells.R.Level, 1, 3);
-            float[] cds = { 120f, 105f, 90f };
-            float baseCd = cds[rank - 1] * (1f + GetPercentCooldownMod(wukong));
+            // 120 / 105 / 90 s in 4.20; no ability may exceed 60 s.
+            float baseCd = 60f * (1f + GetPercentCooldownMod(wukong));
             float elapsed = GetTime() - st.UltStartTime;
             float remaining = Math.Max(0f, baseCd - elapsed);
             SetSlotSpellCooldownTimeVer2(remaining, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, wukong, false);
@@ -75,6 +80,7 @@ namespace Spells
         {
             TriggersSpellCasts = true,
             DoesntBreakShields = true,
+            CastingBreaksStealth = true,
         };
 
         public override void SelfExecute()
@@ -123,6 +129,8 @@ namespace Spells
             Pet clone = CloneUnitPet(owner, nameof(Buffs.MonkeyKingDecoyDummy), 1.5f, clonePos, 0, 0, true);
             if (clone != null)
             {
+                // Full health would give the decoy away.
+                IncHealth(clone, GetHealth(owner) / GetMaxHealth(owner) * GetMaxHealth(clone) - GetHealth(clone), clone);
                 AddBuff(owner, clone, new Buffs.MonkeyKingDecoyClone(damage), 1, 1, 1.5f,
                     BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             }
@@ -160,6 +168,9 @@ namespace Spells
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
+            CastingBreaksStealth = true,
+            // The strike lands, and breaks the shield, when the leap arrives.
+            DoesntBreakShields = true,
         };
 
         public override bool CanCast() => GetCanMove(owner);
@@ -186,30 +197,10 @@ namespace Spells
                 targets.Add(extra);
             }
 
-            float dist = Vector2.Distance(owner.Position, target.Position);
-            float dashSpeed = 1600f;
-            float travelTime = Math.Clamp(dist / dashSpeed, 0.05f, 0.50f);
-
             FaceDirection(owner, targetPos);
             MonkeyKingKit.Fx(owner, "MonkeyKing_Base_E_Mis_Self.troy", owner);
-            owner.DashToLocation(target.Position, dashSpeed, 0f, false, false);
-
-            CreateTimer(travelTime, () =>
-            {
-                if (owner.Stats.IsDead) return;
-
-                foreach (AttackableUnit u in targets)
-                {
-                    if (u.Stats.IsDead) continue;
-                    BreakSpellShields(u);
-                    ApplyDamage(owner, u, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                        1, 0, 0, false, true, owner);
-                    MonkeyKingKit.Fx(owner, "MonkeyKing_Base_E_Tar.troy", u);
-                }
-
-                AddBuff(owner, owner, new Buffs.MonkeyKingNimbusAS(asBonus), 1, 1, 4f,
-                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            }, false, false);
+            AddBuff(owner, owner, new Buffs.MonkeyKingNimbusDash(target, targets, damage, asBonus), 1, 1, 1f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
     }
 
@@ -233,6 +224,7 @@ namespace Spells
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
+            CastingBreaksStealth = true,
         };
 
         public override void SelfExecute()
@@ -287,7 +279,7 @@ namespace Buffs
                 return;
             }
             _nearbyEnemies = GetUnitsInArea(wukong, GetUnitPosition(wukong), 1400f, Spells.MonkeyKingKit.EnemyChamps, default, true)
-                .Count(u => !u.Stats.IsDead);
+                .Count(u => !u.Stats.IsDead && CanSeeTarget(wukong, u));
         }
 
         public override void OnUpdateStats()
@@ -453,6 +445,84 @@ namespace Buffs
         }
     }
 
+    // Nimbus Strike's leap. It follows the target, and the strike only lands if the leap arrives.
+    public class MonkeyKingNimbusDash : BuffScript
+    {
+        private const float Speed = 1600f;
+
+        private readonly AttackableUnit _primary;
+        private readonly List<AttackableUnit> _targets;
+        private readonly float _damage;
+        private readonly float _asBonus;
+        private Vector3 _aim;
+        private bool _reaiming;
+        private bool _ended;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "MonkeyKingNimbusDash",
+            BuffTextureName = "MonkeyKingNimbusStrike.dds",
+        };
+
+        public MonkeyKingNimbusDash(AttackableUnit primary = null, List<AttackableUnit> targets = null, float damage = 0f, float asBonus = 0f)
+        {
+            _primary = primary;
+            _targets = targets;
+            _damage = damage;
+            _asBonus = asBonus;
+        }
+
+        public override void OnActivate()
+        {
+            Leap();
+        }
+
+        private void Leap()
+        {
+            _aim = _primary.Position3D;
+            _reaiming = true;
+            Move(owner, _aim, Speed, 0f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
+                ForceMovementOrdersType.CANCEL_ORDER, DistanceBetweenObjects(owner, _primary), ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+            _reaiming = false;
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (_ended)
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
+            else if (!_primary.Stats.IsDead && Vector3.Distance(_aim, _primary.Position3D) > 100f &&
+                     DistanceBetweenObjects(owner, _primary) <= 1000f)
+            {
+                Leap();
+            }
+        }
+
+        public override void OnMoveSuccess()
+        {
+            if (_ended || owner is not ObjAIBase wukong || wukong.Stats.IsDead) return;
+            _ended = true;
+
+            foreach (AttackableUnit u in _targets)
+            {
+                if (u.Stats.IsDead) continue;
+                BreakSpellShields(u);
+                ApplyDamage(wukong, u, _damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, true, wukong);
+                Spells.MonkeyKingKit.Fx(wukong, "MonkeyKing_Base_E_Tar.troy", u);
+            }
+
+            AddBuff(wukong, wukong, new MonkeyKingNimbusAS(_asBonus), 1, 1, 4f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+        }
+
+        public override void OnMoveEnd()
+        {
+            if (!_reaiming) _ended = true;
+        }
+    }
+
     public class MonkeyKingNimbusAS : BuffScript
     {
         private readonly float _bonus;
@@ -527,13 +597,14 @@ namespace Buffs
             foreach (AttackableUnit unit in GetUnitsInArea(wukong, pos, 325f, Spells.MonkeyKingKit.Enemies, default, true).ToList())
             {
                 if (unit.Stats.IsDead || Spells.MonkeyKingKit.IsBuilding(unit)) continue;
+                bool firstHit = _knockedUp.Add(unit.NetId);
+                if (firstHit) BreakSpellShields(unit);
                 ApplyDamage(wukong, unit, tickDmg, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, true, wukong);
                 Spells.MonkeyKingKit.Fx(wukong, "MonkeyKing_Base_R_Tar.troy", unit);
 
-                if (!_knockedUp.Contains(unit.NetId) && !unit.Stats.IsDead)
+                if (firstHit && !unit.Stats.IsDead)
                 {
-                    _knockedUp.Add(unit.NetId);
                     AddBuff(wukong, unit, new MonkeyKingSpinToWinKnockup(), 1, 1, 1f,
                         BuffAddType.REPLACE_EXISTING, BuffType.KNOCKUP, 0, true, false, false);
                 }
@@ -554,6 +625,8 @@ namespace Buffs
             SetCanMove(owner, false);
             SetCanCast(owner, false);
             SetCanAttack(owner, false);
+            Move(owner, GetUnitPosition(owner), 100f, 20f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
+                ForceMovementOrdersType.CANCEL_ORDER, 100f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
         }
 
         public override void OnDeactivate(bool expired)

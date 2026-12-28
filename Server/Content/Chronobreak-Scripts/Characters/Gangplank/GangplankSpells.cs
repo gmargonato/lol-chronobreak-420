@@ -20,28 +20,40 @@ namespace Spells
             NotSingleTargetSpell = false,
         };
 
+        // Bonus gold plundered over the game, shown in the tooltip.
+        private float plundered;
+
+        public void Plunder(float gold)
+        {
+            plundered += gold;
+            SetSpellToolTipVar(plundered, 2, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner);
+        }
+
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
             var data = spell.Data;
             int rank = Math.Clamp(level, 1, 5);
 
             float critChance = GetFlatCritChanceMod(attacker);
-            bool isCrit = RandomChance() < critChance;
-            hitResult = isCrit ? HitResult.HIT_Critical : HitResult.HIT_Normal;
+            // A blinded or dodged shot stays a miss.
+            bool landed = hitResult is not (HitResult.HIT_Miss or HitResult.HIT_Dodge);
+            bool isCrit = landed && RandomChance() < critChance;
+            if (landed) hitResult = isCrit ? HitResult.HIT_Critical : HitResult.HIT_Normal;
 
             BreakSpellShields(target);
 
             float goldGain = data.Effect2Amount[rank];
             float manaRefund = data.ManaCost[rank] * 0.5f;
-            AddBuff(attacker, target, new Buffs.Parley(goldGain, manaRefund), 1, 1, 0.05f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            AddBuff(attacker, target, new Buffs.Parley(this, goldGain, manaRefund), 1, 1, 0.05f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
 
             float damage = data.Effect1Amount[rank] + GetTotalAttackDamage(owner);
             if (isCrit)
             {
-                damage *= 2f + GetFlatCritDamageMod(attacker);
+                // The full critical multiplier (2, or 2.5 with Infinity Edge).
+                damage *= GetFlatCritDamageMod(attacker);
             }
 
-            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, false, attacker);
+            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, true, attacker);
             SpellEffectCreate(out _, out _, "pirate_parley_tar.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true, false, false, false, false);
         }
     }
@@ -160,7 +172,10 @@ namespace Spells
             TeamId teamOfOwner = GetTeamID_CS(owner);
             Vector3 targetPos = GetSpellTargetPos(spell);
             Minion marker = SpawnMinion("HiddenMinion", "TestCube", "idle.lua", targetPos, teamOfOwner, false, true, false, true, true, true, 0, false, true);
-            AddBuff(attacker, marker, new Buffs.CannonBarrageBall(), 1, 1, 0.5f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            // The client only draws the cannonball when its effect is sent as Gangplank's, not as the marker's:
+            // the buff's source decides that, and the ball is cast by the marker zone.
+            var gangplank = owner.GetBuffWithName(nameof(Buffs.CannonBarrage))?.SourceUnit ?? attacker;
+            AddBuff(gangplank, marker, new Buffs.CannonBarrageBall(), 1, 1, 0.5f, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
     }
 
@@ -205,7 +220,7 @@ namespace Buffs
             DamageSource damageSource, ref HitResult hitResult)
         {
             if (hitResult != HitResult.HIT_Dodge && hitResult != HitResult.HIT_Miss
-                && target is ObjAIBase && target is not BaseTurret && target is not ObjBuilding)
+                && target is ObjAIBase && !ApiFunctionManager.IsStructure(target) && !ApiFunctionManager.IsWard(target))
             {
                 var ai = (ObjAIBase)owner;
                 float dotPerStack = 3f + GetLevel(owner);
@@ -250,7 +265,7 @@ namespace Buffs
                 int stacks = GetBuffCountFromCaster(owner, attacker, nameof(Buffs.ScurvyStrikeParticle));
                 if (stacks > 0)
                 {
-                    ApplyDamage(attacker, owner, dotDamage * stacks, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_PROC, 1, 0, 0, false, false, attacker);
+                    ApplyDamage(attacker, owner, dotDamage * stacks, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_PERIODIC, 1, 0, 0, false, false, attacker);
                 }
             }
         }
@@ -267,11 +282,13 @@ namespace Buffs
 
     public class Parley : BuffScript
     {
+        private readonly Spells.Parley parley;
         private readonly float goldGain;
         private readonly float manaRefund;
 
-        public Parley(float goldGain = 4f, float manaRefund = 25f)
+        public Parley(Spells.Parley parley = null, float goldGain = 4f, float manaRefund = 25f)
         {
+            this.parley = parley;
             this.goldGain = goldGain;
             this.manaRefund = manaRefund;
         }
@@ -287,6 +304,7 @@ namespace Buffs
             if (caster != null && !IsDead(caster) && attacker == caster)
             {
                 IncGold(caster, goldGain);
+                parley?.Plunder(goldGain);
                 IncPAR(caster, manaRefund, PrimaryAbilityResourceType.MANA);
             }
         }
@@ -367,6 +385,8 @@ namespace Buffs
         private Region visionBubble;
         private float lastWaveTime;
         private float lastBallTime;
+        // Units already struck: a spell shield stops the first wave that hits its owner, not the whole barrage.
+        private readonly System.Collections.Generic.HashSet<AttackableUnit> struck = new();
 
         public CannonBarrage(Vector3 castPosition = default, float waveDamage = 75f, float slowMod = -0.25f, float radius = 525f, int spellRank = 1)
         {
@@ -381,7 +401,7 @@ namespace Buffs
         {
             TeamId teamOfOwner = GetTeamID_CS(attacker);
             SpellEffectCreate(out allyIndicator, out enemyIndicator, "pirate_cannonBarrage_aoe_indicator_green.troy", "pirate_cannonBarrage_aoe_indicator_red.troy", teamOfOwner, 500, 0, TeamId.TEAM_UNKNOWN, default, default, false, default, default, castPosition, owner, default, default, false, false, false, false, false);
-            visionBubble = AddPosPerceptionBubble(teamOfOwner, radius + 125f, castPosition, 8f, default, false);
+            visionBubble = AddPosPerceptionBubble(teamOfOwner, radius + 125f, castPosition, 7f, default, false);
         }
 
         public override void OnDeactivate(bool expired)
@@ -414,6 +434,11 @@ namespace Buffs
                 foreach (AttackableUnit unit in GetUnitsInArea(gp, castPosition, radius,
                     SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
                 {
+                    if (ApiFunctionManager.IsWard(unit))
+                    {
+                        continue;
+                    }
+                    if (struck.Add(unit)) BreakSpellShields(unit);
                     ApplyDamage(gp, unit, waveDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, gp);
                     AddBuff(gp, unit, new Buffs.CannonBarrageSlow(slowMod), 1, 1, 1.25f, BuffAddType.RENEW_EXISTING, BuffType.SLOW, 0, true, false, false);
                 }
@@ -429,6 +454,7 @@ namespace Buffs
             SetForceRenderParticles(owner, true);
             SetGhosted(owner, true);
             SetTargetable(owner, false);
+            SetInvulnerable(owner, true);
             SetSuppressCallForHelp(owner, true);
             SetIgnoreCallForHelp(owner, true);
             SetCallForHelpSuppresser(owner, true);

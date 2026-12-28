@@ -184,6 +184,13 @@ public class CInstance
         }
     }
 
+    public GameScriptTimer CreateTimer(float duration, System.Action callback, bool executeImmediately = true, bool repeat = false)
+    {
+        var timer = new GameScriptTimer(duration, callback, executeImmediately, repeat, _apiCaster?.NetId);
+        Game.AddGameScriptTimer(timer);
+        return timer;
+    }
+
     //TODO: Call from all child class `Deactivate`s
     protected internal void Cleanup()
     {

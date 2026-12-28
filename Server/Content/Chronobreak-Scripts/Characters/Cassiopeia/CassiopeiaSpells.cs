@@ -348,6 +348,11 @@ namespace Buffs
 
         private static readonly Dictionary<uint, CassiopeiaDeadlyCadence> Instances = new();
 
+        static CassiopeiaDeadlyCadence()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
+        }
+
         public int Stacks { get; private set; }
         private int lastTier;
 
@@ -657,6 +662,8 @@ namespace Buffs
 
     public class CassiopeiaPetrifyingGazeStun : BuffScript
     {
+        private EffectEmitter turnToStone;
+
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             AutoBuffActivateEffect = new[] { "Cassiopeia_Base_R_PetrifyHead_cas.troy" },
@@ -665,8 +672,23 @@ namespace Buffs
             PopupMessage = new[] { "game_floatingtext_Stunned" },
         };
 
-        public override void OnActivate() => SetStunned(owner, true);
-        public override void OnDeactivate(bool expired) => SetStunned(owner, false);
+        public override void OnActivate()
+        {
+            SetStunned(owner, true);
+            PauseAnimation(owner, true);
+            SpellEffectCreate(out turnToStone, out _, "TurnToStone.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetStunned(owner, false);
+            PauseAnimation(owner, false);
+            SpellEffectCreate(out _, out _, "TurnBack.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+            SpellEffectRemove(turnToStone);
+        }
+
         public override void OnUpdateStats() => SetStunned(owner, true);
     }
 

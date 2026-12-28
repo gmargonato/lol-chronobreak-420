@@ -10,7 +10,7 @@
 //    correctly for Tibbers' bonus attack damage - left untouched since it's correct.)
 //  - Burn damage/sec (Effect4 = 35/35/35) and duration (Effect6 = 45s) were already correct
 //    in the converted script and are kept as-is.
-//  - Pyromania stun-on-summon logic (charVars.SpellWillStun) was already correct and is kept.
+//  - The cast that spends Pyromania's stun grants no new stack.
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 
@@ -33,8 +33,11 @@ namespace Spells
         //   Armor/MR:   30 /   50 /   70 (Effect5Level1-3)
         int[] tibbersBonusHealth = { 0, 0, 900, 1800 };
         int[] tibbersBonusArmorMr = { 0, 0, 20, 40 };
+        // AnnieTibbers.ini gives BaseDamage=80; 4.20 totals are 80 / 105 / 130.
+        int[] tibbersBonusDamage = { 0, 0, 25, 50 };
         int[] burnDamage = { 35, 35, 35 };
         const float TIBBERS_DURATION = 45f;
+        private bool willStun;
 
         public override void SelfExecute()
         {
@@ -61,24 +64,27 @@ namespace Spells
             float rCooldown = spell.GetCooldown(rank);
             float rCooldownEndTime = (Time.GameTime / 1000f) + rCooldown;
             AddBuff(attacker, attacker, new Buffs.InfernalGuardianTimer(), 1, 1, TIBBERS_DURATION, BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            AddBuff(owner, other1, new Buffs.InfernalGuardianBurning(nextBuffVars_ArmorAmount, nextBuffVars_MRAmount, nextBuffVars_HealthAmount, nextBuffVars_FinalDamage, rCooldownEndTime), 1, 1, TIBBERS_DURATION, BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            AddBuff(owner, other1, new Buffs.InfernalGuardianBurning(nextBuffVars_ArmorAmount, nextBuffVars_MRAmount, nextBuffVars_HealthAmount, nextBuffVars_FinalDamage, rCooldownEndTime, tibbersBonusDamage[rank]), 1, 1, TIBBERS_DURATION, BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
 
             // Swap R slot to Command: Tibbers (InfernalGuardianGuide) while Tibbers is alive.
             SetSpell(owner, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(InfernalGuardianGuide));
             owner.Spells.R.SetCooldown(0);
 
-            charVars.SpellWillStun = false;
-            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.Pyromania_particle)) > 0)
+            willStun = GetBuffCountFromCaster(owner, owner, nameof(Buffs.Pyromania_particle)) > 0;
+            if (willStun)
             {
-                charVars.SpellWillStun = true;
                 SpellBuffRemove(owner, nameof(Buffs.Pyromania_particle), owner, 0);
             }
-            AddBuff(owner, owner, new Buffs.Pyromania(), 4, 1, 25000, BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            else
+            {
+                AddBuff(owner, owner, new Buffs.Pyromania(), 4, 1, 25000, BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            }
         }
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID,
             ref HitResult hitResult)
         {
-            if (charVars.SpellWillStun)
+            BreakSpellShields(target);
+            if (willStun)
             {
                 ApplyStun(attacker, target, charVars.StunDuration);
             }

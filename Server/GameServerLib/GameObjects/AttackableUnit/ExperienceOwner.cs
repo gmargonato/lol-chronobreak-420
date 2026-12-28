@@ -136,4 +136,10 @@ public class SpellTrainingPoints
     {
         TrainingPoints--;
     }
+
+    internal void ResetTo(byte points)
+    {
+        TrainingPoints = points;
+        TotalTrainingPoints = points;
+    }
 }

@@ -37,6 +37,17 @@ namespace Chronobreak.GameServer
         // Function Vars
 
         private static ILog _logger = LoggerProvider.GetLogger();
+        private static readonly ILog _loadingLogger = LogManager.GetLogger("Chronobreak.GameServer.Loading");
+
+        /// <summary>
+        /// Fired once the match enters GAMELOOP (all players ready).
+        /// </summary>
+        public static event Action OnMatchStarted;
+
+        internal static void NotifyMatchStarted()
+        {
+            OnMatchStarted?.Invoke();
+        }
 
         // Server Vars
 
@@ -141,6 +152,7 @@ namespace Chronobreak.GameServer
 
             //TODO: Add setting a preferred IP rather listening on all possible connections
             _logger.Info($"GameServer ready for clients to connect on Port: {PacketServer.GetPort()}");
+            _loadingLogger.Info($"Server ready on port {PacketServer.GetPort()} (map {Config.GameConfig.Map}, {Config.Players.Count} players)");
             GameLoop();
         }
 
@@ -390,6 +402,21 @@ namespace Chronobreak.GameServer
         public static void AddGameScriptTimer(GameScriptTimer timer)
         {
             _gameScriptTimers.Add(timer);
+        }
+
+        /// <summary>
+        /// Cancels all pending timers owned by the given unit without invoking their callbacks.
+        /// </summary>
+        internal static void CancelTimersForOwner(uint ownerNetId)
+        {
+            for (int i = _gameScriptTimers.Count - 1; i >= 0; i--)
+            {
+                if (_gameScriptTimers[i].OwnerNetId == ownerNetId)
+                {
+                    _gameScriptTimers[i].EndTimerWithoutCallback();
+                    _gameScriptTimers.RemoveAt(i);
+                }
+            }
         }
 
         //TODO: Remove?

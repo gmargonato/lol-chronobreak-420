@@ -30,6 +30,11 @@ namespace Spells
 
         private static readonly Dictionary<uint, State> States = new();
 
+        static RumbleKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => States.Remove(c.NetId);
+        }
+
         public static State For(ObjAIBase unit)
         {
             if (!States.TryGetValue(unit.NetId, out var s))
@@ -59,7 +64,7 @@ namespace Spells
             if (GetHeat(rumble) >= 100f && !IsOverheated(rumble))
             {
                 AddBuff(rumble, rumble, new Buffs.RumbleOverheat(), 1, 1, 6f,
-                    BuffAddType.REPLACE_EXISTING, BuffType.SILENCE, 0, true, false, false);
+                    BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
             return dangerZone;
         }
@@ -91,6 +96,7 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            DoesntBreakShields = true, // the flames do
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -223,8 +229,13 @@ namespace Spells
 
             if (!target.Stats.IsDead)
             {
-                AddBuff(owner, target, new Buffs.RumbleGrenadeSlow(slow), 2, 1, 3f,
-                    BuffAddType.STACKS_AND_RENEWS, BuffType.SLOW, 0, true, false, false);
+                // A second harpoon on the same target doubles the slow.
+                if (GetBuffCountFromCaster(target, owner, nameof(Buffs.RumbleGrenadeSlow)) > 0)
+                {
+                    slow *= 2f;
+                }
+                AddBuff(owner, target, new Buffs.RumbleGrenadeSlow(slow), 1, 1, 3f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
             }
 
             if (missileNetworkID != null)
@@ -241,6 +252,7 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            DoesntBreakShields = true, // the burning ground does
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -276,7 +288,7 @@ namespace Spells
             float dps = BaseDps[rank - 1] + 0.30f * GetFlatMagicDamageMod(owner);
             RumbleKit.FxPos(owner, "rumble_ult_cas_lite.troy", ownerPos);
 
-            AddBuff(owner, owner, new Buffs.RumbleCarpetBombBurn(start, end, dps), 1, 1, 5f,
+            AddBuff(owner, owner, new Buffs.RumbleCarpetBombBurn(start, end, dps), 5, 1, 5f,
                 BuffAddType.STACKS_AND_OVERLAPS, BuffType.INTERNAL, 0, true, false, false);
         }
     }
@@ -335,18 +347,37 @@ namespace Buffs
             AutoBuffActivateEffect = new[] { "rumble_overheat.troy", "rumble_overheat_lite.troy" },
             BuffName = "RumbleOverheat",
             BuffTextureName = "Rumble_Junkyard Titan3.dds",
+            NonDispellable = true,
         };
+
+        // Sealed rather than silenced: Cleanse cannot end it, and a second harpoon that is
+        // still loaded can be fired while overheated.
+        private static void Seal(ObjAIBase rumble, int slot, bool state) =>
+            SealSpellSlot(slot, SpellSlotType.SpellSlots, rumble, state, SpellbookType.SPELLBOOK_CHAMPION);
+
+        private static bool HarpoonLoaded(ObjAIBase rumble) =>
+            GetBuffCountFromCaster(rumble, rumble, nameof(RumbleGrenadeCounter)) > 0;
 
         public override void OnActivate()
         {
-            SetSilenced(owner, true);
+            if (owner is ObjAIBase rumble)
+            {
+                Seal(rumble, 0, true);
+                Seal(rumble, 1, true);
+                Seal(rumble, 2, !HarpoonLoaded(rumble));
+                Seal(rumble, 3, true);
+            }
         }
 
         public override void OnDeactivate(bool expired)
         {
-            SetSilenced(owner, false);
             if (owner is ObjAIBase rumble)
             {
+                for (int slot = 0; slot < 4; slot++)
+                {
+                    // An ability that is not learned yet stays sealed.
+                    if (rumble.Spells[slot].Level > 0) Seal(rumble, slot, false);
+                }
                 float cur = Spells.RumbleKit.GetHeat(rumble);
                 if (cur > 0f)
                 {
@@ -358,6 +389,7 @@ namespace Buffs
         public override void OnUpdateActions()
         {
             if (owner is not ObjAIBase rumble) return;
+            Seal(rumble, 2, !HarpoonLoaded(rumble));
             if (!ExecutePeriodically(0.5f, ref _lastTick, true)) return;
             // Drain 100 Heat over 6 seconds (~8.33 per 0.5s)
             IncPAR(rumble, -8.34f, PrimaryAbilityResourceType.Heat);
@@ -380,6 +412,8 @@ namespace Buffs
     {
         private readonly float _totalDamage;
         private readonly bool _dangerZone;
+        // Units already burned: a spell shield stops one tick of this cast, not every one.
+        private readonly HashSet<AttackableUnit> _struck = new();
         private float _lastTick;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -418,6 +452,7 @@ namespace Buffs
                 }
 
                 float finalDmg = unit is Champion ? tickDmg : tickDmg * 0.5f;
+                if (_struck.Add(unit)) BreakSpellShields(unit);
                 ApplyDamage(rumble, unit, finalDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, rumble);
                 Spells.RumbleKit.Fx(rumble, _dangerZone ? "rumble_gun_unit_impact_dangerZone.troy" : "rumble_gun_unit_impact.troy", unit);
@@ -509,7 +544,7 @@ namespace Buffs
 
     public class RumbleGrenadeSlow : BuffScript
     {
-        private readonly float _slowPerStack;
+        private readonly float _slow;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -517,15 +552,14 @@ namespace Buffs
             BuffTextureName = "Rumble_Electro Harpoon.dds",
         };
 
-        public RumbleGrenadeSlow(float slowPerStack = 0.15f)
+        public RumbleGrenadeSlow(float slow = 0.15f)
         {
-            _slowPerStack = slowPerStack;
+            _slow = slow;
         }
 
         public override void OnUpdateStats()
         {
-            int stacks = Math.Clamp(GetBuffCountFromAll(owner, nameof(RumbleGrenadeSlow)), 1, 2);
-            IncPercentMultiplicativeMovementSpeedMod(owner, -_slowPerStack * stacks);
+            IncPercentMultiplicativeMovementSpeedMod(owner, -_slow);
         }
     }
 
@@ -535,11 +569,14 @@ namespace Buffs
         private readonly Vector3 _end;
         private readonly float _dps;
         private readonly List<EffectEmitter> _flames = new();
+        // Units already burned: a spell shield stops one tick of this cast, not every one.
+        private readonly HashSet<AttackableUnit> _struck = new();
         private float _lastTick;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "RumbleCarpetBombBurn",
+            PersistsThroughDeath = true,
         };
 
         public RumbleCarpetBombBurn(Vector3 start = default, Vector3 end = default, float dps = 130f)
@@ -588,6 +625,7 @@ namespace Buffs
                 if (unit.Stats.IsDead || Spells.RumbleKit.IsBuilding(unit)) continue;
                 if (Spells.RumbleKit.DistancePointToSegment2D(unit.Position, a, b) > 165f) continue;
 
+                if (_struck.Add(unit)) BreakSpellShields(unit);
                 ApplyDamage(rumble, unit, tickDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, rumble);
                 Spells.RumbleKit.Fx(rumble, "rumble_ult_impact.troy", unit);

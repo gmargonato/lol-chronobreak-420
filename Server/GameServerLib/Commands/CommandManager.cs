@@ -70,7 +70,7 @@ namespace Chronobreak.GameServer.Commands
         {
             var commands = new List<CommandBase>();
             var args = new object[] { this };
-            foreach (var loadFrom in loadFromArray)
+            foreach (var loadFrom in loadFromArray.Distinct())
             {
                 commands.AddRange(loadFrom.GetTypes()
                     .Where(t => t.BaseType == typeof(CommandBase) && t.Namespace == "Commands")
@@ -80,7 +80,7 @@ namespace Chronobreak.GameServer.Commands
 
             foreach (var converter in commands)
             {
-                commandsOutput.Add(converter.Command, converter);
+                commandsOutput[converter.Command] = converter;
             }
 
             return commandsOutput;

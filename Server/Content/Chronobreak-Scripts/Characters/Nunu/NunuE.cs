@@ -36,7 +36,7 @@ namespace Spells
             float duration = data.Effect4Amount[rank];
 
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL,
-                DamageSource.DAMAGE_SOURCE_SPELL, 1, 1, 1, false, false, owner);
+                DamageSource.DAMAGE_SOURCE_SPELL, 1, 1, 0, false, false, owner);
 
             AddBuff(owner, target, new Buffs.IceBlast(moveSlowPercent, attackSpeedSlowPercent), 1, 1, duration,
                 BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);

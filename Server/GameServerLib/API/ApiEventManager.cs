@@ -150,6 +150,14 @@ namespace Chronobreak.GameServer.API
         // TODO: Change to OnMoveSuccess and change where Publish is called internally to reflect the name.
         public static ConditionDispatcher<ObjAIBase, OrderType> OnUnitUpdateMoveOrder = new();
         public static Dispatcher<Champion> OnDisconnect = new();
+        public static Dispatcher<Champion> OnChampionSwap = new();
+        public static event Action<Champion>? OnAnyChampionSwap;
+
+        internal static void PublishChampionSwap(Champion champion)
+        {
+            OnChampionSwap.Publish(champion);
+            OnAnyChampionSwap?.Invoke(champion);
+        }
 
         public abstract class DispatcherBase
         {

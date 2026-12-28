@@ -32,8 +32,6 @@ namespace Spells
 
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Garen cast {spell.Name}, rank {level}");
-
             int rank = System.Math.Clamp(level, 1, 5);
 
             // Cleanse any active slows (Decisive Strike removes existing slow effects on cast).
@@ -64,12 +62,12 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
         {
-            int rank = System.Math.Clamp(level, 1, 5);
-
             // The bonus damage, its total-AD ratio and the silence duration are all carried by the
             // parent Decisive Strike spell (GarenQ.ini), not by this empowered-attack spell
             // (GarenQAttack.ini's own Effect1/Coefficient belong to an unused legacy data set).
+            // Q's rank too.
             var ai = (ObjAIBase)owner;
+            int rank = System.Math.Clamp(ai.Spells.Q.Level, 1, 5);
             var qData = ai.Spells.Q.Data;
             float flatDamage = qData.Effect1Amount[rank];
             float totalAdRatio = qData.Coefficient;
@@ -82,6 +80,7 @@ namespace Spells
                 DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 0, false, true, owner);
 
             // 4.20 Decisive Strike silences the empowered attack's target (GarenQ.ini Effect3Amount).
+            Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.BreakSpellShields(target);
             AddBuff(owner, target, new Buffs.GarenQSilence(), 1, 1, silenceDuration,
                 BuffAddType.RENEW_EXISTING, BuffType.SILENCE, 0, true);
 
@@ -93,7 +92,7 @@ namespace Spells
 
 namespace Buffs
 {
-    // Decaying flat move speed burst granted by GarenQ.
+    // Move speed granted by GarenQ.
     public class GarenQHaste : BuffScript
     {
         private readonly float startSpeed;
@@ -117,9 +116,14 @@ namespace Buffs
             fx = new EffectEmitter("Garen", "Garen_Base_Q_Buf.troy", owner, owner, owner,
                 lifetime: duration, flags: FXFlags.BindDirection);
             SpecialEffectService.SpawnFx([fx], owner.NetId);
+            OverrideAnimation("Run", "Run_Spell1", owner);
         }
 
-        public override void OnDeactivate(bool expired) => fx?.SetToRemove();
+        public override void OnDeactivate(bool expired)
+        {
+            fx?.SetToRemove();
+            ClearOverrideAnimation("Run", owner);
+        }
 
         public override void OnUpdateStats()
         {

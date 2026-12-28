@@ -10,7 +10,6 @@ namespace Spells
 
         public override void SelfExecute()
         {
-            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Draven cast {spell.Name}, rank {level}");
             int rank = System.Math.Clamp(level, 1, 5) - 1;
             AddBuff(owner, owner, new Buffs.DravenFuryBuff(AttackSpeed[rank]), 1, 1, 3f,
                 BuffAddType.REPLACE_EXISTING, BuffType.HASTE, 0, true);

@@ -291,6 +291,15 @@ namespace Buffs
 
         private static readonly Dictionary<uint, SonaPassive> Instances = new();
 
+        static SonaPassive()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                States.Remove(c.NetId);
+                Instances.Remove(c.NetId);
+            };
+        }
+
         public static void Reset(uint netId) => States[netId] = new State();
 
         public static void OnSongCast(ObjAIBase sona, SonaSong song)

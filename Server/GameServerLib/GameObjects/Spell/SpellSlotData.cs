@@ -47,7 +47,7 @@ public partial class Spell
                 {
                     if (IsSummonerSpell)
                     {
-                        Caster.Stats.SetSummonerSpellEnabled((byte)Slot, _enabled);
+                        Caster.Stats.SetSummonerSpellEnabled((byte)(Slot - (int)SpellSlotType.SummonerSpellSlots), _enabled);
                     }
                     else
                     {

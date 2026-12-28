@@ -10,6 +10,7 @@
 // re-tune Sivir.ini without touching this file.
 // GetSpellTargetPos lives in the "Converted" Functions_CS helper, which Chronobreak-Scripts'
 // Globals.cs doesn't statically import (unlike CBProject-Converted's Global.cs).
+using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 
 namespace Spells
@@ -84,6 +85,7 @@ namespace Spells
             damage *= percent;
             charVars.PercentOfAttack = System.Math.Max(percent * falloffStep, falloffFloor);
 
+            BreakSpellShields(target);
             ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_PHYSICAL,
                 DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
 
@@ -123,7 +125,7 @@ namespace Spells
             // leg's ini (CanCastWhileDisabled=1) still lets it resolve and finish the chain.
             // The return is a unit-targeted homing missile (TargettingType=1), so it needs Sivir as
             // its target; the cast-position override makes it start where the outbound blade ended.
-            SpellCast(owner, owner, endPos, ownerPos, 3, SpellSlotType.ExtraSlots, level, true, false, false, false, false, true, endPos);
+            SpellCast(owner, owner, endPos, ownerPos, 3, SpellSlotType.ExtraSlots, level, true, true, false, false, false, true, endPos);
         }
     }
 

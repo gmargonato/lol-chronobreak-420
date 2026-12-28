@@ -17,11 +17,27 @@ namespace Spells
         public const SpellDataFlags EnemyChamps = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes;
         public const SpellDataFlags AllyChamps = SpellDataFlags.AffectFriends | SpellDataFlags.AffectHeroes;
 
-        static readonly Dictionary<uint, List<uint>> Hits = new();
+        // NamiW.ini's BounceRadius (375) is far short of how far the 4.20 stream jumps.
+        const float BounceRange = 725f;
 
-        public static void Begin(ObjAIBase nami)
+        // One hit list per W cast, carried from bounce missile to bounce missile.
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpellMissile, List<uint>> Chains = new();
+
+        public static List<uint> ChainOf(SpellMissile missile)
         {
-            Hits[nami.NetId] = new List<uint>();
+            return missile != null && Chains.TryGetValue(missile, out List<uint> list) ? list : new List<uint>();
+        }
+
+        public static void Effect(string name, AttackableUnit unit)
+        {
+            SpellEffectCreate(out _, out _, name, default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, unit, false, unit, default, default, unit, default, default, true, false, false, false, false);
+        }
+
+        public static void EffectAt(ObjAIBase nami, string name, string enemyName, Vector3 pos)
+        {
+            SpellEffectCreate(out _, out _, name, enemyName, nami.Team, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, null, false, null, default, pos, null, default, pos, true, false, false, false, false);
         }
 
         public static void ApplyTide(ObjAIBase nami, AttackableUnit unit)
@@ -30,17 +46,8 @@ namespace Spells
                 BuffAddType.RENEW_EXISTING, BuffType.HASTE, 0, true, false, false);
         }
 
-        public static void Bounce(ObjAIBase nami, AttackableUnit unit, bool reset)
+        public static void Bounce(ObjAIBase nami, AttackableUnit unit, List<uint> list)
         {
-            if (reset)
-            {
-                Begin(nami);
-            }
-            if (!Hits.TryGetValue(nami.NetId, out List<uint> list))
-            {
-                list = new List<uint>();
-                Hits[nami.NetId] = list;
-            }
             if (unit == null || IsDead(unit) || list.Contains(unit.NetId) || list.Count >= 3)
             {
                 return;
@@ -57,6 +64,7 @@ namespace Spells
             {
                 float heal = (data.Effect3Amount[rank] + ap * data.Coefficient2) * mod;
                 IncHealth(unit, heal, nami);
+                Effect("Nami_Base_W_tar_ally.troy", unit);
                 ApplyTide(nami, unit);
                 if (unit != nami)
                 {
@@ -67,14 +75,14 @@ namespace Spells
             {
                 float damage = (data.Effect1Amount[rank] + ap * data.Coefficient) * mod;
                 ApplyDamage(nami, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, nami);
+                Effect("Nami_Base_W_tar_enemy.troy", unit);
             }
             if (list.Count >= 3)
             {
                 return;
             }
             bool nextIsAlly = unit.Team != nami.Team;
-            float radius = data.BounceRadius > 0 ? data.BounceRadius : 725f;
-            AttackableUnit next = GetUnitsInArea(nami, unit.Position3D, radius, nextIsAlly ? AllyChamps : EnemyChamps)
+            AttackableUnit next = GetUnitsInArea(nami, unit.Position3D, BounceRange, nextIsAlly ? AllyChamps : EnemyChamps)
                 .Where(candidate => candidate is Champion && !IsDead(candidate) && !list.Contains(candidate.NetId))
                 .OrderBy(candidate => Vector2.DistanceSquared(candidate.Position, unit.Position))
                 .FirstOrDefault();
@@ -82,8 +90,18 @@ namespace Spells
             {
                 return;
             }
+            if (next == nami)
+            {
+                // A spell cast on its own caster has no missile to carry the hit list.
+                Bounce(nami, nami, list);
+                return;
+            }
             int slot = next.Team == nami.Team ? 4 : 3;
             SpellCast(nami, next, next.Position3D, next.Position3D, slot, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+            if (nami.Spells.Extra[slot].CurrentCastInfo?.Missile is SpellMissile missile)
+            {
+                Chains.AddOrUpdate(missile, list);
+            }
         }
 
         public static void Kill(AttackableUnit unit, ObjAIBase killer)
@@ -118,6 +136,7 @@ namespace Spells
             Vector3 pos = GetCastSpellTargetPos(spell);
             int rank = System.Math.Clamp(level, 1, 5);
             Minion bubble = SpawnMinion("NamiQ", "TestCube", "", pos, owner.Team, true, true, true, true, true, true, 0f);
+            NamiKit.EffectAt(owner, "Nami_Base_Q_indicator_green.troy", "Nami_Base_Q_indicator_red.troy", pos);
             SpellCast(owner, bubble, pos, pos, 5, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
         }
     }
@@ -153,8 +172,8 @@ namespace Spells
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
-                ApplyStun(owner, unit, stun);
                 AddBuff(owner, unit, new Buffs.NamiQDebuff(), 1, 1, stun,
                     BuffAddType.REPLACE_EXISTING, BuffType.STUN, 0, true, false, false);
             }
@@ -165,9 +184,15 @@ namespace Spells
                     NamiKit.ApplyTide(owner, ally);
                 }
             }
-            if (target is Minion)
+            NamiKit.EffectAt(owner, "Nami_Base_Q_pop.troy", "", pos);
+        }
+
+        // The bubble flies at a stand-in target, which goes with the missile however it ends.
+        public override void OnMissileEnd(SpellMissile missile)
+        {
+            if (missile.TargetUnit is Minion stand && !IsDead(stand))
             {
-                NamiKit.Kill(target, owner);
+                NamiKit.Kill(stand, owner);
             }
         }
     }
@@ -185,7 +210,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            NamiKit.Bounce(owner, target, true);
+            NamiKit.Bounce(owner, target, new List<uint>());
         }
     }
 
@@ -198,7 +223,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            NamiKit.Bounce(owner, target, false);
+            NamiKit.Bounce(owner, target, NamiKit.ChainOf(missileNetworkID));
         }
     }
 
@@ -212,7 +237,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            NamiKit.Bounce(owner, target, false);
+            NamiKit.Bounce(owner, target, NamiKit.ChainOf(missileNetworkID));
         }
     }
 
@@ -225,7 +250,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            NamiKit.Bounce(owner, target, false);
+            NamiKit.Bounce(owner, target, NamiKit.ChainOf(missileNetworkID));
         }
     }
 
@@ -239,7 +264,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            NamiKit.Bounce(owner, target, false);
+            NamiKit.Bounce(owner, target, NamiKit.ChainOf(missileNetworkID));
         }
     }
 
@@ -288,6 +313,8 @@ namespace Spells
             Vector3 pos = GetCastSpellTargetPos(spell);
             int rank = System.Math.Clamp(level, 1, 3);
             SpellCast(owner, default, pos, pos, 0, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+            // The wave starts on Nami, so she gets Surging Tides too.
+            NamiKit.ApplyTide(owner, owner);
         }
     }
 
@@ -302,7 +329,7 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (IsDead(target) || target == owner)
+            if (IsDead(target) || target == owner || IsStructure(target))
             {
                 return;
             }
@@ -326,7 +353,8 @@ namespace Spells
             float slowDuration = 2f + 2f * ramp;
             float slow = -data.Effect4Amount[rank] / 100f;
             AddBuff(owner, target, new Buffs.NamiRKnockup(), 1, 1, 0.5f,
-                BuffAddType.REPLACE_EXISTING, BuffType.STUN, 0, true, false, false);
+                BuffAddType.REPLACE_EXISTING, BuffType.KNOCKUP, 0, true, false, false);
+            NamiKit.Effect("Nami_Base_R_tar.troy", target);
             AddBuff(owner, target, new Buffs.NamiRSlow(slow), 1, 1, slowDuration,
                 BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
             AddBuff(owner, target, new Buffs.NamiRVision(), 1, 1, 0.5f,
@@ -345,6 +373,7 @@ namespace Buffs
         {
             BuffName = "Nami passive",
             BuffTextureName = "NamiE.dds",
+            AutoBuffActivateEffect = new[] { "Nami_Base_P_buf.troy" },
         };
 
         public override void OnActivate()
@@ -376,27 +405,15 @@ namespace Buffs
             BuffName = "NamiQDebuff",
             BuffTextureName = "NamiQ.dds",
             PopupMessage = new[] { "game_floatingtext_Stunned" },
+            AutoBuffActivateEffect = new[] { "Nami_Base_Q_debuff.troy" },
         };
 
         public override void OnActivate()
         {
+            SetStunned(owner, true);
             SetCanAttack(owner, false);
             SetCanMove(owner, false);
             SetCanCast(owner, false);
-        }
-
-        public override void OnUpdateStats()
-        {
-            SetCanAttack(owner, false);
-            SetCanMove(owner, false);
-            SetCanCast(owner, false);
-        }
-
-        public override void OnDeactivate(bool expired)
-        {
-            SetCanAttack(owner, true);
-            SetCanMove(owner, true);
-            SetCanCast(owner, true);
         }
     }
 
@@ -428,9 +445,9 @@ namespace Buffs
             if (damageSource != DamageSource.DAMAGE_SOURCE_ATTACK
                 || hitResult == HitResult.HIT_Dodge
                 || hitResult == HitResult.HIT_Miss
-                || target is BaseTurret
                 || _left <= 0
-                || attacker is not ObjAIBase nami)
+                || attacker is not ObjAIBase nami
+                || !IsValidEnemyTarget(nami, target))
             {
                 return;
             }

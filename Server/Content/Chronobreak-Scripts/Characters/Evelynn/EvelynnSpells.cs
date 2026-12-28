@@ -2,7 +2,9 @@
 // Numbers come from the 4.20 spell data. EffectNAmount is 1-based (index 0 is Level0).
 // This client's spell names are EvelynnQ/W/E/R. Hate Spike is ExtraSpell4 (slot 3).
 using System;
+using Chronobreak.GameServer.GameObjects;
 using Chronobreak.GameServer.GameObjects.SpellNS;
+using GameServerLib.Services;
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 
@@ -15,6 +17,20 @@ namespace Spells
         public const SpellDataFlags EnemyChampions = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes;
         public static readonly Dictionary<uint, uint> LastVictim = new();
         public static readonly Dictionary<uint, HashSet<uint>> SpikeHits = new();
+        public static readonly Dictionary<uint, EffectEmitter[]> SpikeFx = new();
+
+        static EvelynnKit()
+        {
+            Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c =>
+            {
+                LastVictim.Remove(c.NetId);
+                SpikeHits.Remove(c.NetId);
+                if (SpikeFx.Remove(c.NetId, out var fxs) && fxs is not null)
+                {
+                    foreach (var fx in fxs) fx?.SetToRemove();
+                }
+            };
+        }
 
         public static float StealthDelay(AttackableUnit unit) => 6f;
 
@@ -107,6 +123,21 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
+        // The missile's own data effect is only a sound: the spikes are effects riding on it.
+        public override void OnMissileUpdate(SpellMissile missile)
+        {
+            if (EvelynnKit.SpikeFx.ContainsKey(missile.NetId))
+            {
+                return;
+            }
+            EffectEmitter[] fx =
+            {
+                new("Evelynn_Q_mis.troy", owner, bindObj: missile, position: missile.Position, orientation: missile.Direction, flags: GameServerCore.Enums.FXFlags.BindDirection),
+            };
+            EvelynnKit.SpikeFx[missile.NetId] = fx;
+            SpecialEffectService.SpawnFx(fx, owner.NetId);
+        }
+
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
             uint key = missileNetworkID?.NetId ?? 0;
@@ -128,7 +159,12 @@ namespace Spells
             EvelynnKit.GrantDarkFrenzyStack(owner, target);
         }
 
-        public override void OnMissileEnd(SpellMissile missile) => EvelynnKit.SpikeHits.Remove(missile.NetId);
+        public override void OnMissileEnd(SpellMissile missile)
+        {
+            EvelynnKit.SpikeHits.Remove(missile.NetId);
+            // The spikes last 1 s and the missile 0.3 s: they end on their own instead of being cut off with it.
+            EvelynnKit.SpikeFx.Remove(missile.NetId);
+        }
     }
 
     // W — Dark Frenzy. Speed and slow cleanse. Kill reset is on the char script.
@@ -234,6 +270,8 @@ namespace Spells
             float percent = data.Effect1Amount[rank] / 100f + GetFlatMagicDamageMod(owner) * data.Coefficient / 100f;
             float slow = -data.Effect2Amount[rank] / 100f;
             float radius = data.CastRadius[0];
+            SpellEffectCreate(out _, out _, "evelynn_r_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, default, false, default, default, pos, default, default, pos, true);
 
             int champions = 0;
             foreach (AttackableUnit unit in GetUnitsInArea(owner, pos, radius, EvelynnKit.Enemies, default, true).ToList())
@@ -251,6 +289,8 @@ namespace Spells
                 {
                     damage = Math.Min(damage, 1000f);
                 }
+                SpellEffectCreate(out _, out _, "Evelynn_R_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                    TeamId.TEAM_UNKNOWN, default, default, false, unit, default, default, unit, default, default, true);
                 ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
                 EvelynnKit.GrantDarkFrenzyStack(owner, unit);
                 AddBuff(owner, unit, new Buffs.EvelynnRSlow(slow), 1, 1, data.Effect3Amount[rank],
@@ -344,6 +384,10 @@ namespace Buffs
         bool revealed;
         bool stealthed;
         float tick;
+        EffectEmitter ring;
+
+        // The ring's line sits at 0.871 of the particle's scale (780), so this draws it at 600.
+        const float RevealRingScale = 600f / (780f * 0.871f);
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -430,7 +474,24 @@ namespace Buffs
                 return;
             }
             stealthed = stealth;
+            ShowRevealRing(stealth);
             PushCharacterFade(owner, stealth ? 0.2f : 1f, 0);
+        }
+
+        // How close enemy champions must come to reveal her. Only her own player is ever sent it.
+        void ShowRevealRing(bool show)
+        {
+            if (show)
+            {
+                ring = new EffectEmitter("Evelynn_Ring_Green.troy", owner, bindObj: owner, position: owner.Position,
+                    scriptScale: RevealRingScale, visibilityOwner: (Champion)owner);
+                SpecialEffectService.SpawnFx(new[] { ring }, owner.NetId);
+            }
+            else
+            {
+                ring?.SetToRemove();
+                ring = null;
+            }
         }
     }
 
@@ -496,8 +557,8 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            int stacks = GetBuffCountFromCaster(owner, owner, nameof(EvelynnWPassive));
-            IncFlatMovementSpeedMod(owner, flatSpeed * Math.Max(1, stacks));
+            // Runs once for every stack, so each adds only its own share.
+            IncFlatMovementSpeedMod(owner, flatSpeed);
         }
     }
 

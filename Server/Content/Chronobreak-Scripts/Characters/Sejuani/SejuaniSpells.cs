@@ -63,6 +63,7 @@ namespace Spells
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(sejuani, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, sejuani);
                 ApplyFrost(sejuani, unit);
                 if (stun)
@@ -106,9 +107,8 @@ namespace Spells
 
             FaceDirection(owner, dest);
             SejuaniKit.Fx(owner, "Sejuani_Q_cas.troy", owner);
-            AddBuff(owner, owner, new Buffs.SejuaniArcticAssault(rank), 1, 1, 1.5f,
+            AddBuff(owner, owner, new Buffs.SejuaniArcticAssault(rank, dest), 1, 1, 1.5f,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-            Move(owner, dest, 850f, 0, 0);
         }
     }
 
@@ -151,7 +151,8 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target == null || target.Stats.IsDead)
+            // A dodged or missed attack keeps the empowerment.
+            if (target == null || target.Stats.IsDead || hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
             {
                 return;
             }
@@ -172,6 +173,7 @@ namespace Spells
                 {
                     continue;
                 }
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, bonusDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
                 SejuaniKit.ApplyFrost(owner, unit);
             }
@@ -187,6 +189,8 @@ namespace Spells
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // Only frosted enemies are hit, so the area itself must not break spell shields.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -222,6 +226,7 @@ namespace Spells
                     continue;
                 }
                 SpellBuffRemove(unit, nameof(Buffs.SejuaniFrost), owner, 0);
+                BreakSpellShields(unit);
                 ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
                 SejuaniKit.Fx(owner, "Sejuani_E_tar.troy", unit);
                 AddBuff(owner, unit, new Buffs.SejuaniFrostArctic(slowAmount), 1, 1, slowDuration,
@@ -357,14 +362,8 @@ namespace Buffs
             float bonus = lvl >= 17 ? 25f : lvl >= 12 ? 20f : lvl >= 7 ? 15f : 10f;
             IncFlatArmorMod(owner, bonus);
 
-            // Counteract active slows by 10/15/20/25%
-            float slowResist = bonus / 100f;
-            float baseMs = 340f + owner.Stats.MoveSpeed.FlatBonus;
-            float curMs = GetMovementSpeed(owner);
-            if (curMs < baseMs)
-            {
-                IncFlatMovementSpeedMod(owner, (baseMs - curMs) * slowResist);
-            }
+            // 10/15/20/25% slow resistance.
+            ((ObjAIBase)owner).Stats.MoveSpeed.IncSlowResist(bonus / 100f);
         }
     }
 
@@ -401,11 +400,14 @@ namespace Buffs
     public class SejuaniArcticAssault : BuffScript
     {
         readonly int rank;
+        readonly Vector3 destination;
         readonly HashSet<uint> hitUnits = new();
+        OwnDash dash;
 
-        public SejuaniArcticAssault(int rank = 1)
+        public SejuaniArcticAssault(int rank = 1, Vector3 destination = default)
         {
             this.rank = Math.Clamp(rank, 1, 5);
+            this.destination = destination;
         }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -415,9 +417,17 @@ namespace Buffs
             BuffTextureName = "Sejuani_Q.dds",
         };
 
+        public override void OnActivate() => dash = new OwnDash((ObjAIBase)owner, destination, 850f);
+
         public override void OnUpdateActions()
         {
             ObjAIBase ai = (ObjAIBase)owner;
+            bool flying = dash.Flying();
+            if (!flying && !dash.Arrived)
+            {
+                SpellBuffRemoveCurrent(ai);
+                return;
+            }
             var data = ai.Spells.Q.Data;
             float baseDmg = data.Effect1Amount[rank] > 0f ? data.Effect1Amount[rank] : (10f + 30f * rank);
             float maxHpPct = (data.Effect3Amount[rank] > 0f ? data.Effect3Amount[rank] : (2f + 2f * rank)) / 100f;
@@ -437,6 +447,7 @@ namespace Buffs
                 }
                 float totalDmg = baseDmg + apDmg + pctDmg;
 
+                BreakSpellShields(unit);
                 ApplyDamage(ai, unit, totalDmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, ai);
                 Spells.SejuaniKit.ApplyFrost(ai, unit);
                 ApplyStun(ai, unit, 0.5f);
@@ -451,9 +462,11 @@ namespace Buffs
                     return;
                 }
             }
+            if (!flying)
+            {
+                SpellBuffRemoveCurrent(ai);
+            }
         }
-
-        public override void OnMoveEnd() => SpellBuffRemoveCurrent(owner);
     }
 
     public class SejuaniNorthernWindsEnrage : BuffScript

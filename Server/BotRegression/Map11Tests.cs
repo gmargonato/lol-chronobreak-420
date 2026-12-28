@@ -36,8 +36,8 @@ internal static class Map11Tests
             "Map 11 Scuttle Crabs (indices 15 and 16) keep their native river spawn timer.");
 
         var map1 = PacingConfig.Parse(section, 1);
-        That(map1.FirstCampSpawn("LesserCamp", 15) == 45f,
-            "Scuttle Crab exemption only applies to map 11.");
+        That(map1.FirstMinionsSeconds is null && map1.FirstCampSpawn("Camp", 1) is null,
+            "Map 1 (old Summoner's Rift) is disabled and ignores Summoner's Rift pacing timers.");
 
         var other = PacingConfig.Parse(section, 12);
         That(other.FirstMinionsSeconds is null && other.FirstCampSpawn("Camp", 1) is null,
@@ -45,17 +45,18 @@ internal static class Map11Tests
 
         ObjectiveSchedule.Reset();
         var defaultPacing = PacingConfig.Default;
-        That(!ObjectiveSchedule.Due(TeamId.TEAM_ORDER, 12, 870f, defaultPacing, 1200f)
-            && ObjectiveSchedule.Due(TeamId.TEAM_ORDER, 12, 1170f, defaultPacing, 1200f),
+        That(!ObjectiveSchedule.Due(TeamId.TEAM_ORDER, 12, 870f, defaultPacing)
+            && ObjectiveSchedule.Due(TeamId.TEAM_ORDER, 12, 1170f, defaultPacing),
             "Map 11 Baron preparation window defaults to 20:00 (1200s) when pacing does not override it.");
-        That(ObjectiveSchedule.Due(TeamId.TEAM_ORDER, 12, 870f, defaultPacing),
-            "Map 1 Baron preparation window still defaults to 15:00 (900s).");
 
         PathsIgnoreSavedSearchState();
         TurretsKnowEveryMinionKind();
         That(File.Exists(Path.Combine(GameClient(), "DATA/Characters/SRU_Murkwolf/SRU_Murkwolf.ini")),
             "The Map 11 wolf camp's big wolf has its own character data.");
         ScuttleCrabAssetsAndVectorMath();
+        SuperMinionSpawnLogic();
+        BaseTurretLaserConfigs();
+        TeamTargetabilityCheck();
     }
 
     private static void ScuttleCrabAssetsAndVectorMath()
@@ -104,6 +105,46 @@ internal static class Map11Tests
         }
         That(Priority("Super") == 3 && Priority("Cannon") == 3 && Priority("Melee") == 4 && Priority("Caster") == 5,
             "Turrets rank super, cannon, melee and caster minions by kind, not by the map's raw number.");
+    }
+
+    private static void SuperMinionSpawnLogic()
+    {
+        var lua = File.ReadAllText(Path.Combine(GameClient(), "LEVELS/map11/Scripts/LevelScript.lua"));
+        That(lua.Contains("if r == TEAM_ORDER and totalNumberOfChaosBarracks == 0 then")
+            && lua.Contains("elseif r == TEAM_CHAOS and totalNumberOfOrderBarracks == 0 then"),
+            "Map 11 LevelScript.lua uses fixed if/elseif logic for Order and Chaos super minion counts.");
+    }
+
+    private static void BaseTurretLaserConfigs()
+    {
+        string[] models =
+        [
+            "SRUAP_Turret_Order3_Test",
+            "SRUAP_Turret_Order4",
+            "SRUAP_Turret_Chaos3_Test",
+            "SRUAP_Turret_Chaos4"
+        ];
+        foreach (var model in models)
+        {
+            var ini = File.ReadAllText(Path.Combine(GameClient(), $"DATA/Characters/{model}/Spells/{model}BasicAttack.ini"));
+            That(ini.Contains("CastType=0") && !ini.Contains("MissileSpeed=0\r") && !ini.Contains("MissileSpeed=0\n"),
+                $"{model} basic attack uses CastType=0 and a non-zero MissileSpeed.");
+        }
+    }
+
+    private static void TeamTargetabilityCheck()
+    {
+        var target = Blank<LaneTurret>();
+        var stats = new Chronobreak.GameServer.GameObjects.StatsNS.Stats(new Chronobreak.GameServer.Content.CharData());
+        Set(target, "Stats", stats);
+        Set(target, "Team", TeamId.TEAM_CHAOS);
+        Set(target, "Status", StatusFlags.Targetable);
+        target.SetIsTargetableToTeam(TeamId.TEAM_ORDER, false);
+        That(!target.GetIsTargetableToTeam(TeamId.TEAM_ORDER),
+            "SetIsTargetableToTeam(false) blocks enemy targeting even when StatusFlags.Targetable is set.");
+        target.SetIsTargetableToTeam(TeamId.TEAM_ORDER, true);
+        That(target.GetIsTargetableToTeam(TeamId.TEAM_ORDER),
+            "SetIsTargetableToTeam(true) restores enemy targeting.");
     }
 
     private static string GameClient([CallerFilePath] string path = "") =>

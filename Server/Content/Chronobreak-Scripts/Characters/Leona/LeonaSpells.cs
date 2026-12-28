@@ -194,7 +194,6 @@ namespace Spells
             var data = owner.Spells.E.Data;
             float damage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
 
-            BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, owner);
             AddBuff(owner, target, new Buffs.LeonaSunlight(), 1, 1, LeonaKit.SunlightDuration,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
@@ -205,6 +204,9 @@ namespace Spells
             if (target is Champion)
             {
                 LeonaKit.ZenithLastChamp[owner.NetId] = target;
+                // Refused by a spell shield that blocks the blade: then Leona still dashes, but does not root.
+                AddBuff(owner, target, new Buffs.LeonaZenithBladeHit(), 1, 1, 1f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             }
         }
 
@@ -216,15 +218,20 @@ namespace Spells
             }
             LeonaKit.ZenithLastChamp[owner.NetId] = null;
 
-            if (owner.Stats.IsDead || lastChamp.Stats.IsDead)
+            // The original script looks for the champion within 3000 units.
+            if (owner.Stats.IsDead || lastChamp.Stats.IsDead || DistanceBetweenObjects(owner, lastChamp) > 3000f)
             {
                 return;
             }
 
-            ApplyRoot(owner, lastChamp, 0.5f);
+            if (GetBuffCountFromCaster(lastChamp, owner, nameof(Buffs.LeonaZenithBladeHit)) > 0)
+            {
+                ApplyRoot(owner, lastChamp, 0.5f);
+            }
             Vector3 dest = GetUnitPosition(lastChamp);
             FaceDirection(owner, dest);
-            Move(owner, dest, 2000f, 0, 0, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 0, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+            AddBuff(owner, owner, new Buffs.LeonaZenithBladeDash(lastChamp, dest), 1, 1, 1.5f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
 
             SpellEffectCreate(out _, out _, "Leona_ZenithBlade_arrive.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, lastChamp, default, default, lastChamp, default, default, true, false, false, false, false);
@@ -240,6 +247,8 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
+            // Breaks spell shields when the flare lands, not at the cast.
+            DoesntBreakShields = true,
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = true,
@@ -371,11 +380,11 @@ namespace Buffs
             }
 
             consumed = true;
+            BreakSpellShields(target);
             ApplyDamage(leona, target, bonusDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, leona);
 
             if (!Spells.LeonaKit.IsBuilding(target))
             {
-                BreakSpellShields(target);
                 ApplyStun(leona, target, stunDuration);
                 AddBuff(leona, target, new LeonaSunlight(), 1, 1, Spells.LeonaKit.SunlightDuration,
                     BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
@@ -386,6 +395,47 @@ namespace Buffs
             SpellEffectCreate(out _, out _, "Leona_ShieldOfDaybreak_nova.troy", default, GetTeamID_CS(leona), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, leona, false, target, default, default, target, default, default, true, false, false, false, false);
 
+            SpellBuffRemoveCurrent(owner);
+        }
+    }
+
+    // On an enemy champion the blade really hit.
+    public class LeonaZenithBladeHit : BuffScript
+    {
+    }
+
+    public class LeonaZenithBladeDash : BuffScript
+    {
+        private readonly AttackableUnit? champion;
+        private readonly Vector3 destination;
+        private OwnDash? dash;
+
+        public LeonaZenithBladeDash(AttackableUnit? champion = null, Vector3 destination = default)
+        {
+            this.champion = champion;
+            this.destination = destination;
+        }
+
+        public override void OnActivate() => dash = new OwnDash((ObjAIBase)owner, destination, 2000f);
+
+        public override void OnUpdateActions()
+        {
+            if (dash == null || !dash.Flying())
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
+        }
+
+        public override void OnMoveSuccess()
+        {
+            if (dash == null || !dash.Arrived)
+            {
+                return;
+            }
+            if (champion != null)
+            {
+                dash.Attack(champion);
+            }
             SpellBuffRemoveCurrent(owner);
         }
     }
@@ -527,6 +577,8 @@ namespace Buffs
         {
             BuffName = "LeonaSolarFlareDelay",
             BuffTextureName = "LeonaSolarFlare.dds",
+            // The flare still lands if Leona dies during the delay.
+            PersistsThroughDeath = true,
         };
 
         public override void OnActivate()

@@ -42,6 +42,10 @@ namespace Spells
     // W — Divine Blessing. Heal plus a short move-speed buff.
     public class JudicatorDivineBlessing : SpellScript
     {
+        // Bots: it only ever lands on Kayle, whoever the generic rules picked.
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            owner.Stats.CurrentHealth < owner.Stats.HealthPoints.Total * 0.85f;
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -95,19 +99,28 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
+            if (hitResult == HitResult.HIT_Dodge || hitResult == HitResult.HIT_Miss)
+            {
+                return;
+            }
             int rank = System.Math.Clamp(GetSlotSpellLevel(owner, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
             var data = owner.Spells.E.Data;
             float magic = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
             float cleave = GetTotalAttackDamage(owner) * data.Effect3Amount[rank];
 
-            ApplyDamage(owner, target, GetTotalAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL,
+            // physicalDamageRatio adds the bonus AD on top of the base AD.
+            ApplyDamage(owner, target, GetBaseAttackDamage(owner), DamageType.DAMAGE_TYPE_PHYSICAL,
                 DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 1, false, false, attacker);
 
+            if (ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target))
+            {
+                return;
+            }
             foreach (var unit in GetUnitsInArea(owner, target.Position3D, 300,
-                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectTurrets,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes,
                 default, true))
             {
-                if (target is BaseTurret || unit is BaseTurret)
+                if (ApiFunctionManager.IsStructure(unit) || ApiFunctionManager.IsWard(unit))
                 {
                     continue;
                 }
@@ -124,6 +137,11 @@ namespace Spells
     // R — Intervention. Effect1 is the invulnerability duration (2 / 2.5 / 3).
     public class JudicatorIntervention : SpellScript
     {
+        // Bots: a save for Kayle herself, so only when low with an enemy champion near.
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            owner.Stats.CurrentHealth < owner.Stats.HealthPoints.Total * 0.35f
+            && GetUnitsInArea(owner, owner.Position3D, 900, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true).Any();
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -214,6 +232,11 @@ namespace Buffs
             BuffTextureName = "Judicator_RighteousFury.dds",
         };
 
+        public override void OnActivate()
+        {
+            OverrideAutoAttack(0, SpellSlotType.ExtraSlots, owner, 1, false);
+        }
+
         public override void OnDeactivate(bool expired)
         {
             RemoveOverrideAutoAttack(owner, true);
@@ -223,7 +246,6 @@ namespace Buffs
         public override void OnUpdateStats()
         {
             IncFlatAttackRangeMod(owner, attackRangeIncrease);
-            OverrideAutoAttack(0, SpellSlotType.ExtraSlots, owner, 1, false);
         }
     }
 
@@ -243,12 +265,12 @@ namespace Buffs
             SetInvulnerable(owner, true);
             if (attacker == owner)
             {
-                SpellEffectCreate(out var created, out _, "eyeforaneye_self.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, target, default, default, false, default, default, false, false);
+                SpellEffectCreate(out var created, out _, "eyeforaneye_self.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, "C_BUFFBONE_GLB_CENTER_LOC", default, target, "C_BUFFBONE_GLB_CENTER_LOC", default, false, default, default, false, false);
                 self = created;
             }
             else
             {
-                SpellEffectCreate(out var created, out _, "eyeforaneye_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, target, default, default, false, default, default, false, false);
+                SpellEffectCreate(out var created, out _, "eyeforaneye_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, "C_BUFFBONE_GLB_CENTER_LOC", default, target, "C_BUFFBONE_GLB_CENTER_LOC", default, false, default, default, false, false);
                 castFx = created;
             }
         }
@@ -280,7 +302,7 @@ namespace Buffs
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, ref HitResult hitResult)
         {
-            if (target is Champion)
+            if (target is Champion && hitResult != HitResult.HIT_Dodge && hitResult != HitResult.HIT_Miss)
             {
                 AddBuff(attacker, target, new Buffs.JudicatorHolyFervorDebuff(), 5, 1, 5,
                     BuffAddType.STACKS_AND_RENEWS, BuffType.SHRED, 0, true, false, false);
@@ -298,9 +320,9 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            int stacks = System.Math.Max(1, GetBuffCountFromCaster(owner, attacker, nameof(JudicatorHolyFervorDebuff)));
-            IncPercentArmorMod(owner, -0.03f * stacks);
-            IncPercentSpellBlockMod(owner, -0.03f * stacks);
+            // Runs once for each stack, so this is the share of one stack.
+            IncPercentArmorMod(owner, -0.03f);
+            IncPercentSpellBlockMod(owner, -0.03f);
         }
     }
 }
@@ -309,6 +331,30 @@ namespace CharScripts
 {
     public class CharScriptKayle : CharScript
     {
+        private static readonly int[] SelfOnlySlots = { 1, 3 };
+
+        // W and R only ever target Kayle: the key casts at once. Checked every update so it holds from the first rank.
+        public override void OnUpdateActions()
+        {
+            foreach (int slot in SelfOnlySlots)
+            {
+                if (owner.Spells[slot].Level > 0)
+                {
+                    SetTargetingType(slot, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, TargetingType.Self, owner);
+                }
+            }
+        }
+
+        // A reconnecting client reloads the spell data's targeting; only a change is sent, so change it twice.
+        public override void OnReconnect()
+        {
+            foreach (int slot in SelfOnlySlots)
+            {
+                owner.Spells[slot].TargetingType = TargetingType.Target;
+            }
+            OnUpdateActions();
+        }
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

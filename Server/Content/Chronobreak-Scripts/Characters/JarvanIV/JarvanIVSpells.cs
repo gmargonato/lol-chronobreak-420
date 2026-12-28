@@ -17,8 +17,8 @@ namespace Spells
         public const SpellDataFlags Enemies =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
 
-        public static bool IsBuilding(AttackableUnit target) =>
-            target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding;
+        public static bool IsStructureOrWard(AttackableUnit target) =>
+            ApiFunctionManager.IsStructure(target) || ApiFunctionManager.IsWard(target);
 
         // Patch 4.20 Martial Cadence per-target cooldown: 10s (lv 1-6), 8s (lv 7-12), 6s (lv 13-18).
         public static float GetMartialCadenceCooldown(ObjAIBase j4)
@@ -63,7 +63,8 @@ namespace Spells
             float baseDmg = GetTotalAttackDamage(owner);
             ApplyDamage(owner, target, baseDmg, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 1, false, false, owner);
 
-            if (!JarvanIVKit.IsBuilding(target) &&
+            // The engine already zeroes a dodged or missed hit; the proc and its cooldown must not happen either.
+            if (hitResult is not (HitResult.HIT_Dodge or HitResult.HIT_Miss) && !JarvanIVKit.IsStructureOrWard(target) &&
                 GetBuffCountFromCaster(target, owner, nameof(Buffs.JarvanIVMartialCadenceCheck)) == 0)
             {
                 float bonusDmg = Math.Min(400f, GetHealth(target, PrimaryAbilityResourceType.MANA) * 0.10f);
@@ -77,7 +78,8 @@ namespace Spells
                     BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
             }
 
-            RemoveOverrideAutoAttack(owner, true);
+            // Not cancelled: that would cut off the swing and start the next attack at once.
+            RemoveOverrideAutoAttack(owner, false);
         }
     }
 
@@ -109,7 +111,7 @@ namespace Spells
             foreach (AttackableUnit unit in GetUnitsInRectangle(owner, damageCenter, 68f, 360f,
                 JarvanIVKit.Enemies | SpellDataFlags.NotAffectSelf, default, true))
             {
-                if (JarvanIVKit.IsBuilding(unit))
+                if (JarvanIVKit.IsStructureOrWard(unit))
                 {
                     continue;
                 }
@@ -128,7 +130,7 @@ namespace Spells
 
             // E-Q Combo: check if lance hits Jarvan's own Demacian Standard flag.
             foreach (AttackableUnit unit in GetUnitsInRectangle(owner, damageCenter, 150f, 425f,
-                SpellDataFlags.AffectFriends | SpellDataFlags.AffectMinions | SpellDataFlags.NotAffectSelf, default, true))
+                SpellDataFlags.AffectFriends | SpellDataFlags.AffectMinions | SpellDataFlags.AffectUntargetable | SpellDataFlags.NotAffectSelf, default, true))
             {
                 if (GetBuffCountFromCaster(unit, owner, nameof(Buffs.JarvanIVDemacianStandard)) > 0)
                 {
@@ -167,7 +169,7 @@ namespace Spells
             int enemyChamps = 0;
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, 525f, JarvanIVKit.Enemies, default, true))
             {
-                if (JarvanIVKit.IsBuilding(unit))
+                if (JarvanIVKit.IsStructureOrWard(unit))
                 {
                     continue;
                 }
@@ -254,7 +256,7 @@ namespace Spells
             }
 
             int rank = Math.Clamp(level, 1, 3);
-            AddBuff(owner, owner, new Buffs.JarvanIVCataclysm(rank, target), 1, 1, 3.5f,
+            AddBuff(owner, owner, new Buffs.JarvanIVCataclysm(rank), 1, 1, 3.5f,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             AddBuff(owner, owner, new Buffs.JarvanIVUnstoppable(), 1, 1, 2f,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
@@ -345,7 +347,11 @@ namespace Buffs
         {
             Move(owner, destination, 1800f, 0f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
                 ForceMovementOrdersType.CANCEL_ORDER, 900f, ForceMovementOrdersFacing.FACE_MOVEMENT_DIRECTION);
+            // Riot's way: he runs with the lance forward while he is pulled to the flag.
+            OverrideAnimation("Run", "Run3", owner);
         }
+
+        public override void OnDeactivate(bool expired) => ClearOverrideAnimation("Run", owner);
 
         public override void OnUpdateActions()
         {
@@ -355,7 +361,7 @@ namespace Buffs
             }
             foreach (AttackableUnit unit in GetUnitsInArea(ai, owner.Position3D, 180f, Spells.JarvanIVKit.Enemies, default, true))
             {
-                if (Spells.JarvanIVKit.IsBuilding(unit) || !knockedUp.Add(unit.NetId))
+                if (Spells.JarvanIVKit.IsStructureOrWard(unit) || !knockedUp.Add(unit.NetId))
                 {
                     continue;
                 }
@@ -384,8 +390,9 @@ namespace Buffs
             SetCanAttack(owner, false);
             SetCanCast(owner, false);
             SetCanMove(owner, false);
-            Vector3 pos = GetUnitPosition(owner);
-            Move(owner, pos, 150f, 45f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
+            // A move to its own position ends at once and shows no lift: hop 10 units over the whole knock-up.
+            Vector3 pos = GetRandomPointInAreaUnit(owner, 10, 10);
+            Move(owner, pos, 10f / Buff.Duration, 45f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
                 ForceMovementOrdersType.CANCEL_ORDER, 100f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
         }
 
@@ -440,7 +447,7 @@ namespace Buffs
 
         public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
-            if (damageType == DamageType.DAMAGE_TYPE_TRUE || shieldHealth <= 0f || damageAmount <= 0f)
+            if (shieldHealth <= 0f || damageAmount <= 0f)
             {
                 return;
             }
@@ -553,7 +560,7 @@ namespace Buffs
 
                 foreach (AttackableUnit unit in GetUnitsInArea(attacker, owner.Position3D, 200f, Spells.JarvanIVKit.Enemies, default, true))
                 {
-                    if (Spells.JarvanIVKit.IsBuilding(unit))
+                    if (Spells.JarvanIVKit.IsStructureOrWard(unit))
                     {
                         continue;
                     }
@@ -667,12 +674,15 @@ namespace Buffs
             BuffTextureName = "JarvanIV_Cataclysm.dds",
         };
 
+        // A spell cast in flight would bring Cataclysm down short of its target.
+        public override void OnActivate() => SetCanCast(owner, false);
+
         public override bool OnAllowAdd(ObjAIBase attacker, BuffType type, string scriptName, int maxStack, ref float duration)
         {
             if (owner.Team != attacker.Team)
             {
                 if (type is BuffType.STUN or BuffType.SNARE or BuffType.TAUNT or BuffType.FEAR or BuffType.CHARM
-                    or BuffType.SUPPRESSION or BuffType.SLOW or BuffType.SILENCE or BuffType.SLEEP or BuffType.POLYMORPH)
+                    or BuffType.SUPPRESSION or BuffType.KNOCKUP or BuffType.KNOCKBACK or BuffType.SLOW or BuffType.SILENCE or BuffType.SLEEP or BuffType.POLYMORPH)
                 {
                     return false;
                 }
@@ -684,15 +694,22 @@ namespace Buffs
     public class JarvanIVCataclysm : BuffScript
     {
         private readonly int rank;
-        private readonly AttackableUnit? ultTarget;
         private readonly List<Minion> walls = new();
         private bool hasImpacted;
+        private float castTime;
         private EffectEmitter? soundFx;
 
-        public JarvanIVCataclysm(int rank = 1, AttackableUnit? ultTarget = null)
+        private const float ArenaRadius = 350f;
+        // A longer step than this in one tick was not walked: a blink, which crosses the ring.
+        private const float LongestStep = 60f;
+        private Vector2? arenaCenter;
+        private float turnWallsAt = float.MaxValue;
+        // Where each nearby unit was on the last tick: that says which side of the ring it is on.
+        private Dictionary<uint, Vector2> lastPositions = new();
+
+        public JarvanIVCataclysm(int rank = 1)
         {
             this.rank = rank;
-            this.ultTarget = ultTarget;
         }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -705,6 +722,7 @@ namespace Buffs
         public override void OnActivate()
         {
             hasImpacted = false;
+            castTime = GetGameTime();
             SpellEffectCreate(out soundFx, out _, "JarvanCataclysm_sound.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN,
                 default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
 
@@ -729,7 +747,7 @@ namespace Buffs
 
         private void TriggerImpact()
         {
-            if (hasImpacted || owner is not ObjAIBase ai)
+            if (hasImpacted || owner is not ObjAIBase ai || IsDead(ai))
             {
                 return;
             }
@@ -740,39 +758,33 @@ namespace Buffs
             var data = ai.Spells.R.Data;
             float dmg = data.Effect1Amount[r] + GetFlatPhysicalDamageMod(ai) * 1.5f;
 
-            if (ultTarget != null && !IsDead(ultTarget))
+            // Everyone around the landing spot is hit; a target that blinked away is not.
+            Vector3 centerPos = GetUnitPosition(ai);
+            foreach (AttackableUnit unit in GetUnitsInArea(ai, centerPos, 350f, Spells.JarvanIVKit.Enemies, default, true))
             {
-                BreakSpellShields(ultTarget);
-                ApplyDamage(ai, ultTarget, dmg, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, ai);
+                if (Spells.JarvanIVKit.IsStructureOrWard(unit))
+                {
+                    continue;
+                }
+                BreakSpellShields(unit);
+                ApplyDamage(ai, unit, dmg, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, ai);
             }
 
-            Vector3 centerPos = GetUnitPosition(ai);
             TeamId teamID = GetTeamID_CS(ai);
             SpellEffectCreate(out _, out _, "JarvanCataclysm_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN,
                 default, ai, false, ai, "weapon_C", default, ai, default, default, false, false, false, false, false);
 
-            foreach (Vector3 pos in GetPointsAroundCircle(centerPos, 350f, 12))
+            foreach (Vector3 pos in GetPointsAroundCircle(centerPos, ArenaRadius, 12))
             {
                 Minion wall = SpawnMinion("JarvanIVWall", "JarvanIVWall", "idle.lua", pos, teamID,
-                    true, true, true, true, true, true, 0, false, false, (Champion)ai);
+                    true, true, true, true, true, false, 0, false, false, (Champion)ai);
                 wall.IsImmovable = true;
                 FaceDirection(wall, centerPos);
                 SetGhostProof(wall, true);
                 walls.Add(wall);
-
-                foreach (AttackableUnit unit in GetUnitsInArea(ai, wall.Position3D, 100f,
-                    SpellDataFlags.AffectEnemies | SpellDataFlags.AffectFriends | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.NotAffectSelf,
-                    default, false))
-                {
-                    if (unit == wall) continue;
-                    float pushDist = unit is Champion ? 110f : 125f;
-                    Vector3 pushPos = IsInFront(wall, unit)
-                        ? GetPointByUnitFacingOffset(wall, pushDist, 0f)
-                        : GetPointByUnitFacingOffset(wall, pushDist, 180f);
-                    AddBuff(ai, unit, new JarvanIVWallPush(pushPos), 1, 1, 0.25f,
-                        BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-                }
             }
+            arenaCenter = new Vector2(centerPos.X, centerPos.Z);
+            turnWallsAt = GetGameTime() + 0.1f;
 
             foreach (AttackableUnit unit in GetUnitsInArea(ai, centerPos, 1200f,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectFriends | SpellDataFlags.AffectHeroes, default, true))
@@ -781,8 +793,68 @@ namespace Buffs
             }
         }
 
+        // Unit collision alone is a soft push that a walking champion beats, so the walls are held as one closed
+        // ring: who is inside stays inside, who is outside stays outside. Dashes and blinks still cross it.
+        public override void OnUpdateActions()
+        {
+            // The client does not know the rocks yet when they are placed and ignores their facing: send it again.
+            if (arenaCenter is { } middle && GetGameTime() >= turnWallsAt)
+            {
+                turnWallsAt = float.MaxValue;
+                foreach (Minion wall in walls)
+                {
+                    wall.FaceDirection((middle - wall.Position).ToVector3(0));
+                }
+            }
+            if (arenaCenter is not Vector2 center || owner is not ObjAIBase ai || walls.Count == 0)
+            {
+                return;
+            }
+            float halfThickness = walls[0].CollisionRadius;
+            var seen = new Dictionary<uint, Vector2>();
+            foreach (AttackableUnit unit in GetUnitsInArea(ai, new Vector3(center.X, ai.Position3D.Y, center.Y), ArenaRadius + 400f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectFriends | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectUntargetable,
+                default, false))
+            {
+                // A unit mid-dash is left out, so that it counts from wherever it lands.
+                if (unit.MovementParameters != null || !unit.IsDisplaceable || Spells.JarvanIVKit.IsStructureOrWard(unit)
+                    || (unit is Minion && !unit.Status.HasFlag(StatusFlags.Targetable)))
+                {
+                    continue;
+                }
+                Vector2 position = unit.Position;
+                bool walked = lastPositions.TryGetValue(unit.NetId, out Vector2 last) && Vector2.Distance(last, position) <= LongestStep;
+                Vector2 offset = position - center;
+                float distance = offset.Length();
+                bool inside = Vector2.Distance(walked ? last : position, center) < ArenaRadius;
+                float reach = halfThickness + unit.CollisionRadius;
+                float face = inside ? ArenaRadius - reach : ArenaRadius + reach;
+                if (inside ? distance > face : distance < face)
+                {
+                    Vector2 held = center + (distance > 1f ? offset / distance : Vector2.UnitX) * face;
+                    if (IsPathable(new Vector3(held.X, unit.Position3D.Y, held.Y)))
+                    {
+                        unit.SetPosition(held, false);
+                        // Drop the rest of the path: the client would keep walking it, through the wall.
+                        unit.StopMovement();
+                        position = held;
+                    }
+                    // No room at the face: refuse only a step towards the ring, so terrain never traps the unit.
+                    else if (walked && MathF.Abs(distance - ArenaRadius) < MathF.Abs(Vector2.Distance(last, center) - ArenaRadius))
+                    {
+                        unit.SetPosition(last, false);
+                        unit.StopMovement();
+                        position = last;
+                    }
+                }
+                seen[unit.NetId] = position;
+            }
+            lastPositions = seen;
+        }
+
         public override void OnDeactivate(bool expired)
         {
+            arenaCenter = null;
             if (soundFx != null) SpellEffectRemove(soundFx);
             foreach (Minion wall in walls)
             {
@@ -802,25 +874,10 @@ namespace Buffs
                 SetPARCostInc(ai, 3, SpellSlotType.SpellSlots, 0f, PrimaryAbilityResourceType.MANA);
                 int r = Math.Clamp(rank, 1, 3);
                 float baseCd = ai.Spells.R.Data.Cooldown[r];
-                float cd = baseCd * (1f + GetPercentCooldownMod(ai));
+                // The cooldown runs from the cast, not from the moment the arena comes down.
+                float cd = baseCd * (1f + GetPercentCooldownMod(ai)) - (GetGameTime() - castTime);
                 SetSlotSpellCooldownTimeVer2(cd, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, ai, true);
             }
-        }
-    }
-
-    public class JarvanIVWallPush : BuffScript
-    {
-        private readonly Vector3 targetPos;
-
-        public JarvanIVWallPush(Vector3 targetPos = default)
-        {
-            this.targetPos = targetPos;
-        }
-
-        public override void OnActivate()
-        {
-            Move(owner, targetPos, 600f, 0f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE,
-                ForceMovementOrdersType.POSTPONE_CURRENT_ORDER, 250f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
         }
     }
 }
@@ -848,15 +905,15 @@ namespace CharScripts
 
         public override void OnPreAttack(AttackableUnit target)
         {
-            if (target is ObjAIBase && !Spells.JarvanIVKit.IsBuilding(target) &&
+            if (target is ObjAIBase && !Spells.JarvanIVKit.IsStructureOrWard(target) &&
                 GetBuffCountFromCaster(target, owner, nameof(Buffs.JarvanIVMartialCadenceCheck)) == 0)
             {
                 // ExtraSpell1 (slot 0) = JarvanIVMartialCadenceAttack
-                OverrideAutoAttack(0, SpellSlotType.ExtraSlots, owner, 1, true);
+                OverrideAutoAttack(0, SpellSlotType.ExtraSlots, owner, 1, false);
             }
             else
             {
-                RemoveOverrideAutoAttack(owner, true);
+                RemoveOverrideAutoAttack(owner, false);
             }
         }
     }

@@ -763,7 +763,7 @@ public static partial class Functions
     )
     {
         int slot = ConvertAPISlot(spellSlot, slotType, spellbookType);
-        return owner.Spells[slot].SpellName;
+        return owner.Spells[slot]?.SpellName ?? ""; // Not every unit fills every slot.
     }
     public static float GetSlotSpellCooldownTime(
         ObjAIBase owner,
@@ -774,7 +774,7 @@ public static partial class Functions
     )
     {
         int slot = ConvertAPISlot(spellSlot, slotType, spellbookType);
-        return owner.Spells[slot].CurrentCooldown;
+        return owner.Spells[slot]?.CurrentCooldown ?? 0;
     }
     public static int GetSlotSpellLevel(
         ObjAIBase owner,
@@ -785,7 +785,7 @@ public static partial class Functions
     )
     {
         int slot = ConvertAPISlot(spellSlot, slotType, spellbookType);
-        return owner.Spells[slot].Level;
+        return owner.Spells[slot]?.Level ?? 0;
     }
 
     [BBFunc]
@@ -1077,12 +1077,18 @@ public static partial class Functions
         int spellSlot,
         SpellSlotType slotType,
         AttackableUnit owner,
-        int autoAttackSpellLevel, //TODO:
+        int autoAttackSpellLevel,
         bool cancelAttack
     )
     {
         var slot = ConvertAPISlot(spellSlot, slotType);
-        (owner as ObjAIBase)!.SetAutoAttackSpell(slot, cancelAttack);
+        var ai = (owner as ObjAIBase)!;
+        // 1 is what scripts pass when they do not care: keep the level the slot already has.
+        if (autoAttackSpellLevel > 1)
+        {
+            ai.Spells[slot].SetLevel(autoAttackSpellLevel);
+        }
+        ai.SetAutoAttackSpell(slot, cancelAttack);
     }
 
     [BBFunc]
@@ -1576,6 +1582,24 @@ public static partial class Functions
         owner.Spells[slot].IconIndex = (byte)iconIndex;
     }
 
+    /// <summary>Shows a script's own charge count on the spell button. It does not touch the engine's spell ammo.</summary>
+    public static void ShowSpellCharges(
+        ObjAIBase owner,
+        int slotNumber,
+        SpellSlotType slotType,
+        int current,
+        int max,
+        float recharge = 0,
+        float rechargeTotal = 0
+    )
+    {
+        // Bots have no client.
+        if (owner is Champion { ClientId: >= 0 } champion)
+        {
+            Game.PacketNotifier.NotifyS2C_AmmoUpdate(champion, ConvertAPISlot(slotNumber, slotType), current, max, recharge, rechargeTotal);
+        }
+    }
+
     [BBFunc(Dest = "Result")]
     public static bool IsPathable(
         Vector3 destPos
@@ -2027,7 +2051,7 @@ public static partial class Functions
     )
     {
         int slot = ConvertAPISlot(slotNumber, slotType);
-        return spellSlotOwner.Spells[slot].CastRange;
+        return spellSlotOwner.Spells[slot]?.CastRange ?? 0;
     }
 
     #region Shields

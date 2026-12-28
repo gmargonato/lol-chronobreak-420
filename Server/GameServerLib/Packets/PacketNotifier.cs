@@ -272,6 +272,20 @@ namespace PacketDefinitions420
             };
         }
 
+        /// <summary>
+        /// The client reads the radius and the angle (radians) of a circle missile from the first two values of its
+        /// direction. With a real direction there it draws the missile in the centre of the circle.
+        /// </summary>
+        private static Vector3 ReplicatedDirection(SpellMissile m)
+        {
+            if (m is not SpellCircleMissile)
+            {
+                return m.Direction;
+            }
+            Vector2 arm = m.Position - m.Destination;
+            return new Vector3(arm.Length(), MathF.Atan2(arm.Y, arm.X), 0);
+        }
+
         public void NotifyMissileReplication(SpellMissile m, int userId = -1)
         {
             var misPacket = new MissileReplication
@@ -279,13 +293,13 @@ namespace PacketDefinitions420
                 SenderNetID = m.CastInfo.Missile.NetId,
                 Position = m.GetPosition3D(),
                 CasterPosition = m.CastInfo.Caster.GetPosition3D(),
-                Direction = m.Direction,
+                Direction = ReplicatedDirection(m),
                 Velocity = m.Direction * m.Speed,
                 StartPoint = m.StartPoint,
                 EndPoint = m.EndPoint,
                 UnitPosition = m.CastInfo.Caster.GetPosition3D(), //TODO: Verify
                 TimeFromCreation = m.TimeSinceLegStart,
-                Speed = m.UseFixedTravelTime ? m.Speed : m.SpellOrigin.Data.MissileSpeed, // Preserve computed speed for fixed-duration returns.
+                Speed = m.Speed, // Its own, not the data's: fixed travel times and scripts change it. Acceleration is added by the client.
 
                 LifePercentage = (m.Lifetime > 0) ? m.TimeSinceCreation / m.Lifetime : 0,
                 TimedSpeedDelta = 0f,             //TODO: What should be here?
@@ -1188,6 +1202,36 @@ namespace PacketDefinitions420
         /// <param name="modelOnly">Wether or not it's only the model that it's being changed(?). I don't really know what's this for</param>
         /// <param name="overrideSpells">Wether or not the user's spells should be overriden, i assume it would be used for things like Nidalee or Elise.</param>
         /// <param name="replaceCharacterPackage">Unknown.</param>
+        public void NotifyS2C_PreloadCharacterData(string skinName, int skinId)
+        {
+            var packet = new S2C_PreloadCharacterData
+            {
+                SkinName = skinName,
+                SkinID = skinId
+            };
+            _packetHandlerManager.BroadcastPacket(packet, Channel.CHL_S2C);
+        }
+
+        public void NotifyS2C_PopAllCharacterData(ObjAIBase obj)
+        {
+            var packet = new S2C_PopAllCharacterData
+            {
+                SenderNetID = obj.NetId
+            };
+            _packetHandlerManager.BroadcastPacket(packet, Channel.CHL_S2C);
+        }
+
+        public void NotifyS2C_ChangeCharacterVoice(ObjAIBase obj, string voiceOverride, bool reset = false)
+        {
+            var packet = new S2C_ChangeCharacterVoice
+            {
+                SenderNetID = obj.NetId,
+                Unknown1 = reset,
+                VoiceOverride = voiceOverride
+            };
+            _packetHandlerManager.BroadcastPacket(packet, Channel.CHL_S2C);
+        }
+
         public void NotifyS2C_ChangeCharacterData(ObjAIBase obj, string skinName, bool modelOnly = true, bool overrideSpells = false, bool replaceCharacterPackage = false)
         {
             var newCharData = new S2C_ChangeCharacterData
@@ -1205,7 +1249,14 @@ namespace PacketDefinitions420
                 }
             };
 
-            VisionService.BroadCastVisionPacket(obj, newCharData);
+            if (replaceCharacterPackage)
+            {
+                _packetHandlerManager.BroadcastPacket(newCharData, Channel.CHL_S2C);
+            }
+            else
+            {
+                VisionService.BroadCastVisionPacket(obj, newCharData);
+            }
         }
 
         /// <summary>
@@ -1617,7 +1668,7 @@ namespace PacketDefinitions420
         /// <param name="userId">UserId to send the packet to. If not specified or zero, the packet is broadcasted to all players that have vision of the specified unit.</param>
         /// <param name="partial">Whether or not the packet should only include stats marked as changed.</param>
         /// TODO: Replace with LeaguePackets and preferably move all uses of this function to a central EventHandler class (if one is fully implemented).
-        public void NotifyOnReplication(AttackableUnit u, int userId = -1, bool partial = true)
+        public void NotifyOnReplication(AttackableUnit u, int userId = -1, bool partial = true, bool reliable = false)
         {
             if (u.Replication != null)
             {
@@ -1630,13 +1681,14 @@ namespace PacketDefinitions420
                     }
                 };
                 var channel = Channel.CHL_LOW_PRIORITY;
+                var flags = reliable ? PacketFlags.RELIABLE : PacketFlags.UNSEQUENCED;
                 if (userId < 0)
                 {
-                    VisionService.BroadCastVisionPacket(u, us, channel, PacketFlags.UNSEQUENCED);
+                    VisionService.BroadCastVisionPacket(u, us, channel, flags);
                 }
                 else
                 {
-                    _packetHandlerManager.SendPacket(userId, us, channel, PacketFlags.UNSEQUENCED);
+                    _packetHandlerManager.SendPacket(userId, us, channel, flags);
                 }
             }
         }
@@ -1843,6 +1895,24 @@ namespace PacketDefinitions420
             {
                 _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_S2C);
             }
+        }
+
+        /// <summary>
+        /// Shows a charge count on a champion's spell button. For scripts that count the charges themselves.
+        /// </summary>
+        /// <param name="recharge">Seconds left until the next charge; 0 when full.</param>
+        /// <param name="rechargeTotal">Seconds one charge takes; 0 when full.</param>
+        public void NotifyS2C_AmmoUpdate(Champion champion, int slot, int current, int max, float recharge, float rechargeTotal)
+        {
+            _packetHandlerManager.SendPacket(champion.ClientId, new S2C_AmmoUpdate
+            {
+                SpellSlot = slot,
+                CurrentAmmo = current,
+                MaxAmmo = max,
+                AmmoRecharge = recharge,
+                AmmoRechargeTotalTime = rechargeTotal,
+                SenderNetID = champion.NetId
+            }, Channel.CHL_S2C);
         }
 
         public void NotifyS2C_AmmoUpdate(Spell spell)
@@ -2273,6 +2343,7 @@ namespace PacketDefinitions420
         {
             var packet = new S2C_UnlockAnimation()
             {
+                SenderNetID = obj.NetId,
                 AnimationName = name
             };
             //TODO: Handle animation like fades
@@ -3194,7 +3265,7 @@ namespace PacketDefinitions420
                         ReplicationData = list
                     };
 
-                    _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_LOW_PRIORITY, PacketFlags.UNSEQUENCED);
+                    _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_LOW_PRIORITY, PacketFlags.RELIABLE);
 
                     list.Clear();
                 }

@@ -35,12 +35,13 @@ public static class JungleCamps
     public static bool IsScuttle(NeutralMinionCamp camp) =>
         Game.Map.Id == 11 && camp.CampIndex is 15 or 16;
 
-    /// <summary>Readable camp name for logs and opener choice. Summoner's Rift (map 1 / 11) camp indices come from
-    /// LEVELS/Map1|map11/Scripts/NeutralMinionSpawn.lua; map 11 keeps the route names used by the jungle AI and
-    /// labels its two river Scuttle Crabs (15/16) "Scuttle". Other maps fall back to the kind.</summary>
+    /// <summary>Readable camp name for logs and opener choice. Map 11 (reworked Summoner's Rift; Map 1 is disabled)
+    /// camp indices come from LEVELS/map11/Scripts/NeutralMinionSpawn.lua; map 11 keeps the route names used by the
+    /// jungle AI and labels its two river Scuttle Crabs (15/16) "Scuttle". Other maps fall back to the kind.</summary>
     public static string Name(NeutralMinionCamp camp)
     {
-        if (Game.Map.Id is 1 or 11)
+        // Map 1 (old Summoner's Rift) is disabled; only Map 11 is active.
+        if (Game.Map.Id == 11)
         {
             switch (camp.CampIndex)
             {
@@ -52,7 +53,7 @@ public static class JungleCamps
                 case 6: return "Dragon";
                 case 12: return "Baron";
                 case 13: case 14: return "GreatWraith";
-                case 15: case 16: if (Game.Map.Id == 11) return "Scuttle"; break;
+                case 15: case 16: return "Scuttle";
             }
         }
         return Kind(camp).ToString();

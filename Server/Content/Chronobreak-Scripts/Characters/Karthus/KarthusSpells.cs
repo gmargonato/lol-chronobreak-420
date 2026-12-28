@@ -397,25 +397,39 @@ namespace Buffs
         {
             BuffName = "KarthusWallOfPain",
             BuffTextureName = "Karthus_W.dds",
+            // The wall stands for its whole duration even if Karthus dies.
+            PersistsThroughDeath = true,
         };
 
         public override void OnActivate()
         {
             TeamId team = GetTeamID_CS(owner);
-            SpawnPost(leftEnd, team);
-            SpawnPost(rightEnd, team);
             Vector3 mid = (leftEnd + rightEnd) * 0.5f;
             AddPosPerceptionBubble(team, 350f, leftEnd, 5f, null, false);
             AddPosPerceptionBubble(team, 350f, mid, 5f, null, false);
             AddPosPerceptionBubble(team, 350f, rightEnd, 5f, null, false);
+            SpawnWall(team);
         }
 
         private void SpawnPost(Vector3 pos, TeamId team)
         {
             SpellEffectCreate(out var green, out var red,
                 "Karthus_Base_W_Post.troy", "Karthus_Base_W_Post_Red.troy",
-                team, 100f, 0, TeamId.TEAM_UNKNOWN, default, default, false,
+                team, 100f, 0, TeamId.TEAM_UNKNOWN, default, owner, false,
                 default, default, pos, default, default, pos, false, false, false, false, false);
+            if (green != null) effects.Add(green);
+            if (red != null) effects.Add(red);
+        }
+
+        // Placed by position, like Anivia's wall. The mesh is a beam: it stretches from one end to the other.
+        private void SpawnWall(TeamId team)
+        {
+            SpawnPost(leftEnd, team);
+            SpawnPost(rightEnd, team);
+            SpellEffectCreate(out var green, out var red,
+                "Karthus_Base_W_Wall.troy", "Karthus_Base_W_Wall_Red.troy",
+                team, 100f, 0, TeamId.TEAM_UNKNOWN, default, owner, false,
+                default, default, leftEnd, default, default, rightEnd, false, false, false, false, false);
             if (green != null) effects.Add(green);
             if (red != null) effects.Add(red);
         }

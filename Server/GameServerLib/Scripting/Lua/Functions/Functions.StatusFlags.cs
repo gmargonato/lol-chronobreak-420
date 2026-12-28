@@ -196,7 +196,8 @@ public static partial class Functions
         return GetStatus(target, StatusFlags.CanMove)
             && GetStatus(target, StatusFlags.CanMoveEver)
             && !(
-                   GetStatus(target, StatusFlags.Rooted)
+                   GetStatus(target, StatusFlags.Immovable)
+                || GetStatus(target, StatusFlags.Rooted)
                 || GetStatus(target, StatusFlags.Stunned)
                 || GetStatus(target, StatusFlags.Suppressed)
                 || GetStatus(target, StatusFlags.Netted)
