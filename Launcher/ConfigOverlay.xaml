@@ -311,6 +311,16 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Gold bonus" ToolTip="pacing.gold.bonusPercent (0 = normal, 50 = fast, 100 = double)" />
+                                <TextBox x:Name="GoldBonusBox" Grid.Column="1" Style="{StaticResource NumBox}" />
+                                <TextBlock Grid.Column="2" Style="{StaticResource UnitText}" Text="%" />
+                            </Grid>
+                            <Grid Margin="0,0,0,9">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
                                 <TextBlock Style="{StaticResource FieldLabel}" Text="XP bonus" ToolTip="pacing.xp.bonusPercent (0 = normal, 25 = fast, 50 = very fast)" />
                                 <TextBox x:Name="XpBonusBox" Grid.Column="1" Style="{StaticResource NumBox}" />
                                 <TextBlock Grid.Column="2" Style="{StaticResource UnitText}" Text="%" />

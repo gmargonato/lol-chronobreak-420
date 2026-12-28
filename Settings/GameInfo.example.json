@@ -48,6 +48,10 @@
 		"firstDragonSeconds": 150,
 		"firstBaronSeconds": 600,
 		"passiveGoldStartSeconds": 20,
+		"gold": {
+			//Extra earned gold from every source: 0 = normal, 50 = fast, 100 = double. Excludes starting gold, item undo, and item sell.
+			"bonusPercent": 0
+		},
 		"xp": {
 			//Extra experience from every source: 0 = close to the original game, 25 = fast, 50 = very fast.
 			"bonusPercent": 25,

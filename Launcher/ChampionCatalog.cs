@@ -25,8 +25,8 @@ public sealed class ChampionCatalog
     // Champions not yet implemented (Group 8).
     private static readonly HashSet<string> DisabledChampions = new(
     [
-        // Group 8 (21)
-        "Braum", "Darius", "Elise", "Gnar", "Hecarim", "Jayce", "Kalista", "Khazix",
+        // Group 8 (22)
+        "Azir", "Braum", "Darius", "Elise", "Gnar", "Hecarim", "Jayce", "Kalista", "Khazix",
         "Lissandra", "Lucian", "Lulu", "Nautilus", "Quinn", "Rengar", "Thresh", "Varus",
         "Vi", "Yasuo", "Zac", "Ziggs", "Zyra",
     ], StringComparer.OrdinalIgnoreCase);

@@ -24,6 +24,7 @@ public sealed class GameConfigValues
     public double? FirstDragonSeconds { get; set; } = 150;
     public double? FirstBaronSeconds { get; set; } = 600;
     public double? PassiveGoldStartSeconds { get; set; } = 30;
+    public double GoldBonusPercent { get; set; }
     public double XpBonusPercent { get; set; } = 25;
     public double XpSharedMinionPercent { get; set; } = 130;
 
@@ -99,6 +100,10 @@ public sealed class GameConfigFile
             Values.FirstDragonSeconds = GetOptionalDouble(pacing, "firstDragonSeconds");
             Values.FirstBaronSeconds = GetOptionalDouble(pacing, "firstBaronSeconds");
             Values.PassiveGoldStartSeconds = GetOptionalDouble(pacing, "passiveGoldStartSeconds");
+            if (pacing.TryGetProperty("gold", out var gold) && gold.ValueKind == JsonValueKind.Object)
+            {
+                Values.GoldBonusPercent = GetDouble(gold, "bonusPercent", Values.GoldBonusPercent);
+            }
             if (pacing.TryGetProperty("xp", out var xp) && xp.ValueKind == JsonValueKind.Object)
             {
                 Values.XpBonusPercent = GetDouble(xp, "bonusPercent", Values.XpBonusPercent);
@@ -143,6 +148,9 @@ public sealed class GameConfigFile
             ("firstDragonSeconds", Values.FirstDragonSeconds),
             ("firstBaronSeconds", Values.FirstBaronSeconds),
             ("passiveGoldStartSeconds", Values.PassiveGoldStartSeconds));
+
+        bytes = PatchSection(bytes, ["pacing", "gold"],
+            ("bonusPercent", Values.GoldBonusPercent));
 
         bytes = PatchSection(bytes, ["pacing", "xp"],
             ("bonusPercent", Values.XpBonusPercent),

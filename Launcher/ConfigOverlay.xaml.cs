@@ -61,6 +61,7 @@ public partial class ConfigOverlay : UserControl
         FirstDragonBox.Text = FormatOptDouble(v.FirstDragonSeconds);
         FirstBaronBox.Text = FormatOptDouble(v.FirstBaronSeconds);
         PassiveGoldStartBox.Text = FormatOptDouble(v.PassiveGoldStartSeconds);
+        GoldBonusBox.Text = FormatDouble(v.GoldBonusPercent);
         XpBonusBox.Text = FormatDouble(v.XpBonusPercent);
         XpSharedBox.Text = FormatDouble(v.XpSharedMinionPercent);
 
@@ -99,6 +100,7 @@ public partial class ConfigOverlay : UserControl
             || !TryParseOptDouble(FirstDragonBox, "First dragon", 0, 3600, out double? dragon, ref error)
             || !TryParseOptDouble(FirstBaronBox, "First baron", 0, 7200, out double? baron, ref error)
             || !TryParseOptDouble(PassiveGoldStartBox, "Passive gold start", 0, 3600, out double? passiveGold, ref error)
+            || !TryParseDouble(GoldBonusBox, "Gold bonus", -99, 1000, out double goldBonus, ref error)
             || !TryParseDouble(XpBonusBox, "XP bonus", -99, 1000, out double xpBonus, ref error)
             || !TryParseDouble(XpSharedBox, "Shared minion XP", 0, 500, out double xpShared, ref error))
         {
@@ -137,6 +139,7 @@ public partial class ConfigOverlay : UserControl
         v.FirstDragonSeconds = dragon;
         v.FirstBaronSeconds = baron;
         v.PassiveGoldStartSeconds = passiveGold;
+        v.GoldBonusPercent = goldBonus;
         v.XpBonusPercent = xpBonus;
         v.XpSharedMinionPercent = xpShared;
 

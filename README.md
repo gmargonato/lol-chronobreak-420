@@ -42,10 +42,6 @@ Run these commands from the Game folder with the .NET 8 and 9 SDKs installed. Cl
 
 The startup script uses **Server/GameServerConsole/bin/Debug/net8.0** as its working directory. If missing, run **dotnet build Server\GameServerConsole\GameServerConsole.csproj -c Debug** first.
 
-## Contributing
-
-[AGENTS.md](AGENTS.md) has the working rules for people and AI agents.
-
 ## License
 
 [AGPL-3.0](LICENSE), like the original project. It covers the code, not Riot's game data.
