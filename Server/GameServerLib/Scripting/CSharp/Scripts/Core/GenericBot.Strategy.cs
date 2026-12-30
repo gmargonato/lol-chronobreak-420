@@ -32,6 +32,8 @@ internal sealed class TeamPlan(TeamId team)
     /// <summary>Gold left over after the last visit: only what came in since is worth another.</summary>
     private readonly Dictionary<Champion, float> _leftOver = [];
     private readonly Dictionary<Champion, float> _seen = [];
+    /// <summary>Junglers with no camp to clear and nobody to gank.</summary>
+    private readonly HashSet<Champion> _idle = [];
     private readonly Dictionary<Champion, Vector2> _seenAt = [];
     private readonly Dictionary<Champion, (Lane Lane, float Since)> _cover = [];
     private readonly Dictionary<int, float> _emptyUntil = [];
@@ -46,6 +48,7 @@ internal sealed class TeamPlan(TeamId team)
 
     internal TeamOrder? OrderFor(GenericBot bot, Champion owner, float now)
     {
+        if (bot.NothingToClear) _idle.Add(owner); else _idle.Remove(owner);
         if (now >= _next || now < _next - 5f)
         {
             _next = now + 1f;
@@ -411,6 +414,9 @@ internal sealed class TeamPlan(TeamId team)
     }
 
     /// <summary>Map phase: far side to the best duelist, the middle to the carries, the near side to whoever is left.</summary>
+    /// <summary>A wave this far down is ours to answer. A little past the middle: waves stop at the corner of a side lane.</summary>
+    private const float OurSide = 0.52f;
+
     private void Waves(float now)
     {
         var people = _ours.Where(c => !c.IsBot).Select(LaneOf).Where(l => l is not null).Select(l => l!.Value).ToHashSet();
@@ -428,20 +434,28 @@ internal sealed class TeamPlan(TeamId team)
         {
             if (!_lanes.TryGetValue(c, out var lane)) continue;
             // The jungler keeps its camps until a wave actually needs somebody.
-            if (c.BotRole == BotRole.Jungle && Wave(_enemy, lane).Count(m => Share(m.Position) < 0.5f) < 3) continue;
+            if (c.BotRole == BotRole.Jungle && Wave(_enemy, lane).Count(m => Share(m.Position) < OurSide) < 3) continue;
             bool side = lane != Lane.LANE_C && lane != middle && c.BotRole is not (BotRole.Adc or BotRole.Support);
             _orders[c] = new(side ? TeamJob.Split : TeamJob.Lane, lane, null, default, side ? $"split, {missing} missing" : "wave");
         }
         // A wave deep on our side with nobody coming: the closest one goes, whoever that is.
         foreach (var lane in MapPhase.Lanes)
         {
-            var deep = Wave(_enemy, lane).Where(m => Share(m.Position) < 0.47f).ToList();
+            var deep = Wave(_enemy, lane).Where(m => Share(m.Position) < OurSide).ToList();
             if (deep.Count < 3 || people.Contains(lane)
                 || _orders.Any(o => o.Value.Lane == lane && o.Value.Job is not TeamJob.Take && Hp(o.Key) > 0.3f && !GenericBot.Support.IsChampionRecalling(o.Key)
                     && deep.Min(m => Vector2.Distance(m.Position, o.Key.Position)) < 4500f)) continue;
             var closest = Bots.Where(c => !_orders.TryGetValue(c, out var o) || o.Job is TeamJob.Lane or TeamJob.Split && _orders.Count(x => x.Value.Lane == o.Lane) >= 2)
                 .Where(c => Hp(c) > 0.35f && c.BotRole != BotRole.Support).OrderBy(c => Vector2.Distance(c.Position, deep[0].Position)).FirstOrDefault();
             if (closest is not null) _orders[closest] = new(TeamJob.Cover, lane, null, default, "nobody else is there");
+        }
+        // Its owner went home, is dead or is far off: a jungler with nothing to clear is there before the next wave, not after it.
+        if (Bots.FirstOrDefault(c => Hp(c) > 0.5f && _idle.Contains(c) && (!_orders.TryGetValue(c, out var o) || o.Job == TeamJob.Lane)) is { } idle)
+        {
+            var left = MapPhase.Lanes.Where(l => !people.Contains(l) && !_ours.Any(c => c != idle && !GenericBot.Support.IsChampionRecalling(c) && Hp(c) > 0.3f
+                    && c.BotRole != BotRole.Support && Vector2.Distance(c.Position, Middle(l)) < 5500f && (!_orders.TryGetValue(c, out var o) || o.Lane is null || o.Lane == l)))
+                .OrderBy(l => Vector2.Distance(idle.Position, Middle(l))).Cast<Lane?>().FirstOrDefault();
+            if (left is { } empty) _orders[idle] = new(TeamJob.Cover, empty, null, default, "its owner is away");
         }
         // Two of them on our split pusher, who is alone: the rest are ahead somewhere else, for as long as it takes to use it.
         foreach (var splitter in _orders.Where(o => o.Value.Job == TeamJob.Split).Select(o => o.Key).ToList())
@@ -483,7 +497,7 @@ internal sealed class TeamPlan(TeamId team)
         float dragon = SpawnsIn(6, now) ?? 999f, baron = SpawnsIn(12, now) ?? 999f;
         Lane? far = baron < 90f && baron < dragon ? Lane.LANE_R : dragon < 90f ? Lane.LANE_L : null;
         float top = bots.Max(Duel);
-        int[] waves = MapPhase.Lanes.Select(l => Wave(_enemy, l).Count(m => Share(m.Position) < 0.5f)).ToArray();
+        int[] waves = MapPhase.Lanes.Select(l => Wave(_enemy, l).Count(m => Share(m.Position) < OurSide)).ToArray();
         float best = float.MinValue;
         int combos = (int)Math.Pow(3, bots.Count), pick = 0;
         for (int combo = 0; combo < combos; combo++)
@@ -539,6 +553,8 @@ public partial class GenericBot
     internal float FightBias => _order is { AtAnyPrice: true } o && Vector2.Distance(Owner.Position, o.Point) < 3000f ? 0.25f : 0f;
 
     /// <summary>Reads the team's plan before the lane is built: the order names the lane.</summary>
+    internal bool NothingToClear => _jungle.IsIdle;
+
     private void ReadOrder(float now)
     {
         _order = TeamPlan.For(Owner.Team).OrderFor(this, Owner, now);

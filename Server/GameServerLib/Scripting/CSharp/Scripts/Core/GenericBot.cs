@@ -101,6 +101,7 @@ public partial class GenericBot : BehaviourTree
     public override void Update()
     {
         base.Update();
+        if (Owner is { } paused && paused.IsAIPaused()) return; // the engine only checks this for AI scripts
         if (Owner is null || Owner.Stats.IsDead)
         {
             if (Owner != null)

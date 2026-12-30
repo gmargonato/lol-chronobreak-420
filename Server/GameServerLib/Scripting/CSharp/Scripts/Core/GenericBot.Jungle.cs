@@ -60,6 +60,10 @@ public partial class GenericBot
         internal NeutralMinionCamp? ChoiceCamp { get; private set; }
         /// <summary>No camp is up: it only walks to where the next one will be.</summary>
         internal bool Waiting => Choice == JungleChoice.Wait;
+
+        /// <summary>This jungler has no camp to clear and nobody to gank. Going shopping while healthy can wait too.</summary>
+        internal bool IsIdle => bot.Owner.BotRole == BotRole.Jungle
+            && (Waiting || Choice == JungleChoice.Recall && HealthRatio(bot.Owner) >= 0.6f && !Support.IsChampionRecalling(bot.Owner)) && FirstClearDone && GankTarget is null;
         internal string ChoiceKey { get; private set; } = "";
         private float _nextEvaluate;
         private float _nextGankInterruptCheck;
