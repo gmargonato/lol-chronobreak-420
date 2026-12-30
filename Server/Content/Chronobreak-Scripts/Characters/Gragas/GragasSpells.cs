@@ -20,6 +20,8 @@ namespace Spells
     // Q — Barrel Roll (cast rolls real GragasQMissile barrel, recast detonates early; ferments over 2s up to 150% dmg & slow)
     public class GragasQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1000, Range: 850);
 
         private const float MaxRange = 850f;
@@ -174,6 +176,8 @@ namespace Spells
     // W — Drunken Rage (1s channel, 2.5s damage reduction + empowered AA dealing % max HP magic dmg)
     public class GragasW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -231,6 +235,8 @@ namespace Spells
     // E — Body Slam (dash, collides with first enemy, AoE magic dmg + knockback + 1s stun + 3s CD refund)
     public class GragasE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Speed: 900, Range: 600, Radius: 110, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         private const float DashRange = 600f;
@@ -278,6 +284,8 @@ namespace Spells
     // R — Explosive Cask (real arcing GragasRBoom missile; AoE magic dmg + knockback away from impact center)
     public class GragasR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1800, Range: 1050);
 
         private const float MaxRange = 1050f;

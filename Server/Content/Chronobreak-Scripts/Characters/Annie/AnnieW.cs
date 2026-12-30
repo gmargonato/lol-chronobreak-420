@@ -10,6 +10,12 @@ namespace Spells
 {
     public class Incinerate : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => 25f + 45f * level + GetFlatMagicDamageMod(owner) * 0.85f;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            HasBuff(owner, nameof(Buffs.Pyromania_particle))
+                ? Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear
+                : Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

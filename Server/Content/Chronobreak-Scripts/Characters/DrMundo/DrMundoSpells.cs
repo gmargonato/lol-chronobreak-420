@@ -10,6 +10,8 @@ namespace Spells
     // Q — Infected Cleaver (HP cost, fires ExtraSpell1: InfectedCleaverMissile)
     public class InfectedCleaverMissileCast : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.25f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -106,6 +108,8 @@ namespace Spells
     // W — Burning Agony (HP/s toggle AoE magic damage + tenacity)
     public class BurningAgony : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.BurningAgony)), 325f, Waves: true, CostsHealth: true);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -155,6 +159,8 @@ namespace Spells
     // E — Masochism (HP cost, 5s flat AD + bonus AD per 1% missing HP)
     public class Masochism : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -205,6 +211,8 @@ namespace Spells
     // R — Sadism (no health cost, 12s regen 40/50/60% max HP + 15/25/35% MS)
     public class Sadism : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

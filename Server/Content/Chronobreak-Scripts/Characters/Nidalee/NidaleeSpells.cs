@@ -109,6 +109,8 @@ namespace Spells
     // Human Q — Javelin Toss. Linear skillshot scaling 1x (<= 525) to 3x (>= 1300) magic damage + triggers Hunt.
     public class JavelinToss : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -155,6 +157,8 @@ namespace Spells
     // Human W — Bushwhack. Places a trap lasting 2 minutes that reveals, triggers Hunt, and deals flat + % current HP magic DoT over 4s.
     public class Bushwhack : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -182,6 +186,8 @@ namespace Spells
     // Human E — Primal Surge. Heals target ally champion and grants Attack Speed for 7s.
     public class PrimalSurge : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -208,6 +214,8 @@ namespace Spells
     // R — Aspect of the Cougar (available at Level 1). Swaps between Human and Cougar forms & ability sets.
     public class AspectOfTheCougar : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -232,6 +240,8 @@ namespace Spells
     // Cougar Q — Takedown. Resets AA and empowers next basic attack into Nidalee_CougarTakedownAttack.
     public class Takedown : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -307,6 +317,8 @@ namespace Spells
     // Cougar W — Pounce. Leaps 375 units (or up to 750 onto a Hunted champion) dealing AoE magic damage on landing.
     public class Pounce : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -364,6 +376,8 @@ namespace Spells
     // Cougar E — Swipe. Conal AoE magic damage; reduces Pounce CD to 1.5s if hitting a Hunted target.
     public class Swipe : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

@@ -10,6 +10,8 @@ namespace Spells
     // Q — Tumble. Next attack is ExtraSpell3, or ExtraSpell6 during Final Hour.
     public class VayneTumble : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         // Bots: roll into range, away from someone on top of us, sideways otherwise.
@@ -103,6 +105,8 @@ namespace Spells
     // W — Silver Bolts. The passive is the buff; this cast only makes sure it is on.
     public class VayneSilveredBolts : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override bool? BotWantsCast(AttackableUnit target) => false; // passive
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -121,6 +125,8 @@ namespace Spells
     // E — Condemn. Damage and the push are on the ExtraSpell2 missile.
     public class VayneCondemn : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -217,6 +223,8 @@ namespace Spells
     // R — Final Hour.
     public class VayneInquisition : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

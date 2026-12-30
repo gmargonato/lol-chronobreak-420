@@ -67,6 +67,12 @@ public partial class GenericBot : BehaviourTree
         _profile = (BotProfile)traits.Next(Enum.GetValues<BotProfile>().Length);
         _personality = Personality.For(_profile, traits);
         _skill = id == 0 ? BotSkill.Expert : BotSkill.For(BotMatch.Stream(BotMatch.Seed, id, 3).Next(3));
+        if (!BotMatch.Chaos)
+        {
+            _profile = BotProfile.Opportunist;
+            _personality = new Personality(0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 1);
+            _skill = BotSkill.Expert;
+        }
         _mechanics = BotMatch.Stream(BotMatch.Seed, id, 4);
         _aimRandom = BotMatch.Stream(BotMatch.Seed, id, 6);
         _lastHitRandom = BotMatch.Stream(BotMatch.Seed, id, 7);
@@ -76,12 +82,13 @@ public partial class GenericBot : BehaviourTree
     }
 
     private readonly BotMemory _memory = new();
+    private bool _wasDead;
     private float _retreatUntil;
     private int _potionsBought;
     /// <summary>A laner chose to go home (not forced by low health): walk to a safe spot, then recall.</summary>
     private bool _voluntaryRecall;
 
-    private ChampionKit Kit => ChampionKit.For(Owner.Model);
+    private ChampionKit Kit => SafeChampionKit(Owner);
     private bool UltimateReady => Owner.Spells[3] is { Level: > 0, State: SpellState.READY };
     private BotTuning Style => Owner.BotTuning;
     private float RecallHealth => Style.RecallHealth;
@@ -98,6 +105,10 @@ public partial class GenericBot : BehaviourTree
         {
             if (Owner != null)
             {
+                float at = Game.Time.GameTime / 1000f;
+                if (!_wasDead) NoteDeath(at);
+                else ReportDeath(at);
+                _wasDead = true;
                 _vision.CancelWard();
                 _jungle.OnDeath(GameSeconds);
                 _trading.OnDeath();
@@ -121,6 +132,9 @@ public partial class GenericBot : BehaviourTree
         }
 
         float now = Game.Time.GameTime / 1000f;
+        _wasDead = false;
+        ReportDeath(now);
+        WatchDecisions(now); // BotDecisions.cs: log only
         TrackHealth(now);
         if (IsLaner)
         {
@@ -140,12 +154,15 @@ public partial class GenericBot : BehaviourTree
         if (now >= _nextDecision)
         {
             _nextDecision = now + DecisionInterval;
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
                 Decide(now);
             }
             finally
             {
+                double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                RecordDecisionCost(ms);
                 TraceTick(now); // GenericBot.Trace.cs
             }
         }
@@ -187,8 +204,10 @@ public partial class GenericBot : BehaviourTree
             .OfType<LaneMinion>().Where(m => m.Team == Owner.Team).ToList();
 
         // Laners: read the lane and the situation first (GenericBot.LaneView.cs, GenericBot.Trade.cs).
+        ThreatGrid.EnsureFresh(Owner.Team, now);
         TrackEnemies(now);
         _combat.WatchHeadings(EnemyChampions(SightRange), now);
+        ReadOrder(now); // GenericBot.Strategy.cs
         bool laner = IsLaner;
         if (laner)
         {
@@ -231,13 +250,32 @@ public partial class GenericBot : BehaviourTree
         // 1b. A turret shooting at us: escape turret range first even when low HP, before considering recall.
         bool burst = !(laner && _lane is not null) && enemiesNear.Count > 0 && RecentDamageRatio(now, 2f) >= BurstRetreat;
         bool committedKill = laner && _trading.Stance == LaneStance.AllIn && _trading.LaneTarget is not null && !underTower;
-        if (underTower)
+        // A dive that still works takes its shots; anything else gets out.
+        bool diving = underTower && _dive is { Target.Stats.IsDead: false } dive && dive.Shots <= Math.Max(1, _expectedShots)
+            && DiveWorks(dive.Target, dive.Turret, Estimate(dive.Target), now, out _);
+        if (underTower && !diving)
         {
             _retreatUntil = now + (laner ? 0.6f : 1.5f);
             _teamPlay.Withdraw();
             _combat.UseDefensiveSummoners(enemiesNear);
             Doing("retreat from turret");
             Retreat();
+            return;
+        }
+
+        // 1c. Health alone never decides: finish who dies first, and turn when walking away is only dying slower.
+        _allOut = LastStand(enemiesNear, now, out var stand, out string standWhy);
+        bool leaving = hp <= RecallHealth || laner && _trading.Stance == LaneStance.Flee || _mode is Mode.Recall or Mode.Retreat || now < _retreatUntil;
+        if (_allOut && (leaving || !laner || standWhy != "finish the kill" || Estimate(stand!).Winning))
+        {
+            _voluntaryRecall = false;
+            _vision.CancelWard();
+            _teamPlay.Withdraw();
+            // Healing up while the kill walks away is no reason to stand still; a channel that hits them is.
+            _combat.DropHealingChannel();
+            if (_navigation.IsWindingUp || _combat.TickChannel()) return;
+            Doing($"{standWhy}: {stand!.Model}");
+            _combat.Fight(stand);
             return;
         }
 
@@ -249,11 +287,17 @@ public partial class GenericBot : BehaviourTree
             _vision.CancelWard();
             if (_jungle.GankTarget != null) _jungle.EndGank("recall", now, 20f);
             _teamPlay.Withdraw();
+            if (enemiesNear.Count > 0 && _combat.TryFlashOut(enemiesNear, FlashSpotHome())) return;
             _recall.Tick(now, RecallUrgency.Emergency);
             return;
         }
 
         // 2b. Heavy burst (junglers) or continuing short turret retreat window.
+        if (burst && enemiesNear.Any(e => Estimate(e).Winning)) burst = false; // it hurts, but we are winning
+        // Nobody to lead a lane from here: a fight we would lose is left before it starts.
+        if (!(laner && _lane is not null) && !NearOwnNexus && enemiesNear.Any(e => Vector2.Distance(e.Position, Owner.Position)
+                < Math.Max(500f, e.GetTotalAttackRange()) + 350f && Estimate(e).Margin <= -0.25f))
+            burst = true;
         if (!committedKill && (burst || now < _retreatUntil))
         {
             if (now >= _retreatUntil)
@@ -263,6 +307,7 @@ public partial class GenericBot : BehaviourTree
             _teamPlay.Withdraw();
             _combat.UseDefensiveSummoners(enemiesNear);
             Doing("retreat from burst");
+            if (_combat.TryFlashOut(enemiesNear, FlashSpotHome())) return;
             Retreat();
             return;
         }
@@ -272,7 +317,7 @@ public partial class GenericBot : BehaviourTree
         bool lane = laner && _lane != null;
         bool fleeing = lane && _trading.Stance == LaneStance.Flee;
         if (!fleeing && (_combat.TickChannel() || _navigation.IsWindingUp)) return;
-        if (Support.IsChampionRecalling(Owner) || _recall.IsEvading(now))
+        if (Support.IsChampionRecalling(Owner) || _recall.IsEvading(now) && (_voluntaryRecall || hp <= RecallHealth + 0.1f))
         {
             _teamPlay.Withdraw();
             _recall.Tick(now, _voluntaryRecall ? RecallUrgency.Voluntary : RecallUrgency.Emergency);
@@ -288,6 +333,10 @@ public partial class GenericBot : BehaviourTree
         // A safe last hit about to be due beats poking, trading, pushing and leaving on a trip.
         if (lane && !fleeing && _farming.HoldForLastHit()) return;
         _actions.Begin(now);
+        if (!fleeing && !_allOut && _teamPlay.TryUseTeleport(now))
+        {
+            return;
+        }
         if (lane)
         {
             bool clear = !enemiesNear.Any(e => Vector2.Distance(e.Position, Owner.Position) < 1100)
@@ -300,39 +349,54 @@ public partial class GenericBot : BehaviourTree
             _trading.ProposeCombat(fleeing, clear);
             if (!fleeing)
             {
+                _teamPlay.ProposeOrder(enemiesNear);
                 _support.Propose();
                 _teamPlay.Propose(now);
                 _vision.Propose(now);
-                _actions.Offer(new(BotAction.Farm, 30, "manage wave", Point: PointAt(_lane!, _lane!.Clash)));
+                float farmDesire = _lane!.EnemyMinions.Count >= 4 && _lane.ClashRatio < 0.35f ? 0.65f : 0.35f;
+                _actions.Offer(new(BotAction.Farm, farmDesire, "manage wave", Point: PointAt(_lane!, _lane!.Clash), BucketOverride: ActionBucket.Default));
             }
         }
         else
         {
+            _teamPlay.ProposeOrder(enemiesNear);
             if (_jungle.GankTarget != null)
-                _actions.Offer(new(BotAction.Gank, 95, "active gank", Point: _jungle.LastKnownGank, Rule: Interruption.Commit));
+                _actions.Offer(new(BotAction.Gank, Math.Clamp(0.7f + Estimate(_jungle.GankTarget).Margin * 0.25f, 0.5f, 0.95f), "active gank", Point: _jungle.LastKnownGank, Rule: Interruption.Commit, BucketOverride: ActionBucket.Committed));
             if (_combat.PickChampionTarget(enemiesNear) is { } victim && _reactions.Ready(victim, now))
-                _actions.Offer(new(BotAction.Combat, 85, "favorable fight", victim));
+            {
+                float margin = Estimate(victim).Margin;
+                _actions.Offer(new(BotAction.Combat, Math.Clamp(0.6f + margin * 0.4f, 0.4f, 0.98f), "favorable fight", victim,
+                    BucketOverride: margin >= 0.4f ? ActionBucket.Committed : ActionBucket.Opportunity));
+            }
             if (Owner.BotRole == BotRole.Jungle)
-                _actions.Offer(new(BotAction.Jungle, 75, "clear or evaluate camps", Point: _jungle.CurrentCamp?.Position));
+                _actions.Offer(new(BotAction.Jungle, 0.58f, "clear or evaluate camps", Point: _jungle.CurrentCamp?.Position, BucketOverride: ActionBucket.Opportunity));
             else
             {
                 _teamPlay.ProposeHelp(now);
                 _support.Propose();
             }
-            _actions.Offer(new(BotAction.Farm, 30, "farm without lane path"));
-            _actions.Offer(new(BotAction.Walk, 10, "walk lane"));
+            _actions.Offer(new(BotAction.Farm, 0.30f, "farm without lane path", BucketOverride: ActionBucket.Default));
+            _actions.Offer(new(BotAction.Walk, 0.10f, "walk lane", BucketOverride: ActionBucket.Default));
         }
 
         while (_actions.Next(out var proposal))
         {
             if (Execute(proposal, now, enemiesNear, lane))
             {
-                if (proposal.Action is not (BotAction.Rotate or BotAction.Jungle)) _teamPlay.Withdraw();
+                if (proposal.Action is not (BotAction.Rotate or BotAction.Jungle or BotAction.Order)) _teamPlay.Withdraw();
                 _actions.Accept(proposal, _trace.IsDebugEnabled ? TraceProposal : null);
                 return;
             }
             if (_trace.IsDebugEnabled) TraceProposal(proposal, "unavailable");
         }
+    }
+
+    private bool NearOwnNexus => Vector2.Distance(Owner.Position, Owner.GetSpawnPosition()) < 3200f;
+
+    private Vector2 FlashSpotHome()
+    {
+        var home = Owner.GetSpawnPosition() - Owner.Position;
+        return home.LengthSquared() < 1f ? Owner.Position : _navigation.SafeWalkable(Owner.Position + Vector2.Normalize(home) * 400f);
     }
 
     private readonly ActionBoard _actions = new();
@@ -370,6 +434,10 @@ public partial class GenericBot : BehaviourTree
             case BotAction.Rotate:
                 if (!_teamPlay.MacroTick(now, enemies)) return false;
                 _mode = Mode.Macro;
+                return true;
+            case BotAction.Order:
+                if (!_teamPlay.OrderTick(now, enemies)) return false;
+                if (_mode != Mode.Recall || !_voluntaryRecall) _mode = Mode.Macro;
                 return true;
             case BotAction.Protect:
             case BotAction.Support:
@@ -520,19 +588,87 @@ public partial class GenericBot : BehaviourTree
     private bool BuyNext()
     {
         _buildOrder ??= LoadBuildOrder();
+        RefreshAdaptiveBuild(GameSeconds);
+        int regularSlots = Owner.ItemInventory.GetItems().Count(i => Owner.ItemInventory.GetItemSlot(i) < 6);
         foreach (int itemId in _buildOrder)
         {
             // Something the shop will never sell us must not hold up the rest of the build.
-            if (OwnsOrBuiltInto(itemId) || IsItemRefused(itemId))
+            if (OwnsOrBuiltInto(itemId) || IsItemRefused(itemId) || IsBlockedByExistingBoots(itemId))
+            {
+                continue;
+            }
+            // Stop re-buying Health Potions once past early game or when inventory slots are filling up.
+            if (itemId == HealthPotion && (_potionsBought >= 3 || regularSlots >= 4))
             {
                 continue;
             }
             bool bought = TryBuyTowards(itemId);
+            // If all 6 regular slots are full and an unused Health Potion is blocking the next real item or component,
+            // sell the potion only when doing so enables an immediate purchase.
+            if (!bought && !IsConsumable(itemId) && regularSlots >= 6)
+            {
+                var potion = Owner.ItemInventory.GetItems()
+                    .FirstOrDefault(i => i.ItemData.Id == HealthPotion && Owner.ItemInventory.GetItemSlot(i) < 6);
+                if (potion is not null)
+                {
+                    float refund = potion.ItemData.TotalPrice * potion.ItemData.SellBackModifier;
+                    if (BestPurchase(itemId, Owner.GoldOwner.Gold + refund) > 0 && Owner.ItemInventory.SellItem(potion))
+                    {
+                        TraceEvent($"sold Health Potion to free slot for {itemId}");
+                        bought = TryBuyTowards(itemId);
+                    }
+                }
+            }
             // Can't afford this item or any part of it yet: wait for more gold rather than skipping ahead.
             // A drunk potion is only replaced with spare change and never holds up the build.
             if (bought || !IsConsumable(itemId)) return bought;
         }
         return false;
+    }
+
+    /// <summary>Prevents bots from buying a second pair of boots while still allowing upgrades
+    /// (Boots of Speed 1001 -&gt; Tier 2 -&gt; Enchantment).</summary>
+    internal bool IsBlockedByExistingBoots(int itemId)
+    {
+        var target = ContentManager.GetItemData(itemId);
+        if (target?.IsBoots != true || itemId == BootsOfSpeed)
+        {
+            return false;
+        }
+        var targetParts = target.Recipe?.Items;
+        foreach (var owned in Owner.ItemInventory.GetItems())
+        {
+            if (owned.ItemData?.IsBoots != true || owned.ItemData.Id == BootsOfSpeed)
+            {
+                continue;
+            }
+            bool isUpgrade = targetParts is not null && targetParts.Any(p => p is not null && p.Id == owned.ItemData.Id);
+            if (!isUpgrade)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Checks Riot's recommended-item block summoner filters (e.g. showIfSummonerSpell/hideIfSummonerSpell for Smite).</summary>
+    internal static bool MatchesRecommendedBlockSummoners(JToken block, Champion champ)
+    {
+        bool HasSpell(string spellName) =>
+            champ.Spells[(int)SpellSlotType.SummonerSpellSlots]?.SpellName.Equals(spellName, StringComparison.OrdinalIgnoreCase) == true
+            || champ.Spells[(int)SpellSlotType.SummonerSpellSlots + 1]?.SpellName.Equals(spellName, StringComparison.OrdinalIgnoreCase) == true;
+
+        string showIf = block.Value<string>("showIfSummonerSpell") ?? "";
+        if (!string.IsNullOrEmpty(showIf) && !HasSpell(showIf))
+        {
+            return false;
+        }
+        string hideIf = block.Value<string>("hideIfSummonerSpell") ?? "";
+        if (!string.IsNullOrEmpty(hideIf) && HasSpell(hideIf))
+        {
+            return false;
+        }
+        return true;
     }
 
     /// <summary>True if the item is owned, or already used up in a bigger item we own (e.g. a Machete that became
@@ -605,7 +741,7 @@ public partial class GenericBot : BehaviourTree
                 foreach (var block in json["blocks"] ?? new JArray())
                 {
                     string type = block.Value<string>("type") ?? "";
-                    if (type is "consumables")
+                    if (type is "consumables" || !MatchesRecommendedBlockSummoners(block, Owner))
                     {
                         continue;
                     }
@@ -626,11 +762,31 @@ public partial class GenericBot : BehaviourTree
 
         if (order.Count == 0)
         {
-            // Generic fallback: Doran's Blade, potion, boots, then a durable AD build.
-            order.AddRange([1055, 2003, 1001, 3047, 3071, 3065, 3143]);
-            _logger.Warn($"Bot {Owner.Name}: no recommended build for {Owner.Model}, using a generic one.");
+            order.AddRange(FallbackBuildOrder());
+            _logger.Warn($"Bot {Owner.Name}: no recommended build for {Owner.Model}, using a role-appropriate generic build.");
         }
         return order;
+    }
+
+    /// <summary>Role-aware fallback build when a champion lacks a recommended item JSON (fixes B9).</summary>
+    internal List<int> FallbackBuildOrder()
+    {
+        if (Owner.BotRole == BotRole.Support)
+            return _support.SupportBuild();
+
+        var (roles, tags) = Jungle.ReadChampionRoles(Owner.Model);
+        bool isMage = roles.Contains("MAGE") || tags.Contains("mage");
+        bool isTank = roles.Contains("TANK") || tags.Contains("tank");
+        bool isSupport = roles.Contains("SUPPORT") || tags.Contains("support");
+        bool isMarksman = roles.Contains("MARKSMAN") || tags.Contains("marksman");
+
+        if (isMage && !isMarksman)
+            return [1056, 2003, 1001, 3020, 3165, 3089, 3157]; // Doran's Ring -> Sorc Shoes -> Morello -> Rabadon -> Zhonya
+        if (isTank)
+            return [1054, 2003, 1001, 3047, 3068, 3065, 3143]; // Doran's Shield -> Tabi -> Sunfire -> Spirit Visage -> Randuin
+        if (isSupport)
+            return _support.SupportBuild();
+        return [1055, 2003, 1001, 3047, 3071, 3065, 3143];     // Doran's Blade -> AD bruiser/marksman fallback
     }
 
     #endregion

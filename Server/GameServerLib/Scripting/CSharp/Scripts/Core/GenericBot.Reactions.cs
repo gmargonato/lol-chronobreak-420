@@ -101,6 +101,10 @@ public partial class GenericBot
                     bot.TraceEvent($"dodged {spell.SpellName} cast from {enemy.Model}");
                     return true;
                 }
+                // It would be the last thing that hits us: Flash out of the way.
+                if (AbilityDamage(enemy, spell, spell.Slot, bot.Owner) * 0.9f >= bot.Owner.Stats.CurrentHealth && spot != bot.Owner.Position
+                    && bot._combat.FlashTo(bot._navigation.SafeWalkable(bot.Owner.Position + Vector2.Normalize(spot - bot.Owner.Position) * 400f), "lethal spell"))
+                    return true;
             }
             return false;
         }

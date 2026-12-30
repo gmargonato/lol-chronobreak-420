@@ -1,7 +1,43 @@
+using System;
 using System.Numerics;
+using GameServerCore.Enums;
 using Chronobreak.GameServer.GameObjects.AttackableUnits;
 
 namespace Chronobreak.GameServer.Scripting.CSharp;
+
+/// <summary>
+/// High-level intent tags telling GenericBot *why* a spell exists (and when to hold it).
+/// Multiple flags may be combined (e.g., <c>Engage | HardCC</c> or <c>GapClose | Escape</c>).
+/// </summary>
+[Flags]
+public enum BotIntent
+{
+    None = 0,
+    Engage = 1 << 0,
+    Escape = 1 << 1,
+    GapClose = 1 << 2,
+    Peel = 1 << 3,
+    HardCC = 1 << 4,
+    SoftCC = 1 << 5,
+    Poke = 1 << 6,
+    WaveClear = 1 << 7,
+    Finisher = 1 << 8,
+    Shield = 1 << 9,
+    Heal = 1 << 10,
+    Steroid = 1 << 11,
+    Stance = 1 << 12,
+    Vision = 1 << 13,
+    Relocate = 1 << 14,
+    /// <summary>The caster cannot be hit for a moment.</summary>
+    Untargetable = 1 << 15,
+    /// <summary>Throws the caster away from where it is aimed, so an escape is aimed at the enemy.</summary>
+    Recoil = 1 << 16,
+
+    /// <summary>Safe to press reactively against incoming burst.</summary>
+    Defensive = Shield | Heal | Escape | Peel,
+    /// <summary>Crowd control recognized by Support, peel, and CC-chaining logic.</summary>
+    CrowdControl = HardCC | SoftCC,
+}
 
 /// <summary>An ability that stays on until pressed again, and what keeps it worth paying for.</summary>
 /// <param name="On">Whether it is on right now.</param>
@@ -87,4 +123,42 @@ public interface IBotSpellHints
     /// hurts enemies). Null leaves it to the data.
     /// </summary>
     bool? BotHelpsAllies => null;
+
+    /// <summary>Optional intent tags describing why a bot should use (or hold) this ability.</summary>
+    BotIntent BotIntent => BotIntent.None;
+
+    /// <summary>
+    /// Optional recast predicate for a second-cast spell in this slot.
+    /// Null leaves it to the generic recast rules, true recasts now, false holds.
+    /// </summary>
+    bool? BotWantsRecast(AttackableUnit? target) => null;
+
+    /// <summary>
+    /// Optional estimated damage (pre-mitigation, including scaling) against <paramref name="target"/>.
+    /// Null leaves it to the generic fight-estimate fallback.
+    /// </summary>
+    float? BotDamage(AttackableUnit target) => null;
+
+    /// <summary>Type of <see cref="BotDamage"/>. Null guesses it from the caster's stats.</summary>
+    DamageType? BotDamageType => null;
+}
+
+/// <summary>
+/// Optional Level-3 champion guide living right next to the champion's CharScript (never in a giant engine table).
+/// Only bots read these; missing or throwing guides silently degrade to generic defaults.
+/// </summary>
+public interface IBotChampionGuide
+{
+    /// <summary>Combat style name ("Fighter", "Assassin", "Marksman", "Tank", "Enchanter") or null for default.</summary>
+    string? BotCombatStyle => null;
+    /// <summary>Preferred offensive cast priority (Q/W/E/R = 0/1/2/3), or null for default.</summary>
+    int[]? BotOffenseOrder => null;
+    /// <summary>Preferred basic skill-max priority (Q/W/E = 0/1/2), or null for default.</summary>
+    int[]? BotSkillOrder => null;
+    /// <summary>Mana fraction to reserve when not going for a kill (&lt; 0 uses default).</summary>
+    float BotManaReserve => -1f;
+    /// <summary>Power spike level (e.g., 3 or 6; 0 uses default).</summary>
+    int BotSpikeLevel => 0;
+    /// <summary>HP ratio below which the bot looks to disengage (&lt; 0 uses default).</summary>
+    float BotEscapeHealth => -1f;
 }

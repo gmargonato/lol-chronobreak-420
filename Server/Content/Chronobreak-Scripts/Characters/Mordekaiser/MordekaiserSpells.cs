@@ -99,6 +99,8 @@ namespace Spells
 
     public class MordekaiserMaceOfSpades : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -148,6 +150,8 @@ namespace Spells
     // W is a rankable passive (sealed slot). Kept empty so the older converted script does not take its place.
     public class MordekaiserCreepingDeathCast : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -169,6 +173,8 @@ namespace Spells
     // feeds Iron Man (post-mitigation), and grants at most 1 W storm stack per cast.
     public class MordekaiserSyphonOfDestruction : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         private bool _stormStackGiven;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -220,6 +226,8 @@ namespace Spells
 
     public class MordekaiserChildrenOfTheGrave : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

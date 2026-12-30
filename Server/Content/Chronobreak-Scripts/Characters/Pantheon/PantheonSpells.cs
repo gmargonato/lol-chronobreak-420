@@ -13,6 +13,8 @@ namespace Spells
     // Coefficient (1.3) is the bonus-AD ratio.
     public class PantheonQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -42,6 +44,8 @@ namespace Spells
     // W — Aegis of Zeonia. Leap, then magic damage and a stun once the dash lands.
     public class PantheonW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         private const float MaxLeapRange = 600f;
         private const float CloseRange = 75f;
         private const float LandingBuffer = 125f;
@@ -105,6 +109,8 @@ namespace Spells
     // E — Heartseeker Strike. The cone channel is ExtraSpell1 (slot 0).
     public class PantheonE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -208,6 +214,8 @@ namespace Spells
     // R — Grand Skyfall. 2 second channel, then the fall spell (ExtraSpell2, slot 1).
     public class PantheonRJump : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         private Vector3 targetPos;
 
         public override SpellScriptMetadata MetaData { get; } = new()

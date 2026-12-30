@@ -11,6 +11,8 @@ namespace Spells
     // Q — Parrrley (physical dmg applying on-hit/crit + bonus gold & 50% mana refund on kill)
     public class Parley : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -61,6 +63,8 @@ namespace Spells
     // W — Remove Scurvy (cleanse all CC + heal)
     public class RemoveScurvy : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -95,6 +99,8 @@ namespace Spells
     // E — Raise Morale (passive AD/MS; active doubles for self & grants half to nearby allies for 7s)
     public class RaiseMorale : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -129,6 +135,8 @@ namespace Spells
     // R — Cannon Barrage (global 7s AoE magic waves + 25% slow)
     public class CannonBarrage : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.5f);
 
         public override SpellScriptMetadata MetaData { get; } = new()

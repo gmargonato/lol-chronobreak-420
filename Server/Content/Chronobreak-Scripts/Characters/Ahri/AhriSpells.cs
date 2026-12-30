@@ -174,6 +174,8 @@ namespace Spells
     // Magic damage out (40/65/90/115/140 + 0.35 AP), True damage back (40/65/90/115/140 + 0.35 AP).
     public class AhriOrbofDeception : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "AhriOrbMissile", Range: 880);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -363,6 +365,8 @@ namespace Spells
     // 3 orbiting fox-fires (40/65/90/115/140 + 0.4 AP); repeat hits on same target deal 30% damage.
     public class AhriFoxFire : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -433,6 +437,8 @@ namespace Spells
     // 60/90/120/150/180 + 0.35 AP magic dmg, 1/1.25/1.5/1.75/2s Charm, +20% Ahri magic/Q-true damage amp for 6s (Patch 4.20).
     public class AhriSeduce : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -510,6 +516,8 @@ namespace Spells
     // Up to 3 dashes within 10s, each firing up to 3 bolts (70/110/150 + 0.3 AP, prioritizing Champions).
     public class AhriTumble : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         public override SpellScriptMetadata MetaData { get; } = new()

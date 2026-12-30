@@ -10,6 +10,8 @@ namespace Spells
     // Q — Leap Strike. Coefficient is the AP ratio. Coefficient2 is bonus AD.
     public class JaxLeapStrike : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             // Jax still leaps at a spell-shielded target: the shield is broken when he lands.
@@ -48,6 +50,8 @@ namespace Spells
     // W — Empower. The next basic attack or Leap Strike deals bonus magic damage.
     public class JaxEmpowerTwo : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -65,6 +69,8 @@ namespace Spells
     // E — Counter Strike. First cast starts the dodge. Casting again ends it.
     public class JaxCounterStrike : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -127,6 +133,8 @@ namespace Spells
     // R — Grandmaster's Might. The every-third-hit passive lives on JaxPassive.
     public class JaxRelentlessAssault : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

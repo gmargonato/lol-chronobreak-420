@@ -66,6 +66,8 @@ namespace Spells
     // Q — Noxious Blast. Delayed AoE poison + MS burst when hitting an enemy champion.
     public class CassiopeiaNoxiousBlast : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -119,6 +121,8 @@ namespace Spells
     // W — Miasma. Expanding toxic cloud that continually poisons and slows enemies inside.
     public class CassiopeiaMiasma : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -175,6 +179,8 @@ namespace Spells
     // E — Twin Fang. Single-target nuke; resets CD to 0.5s vs poisoned, refunds mana on kill, heals at 75+ stacks.
     public class CassiopeiaTwinFang : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         private float Damage(int rank)
         {
             // 4.20 Twin Fang AP ratio is stored in Effect2Amount (0.40/0.45/0.50/0.55/0.60).
@@ -251,6 +257,8 @@ namespace Spells
     // R — Petrifying Gaze. Cone magic damage; stuns enemies facing Cassiopeia, slows enemies facing away.
     public class CassiopeiaPetrifyingGaze : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

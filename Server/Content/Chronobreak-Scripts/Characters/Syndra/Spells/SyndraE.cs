@@ -10,6 +10,8 @@ namespace Spells
 {
     public class SyndraE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         private const float ConeDistance = 700f;
         private const float SpherePushMaxDist = 1150f;
         private const float SphereHitHalfWidth = 90f;

@@ -10,6 +10,8 @@ namespace Spells
     // Q — Decrepify. Beatrice is a rooted minion that ticks the nearest enemy for 3 seconds.
     public class SwainDecrepify : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -46,6 +48,8 @@ namespace Spells
     // W — Nevermove. The snare lands after the warning delay.
     public class SwainShadowGrasp : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.875f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -99,6 +103,8 @@ namespace Spells
     // E — Torment. Effect1 is the total damage over 4 seconds. Effect2 is the damage amp.
     public class SwainTorment : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -120,6 +126,8 @@ namespace Spells
     // R — Ravenous Flock. Toggle the bird form on and off.
     public class SwainMetamorphism : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.SwainMetaHealTracker)), 700f);
 
         public override SpellScriptMetadata MetaData { get; } = new()

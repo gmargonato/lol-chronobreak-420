@@ -75,8 +75,6 @@ public partial class GenericBot
         private const float MinHealthForSmall = 0.30f;
         // During the clear, wait (hidden) for a camp that is back within this many seconds; skip it otherwise.
         private const float ClearWaitLimit = 30f;
-        // Leave the opener and go on with the clear if it still hasn't spawned by then.
-        private const float OpenerGiveUpTime = 150f;
         // Gold at which going home to shop starts to be worth it.
         private const float RecallGold = 1100f;
         // Evaluator: a switch away from the current choice needs to be this much better (no flip-flopping).
@@ -215,7 +213,7 @@ public partial class GenericBot
                 }
                 float back = SecondsUntilUp(camp, now);
                 bool isOpener = camp == _openerCamp && !_openerDone;
-                if (back <= ClearWaitLimit || (isOpener && now < OpenerGiveUpTime))
+                if (back <= ClearWaitLimit || (isOpener && !_openerDone && bot.Owner.Experience.Level == 1 && !AnyOuterTurretDown))
                 {
                     CurrentCamp = camp;
                     WaitHiddenNear(camp, $"clear: wait for {JungleCamps.Name(camp)} (up in {back:0}s)");
@@ -368,12 +366,18 @@ public partial class GenericBot
                 }
             }
 
-            // Contest live river Scuttle Crabs on Map 11 for vision and objective control.
+            // Contest live river Scuttle Crabs on Map 11 for vision and objective control — factoring in lane prio / threat [S14].
             foreach (var crab in JungleCamps.AllCamps().Where(c => JungleCamps.IsScuttle(c) && JungleCamps.IsUp(c)))
             {
                 float travel = TravelSeconds(crab.Position);
                 float hurt = hp < NeedHealth(crab) ? 1f : 0f;
-                float value = 1.05f + ObjectiveCampBonus(objectivePit, crab.Position) - travel / 40f - hurt;
+                float threatPenalty = bot.ThreatGrid.NetDangerAt(crab.Position) * 0.55f;
+                int alliesNear = Game.ObjectManager.GetAllChampions().Count(a => a.Team == bot.Owner.Team && a != bot.Owner
+                    && !a.Stats.IsDead && Vector2.Distance(a.Position, crab.Position) < 2200f);
+                int enemiesNearCrab = Game.ObjectManager.GetAllChampions().Count(e => e.Team != bot.Owner.Team
+                    && !e.Stats.IsDead && e.IsVisibleByTeam(bot.Owner.Team) && Vector2.Distance(e.Position, crab.Position) < 1600f);
+                float prioBonus = (alliesNear - enemiesNearCrab) * 0.18f;
+                float value = 1.05f + ObjectiveCampBonus(objectivePit, crab.Position) + prioBonus - travel / 40f - hurt - threatPenalty;
                 options.Add(new JungleOption(JungleChoice.Farm, value, "farm" + crab.CampIndex, $"farm Scuttle #{crab.CampIndex}", crab, null));
             }
 
@@ -729,7 +733,7 @@ public partial class GenericBot
             order.Add(JungleItemFor(bot.Owner.Model));
             order.Add(1001); // Boots of Speed
 
-            foreach (int id in RecommendedCoreItems(bot.Owner.Model))
+            foreach (int id in RecommendedCoreItems(bot.Owner))
             {
                 if (!order.Contains(id))
                 {
@@ -794,12 +798,12 @@ public partial class GenericBot
             return (roles, tags);
         }
 
-        /// <summary>The champion's recommended-build items beyond the "starting"/"consumables" blocks, so a jungler
-        /// still ends up with its normal core items after the jungle-specific opener.</summary>
-        private static List<int> RecommendedCoreItems(string championModel)
+        /// <summary>The champion's recommended-build items beyond the "starting"/"consumables" blocks, honoring
+        /// showIfSummonerSpell/hideIfSummonerSpell so junglers never pull lane-only boots/items.</summary>
+        private static List<int> RecommendedCoreItems(Champion champ)
         {
             var order = new List<int>();
-            string file = Path.Combine(ContentManager.ContentPath, "DATA", "Characters", championModel, "Recommended", $"{championModel}SR.json");
+            string file = Path.Combine(ContentManager.ContentPath, "DATA", "Characters", champ.Model, "Recommended", $"{champ.Model}SR.json");
             try
             {
                 if (File.Exists(file))
@@ -808,7 +812,7 @@ public partial class GenericBot
                     foreach (var block in json["blocks"] ?? new JArray())
                     {
                         string type = block.Value<string>("type") ?? "";
-                        if (type is "consumables" or "starting")
+                        if (type is "consumables" or "starting" or "startingjungle" || !MatchesRecommendedBlockSummoners(block, champ))
                         {
                             continue;
                         }

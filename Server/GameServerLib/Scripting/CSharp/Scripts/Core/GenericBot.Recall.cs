@@ -132,6 +132,17 @@ public partial class GenericBot
             _compromised.Add((pos, now + CompromisedLifetime));
         }
 
+        /// <summary>Starts the channel on the spot. For the one moment when hiding first costs more than being seen.</summary>
+        internal bool RecallHere()
+        {
+            if (Support.IsChampionRecalling(bot.Owner)) return true;
+            if (bot.EnemyChampions(1400f).Any() || bot.InEnemyTurretRange(bot.Owner.Position, 60f)
+                || !bot.IssueTeleportToBaseOrder()) return false;
+            _state = RecallState.Channeling;
+            bot.Doing("recall at once: base in danger");
+            return true;
+        }
+
         /// <summary>Remaining channel time in seconds (0 if not channeling).</summary>
         private float RemainingChannelSeconds()
         {
@@ -738,7 +749,7 @@ public partial class GenericBot
             // Personality caution can only add extra safety, never lower the floor.
             margin += bot._personality.Caution * 0.6f;
 
-            float score = 0f;
+            float score = -bot.ThreatGrid.NetDangerAt(c.Position) * 140f;
 
             // Hard disqualifier: inside enemy turret range or path crosses an enemy turret.
             if (IsUnderEnemyTurret(c.Position, threats.EnemyTurrets, 120f)) return -10000f;

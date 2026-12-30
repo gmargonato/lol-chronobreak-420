@@ -62,6 +62,8 @@ namespace Spells
     // Active: Launches KogMawQMis (975 range) dealing 80/130/180/230/280 + 0.5 AP magic dmg and shredding 12/16/20/24/28% Armor & MR for 4s.
     public class KogMawQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Range: 975, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.25f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -131,6 +133,8 @@ namespace Spells
     // For 8s: +130/150/170/190/210 attack range, basic attacks deal 2/3/4/5/6% (+1% per 100 AP) target max HP magic damage (max 100 vs monsters).
     public class KogMawBioArcaneBarrage : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,
@@ -173,6 +177,8 @@ namespace Spells
     // Launches KogMawVoidOozeMissile (1200 range) dealing 60/110/160/210/260 + 0.7 AP magic dmg and leaving a 4s trail slowing by 20/28/36/44/52%.
     public class KogMawVoidOoze : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         // Bots: the missile's own wind-up.
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.25f);
 
@@ -259,6 +265,8 @@ namespace Spells
     // Reveals non-stealthed enemies for 4s. Subsequent casts within 6s cost +40 mana up to 400 max.
     public class KogMawLivingArtillery : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.6f);
 
         public override SpellScriptMetadata MetaData { get; } = new()

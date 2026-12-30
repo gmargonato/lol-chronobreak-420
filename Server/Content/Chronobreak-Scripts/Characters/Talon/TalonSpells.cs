@@ -14,6 +14,8 @@ namespace Spells
     // Q — Noxian Diplomacy. The next basic attack deals bonus damage and starts a bleed.
     public class TalonNoxianDiplomacy : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -50,6 +52,8 @@ namespace Spells
     // W — Rake. Extra slot 1 goes out, extra slot 2 comes back.
     public class TalonRake : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "TalonRakeMissileOne", Range: 700);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -129,6 +133,8 @@ namespace Spells
     // E — Cutthroat. Blink behind the target, slow them, and amplify Talon's damage.
     public class TalonCutthroat : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -177,6 +183,8 @@ namespace Spells
     // R — Shadow Assault. Eight blades out, eight half-angle blades, eight return when stealth ends.
     public class TalonShadowAssault : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         private static readonly float[] OuterAngles = { 0f, 45f, 90f, 135f, 180f, -135f, -90f, -45f };
         private static readonly float[] HalfAngles = { 22.5f, 67.5f, 112.5f, 157.5f, -157.5f, -112.5f, -67.5f, -22.5f };
 

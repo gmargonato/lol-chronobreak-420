@@ -19,6 +19,8 @@ namespace Spells
     // Q — Starcall (travel-time-scaled AoE magic dmg + center 150% dmg & slow + W passive self-heal)
     public class SorakaQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.25f, Speed: 1750, Radius: 260);
 
         private const float MaxRange = 950f;
@@ -132,6 +134,8 @@ namespace Spells
     // W — Astral Infusion (10% max HP cost + ally heal; cannot cast below 5% HP)
     public class SorakaW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -168,6 +172,8 @@ namespace Spells
     // E — Equinox (AoE magic dmg + 1.5s silence zone, detonates rooting enemies inside)
     public class SorakaE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Radius: 260);
 
         private const float MaxRange = 875f;
@@ -218,6 +224,8 @@ namespace Spells
     // R — Wish (global ally heal, removes Grievous Wounds, +50% on targets below 40% HP)
     public class SorakaR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         private static readonly string[] GrievousBuffs =
         {
             "Internal_50MS", "GrievousWound", "ExecutionersCalling", "Morellonomicon", "FizzSeastonePassive",

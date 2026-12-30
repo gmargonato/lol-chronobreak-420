@@ -47,6 +47,8 @@ namespace Spells
     // 0.625s delay, 80/135/190/245/305 + 1.0 AP magic dmg, 1.0s knockup, 60% slow for 1.5s.
     public class Rupture : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.625f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -102,6 +104,8 @@ namespace Spells
     // Cone magic damage (75/125/175/225/275 + 0.7 AP) and silence (1.5/1.75/2/2.25/2.5s).
     public class FeralScream : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -141,6 +145,8 @@ namespace Spells
     // Launches VorpalSpikesMissle..VorpalSpikesMissle6 on basic attacks (width scales with Feast stacks).
     public class VorpalSpikes : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,
@@ -197,6 +203,8 @@ namespace Spells
     // Patch 4.20: Killing a minion/monster refunds 50% of cooldown and 50% of mana cost.
     public class Feast : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

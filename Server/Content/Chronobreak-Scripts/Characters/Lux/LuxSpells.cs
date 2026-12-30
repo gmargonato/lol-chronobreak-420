@@ -116,6 +116,10 @@ namespace Spells
     // Hits up to 2 targets: 1st takes 60/110/160/210/260 (+0.7 AP) magic dmg + 2s root; 2nd takes 50% dmg & 50% root.
     public class LuxLightBinding : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Pierces: 1);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -204,6 +208,8 @@ namespace Spells
     // Boomerang wand shielding Lux and allied champions out & back for 80/105/130/155/180 (+0.35 AP) for 3s.
     public class LuxPrismaticWave : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         public override bool? BotHelpsAllies => true;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -301,6 +307,10 @@ namespace Spells
     // 60/105/150/195/240 (+0.6 AP) magic dmg + Illumination.
     public class LuxLightStrikeKugel : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect2Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         // Bots: the sphere flies at the missile's speed before the zone is there.
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1300, Range: 1100);
 
@@ -349,6 +359,10 @@ namespace Spells
     // 0.5s delay 3340-range beam dealing 300/400/500 (+0.75 AP) magic damage. Triggers & refreshes Illumination.
     public class LuxMaliceCannon : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 3)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 0.5f, Range: 2500, Radius: 95);
 
         public override SpellScriptMetadata MetaData { get; } = new()

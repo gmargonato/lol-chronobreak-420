@@ -11,6 +11,8 @@ namespace Spells
     // Damage scales linearly from 12.5% (at 0s) to 100% (at 3s) of 625/875/1125 (+2.5 AP).
     public class AbsoluteZero : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

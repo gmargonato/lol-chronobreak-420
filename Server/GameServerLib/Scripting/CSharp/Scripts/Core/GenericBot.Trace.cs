@@ -3,6 +3,7 @@ using System.Linq;
 using GameServerCore.Enums;
 using System.Numerics;
 using Chronobreak.GameServer.GameObjects;
+using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using log4net;
 
 namespace Chronobreak.GameServer.Scripting.CSharp;
@@ -21,7 +22,6 @@ public partial class GenericBot
 
     private bool _profileLogged;
     private float _nextTrace;
-    private Mode _tracedMode = Mode.Idle;
     private string _activity = "";
     private Vector2 _lastTracePos;
     private float _stuckSince = -1f;
@@ -60,6 +60,45 @@ public partial class GenericBot
         }
     }
 
+    /// <summary>Optional test-harness listener for live spell cast telemetry (null in production).</summary>
+    internal static event Action<Champion, int, string, string, string>? OnTraceCast;
+
+    /// <summary>Trace-only record of why a bot cast a spell (offense, recast, defence, ally, macro).</summary>
+    private void TraceCast(int slot, string? spellName, string reason, string target = "")
+    {
+        LastCastReason = reason;
+        LastCastSlot = slot;
+        LastCastSpell = spellName ?? "";
+        OnTraceCast?.Invoke(Owner, slot, LastCastSpell, reason, target);
+        if (Tracing)
+        {
+            string suffix = string.IsNullOrEmpty(target) ? "" : $" target {target}";
+            _trace.Info($"[{Game.Time.GameTime / 1000f,7:0.0}s] {TraceName} CAST reason={reason} slot={slot} spell={spellName ?? "-"}{suffix}");
+        }
+    }
+
+    internal string LastCastReason { get; private set; } = "";
+    internal int LastCastSlot { get; private set; } = -1;
+    internal string LastCastSpell { get; private set; } = "";
+    internal int ModeFlips { get; private set; }
+    internal int DecisionTicks { get; private set; }
+    internal double TotalDecisionMs { get; private set; }
+
+    private Mode _lastCountedMode = Mode.Idle;
+
+    internal void RecordDecisionCost(double elapsedMs)
+    {
+        DecisionTicks++;
+        TotalDecisionMs += elapsedMs;
+        BotDecisions.DecisionTicks++;
+        BotDecisions.DecisionMs += elapsedMs;
+        if (_mode != _lastCountedMode)
+        {
+            ModeFlips++;
+            _lastCountedMode = _mode;
+        }
+    }
+
     /// <summary>Called once per decision tick (after the decision), logs mode changes and a periodic status line.</summary>
     private void TraceTick(float now)
     {
@@ -72,12 +111,8 @@ public partial class GenericBot
             TraceEvent($"id {Owner.NetId} role {Owner.BotRole} profile {_profile} skill {_skill} kit {Kit.Style}");
             _profileLogged = true;
         }
-        if (_mode != _tracedMode)
-        {
-            TraceEvent($"mode {_tracedMode} -> {_mode}");
-            _tracedMode = _mode;
-        }
-        if (now < _nextTrace)
+        // Purchases, casts and decisions are logged when they happen; the old status line is for debugging only.
+        if (!BotDecisions.StatusLines || now < _nextTrace)
         {
             return;
         }

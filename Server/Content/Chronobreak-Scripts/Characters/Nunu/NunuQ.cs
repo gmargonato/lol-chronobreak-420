@@ -10,6 +10,8 @@ namespace Spells
     // "Well Fed" monster-family bonuses (Consume.ini Effect3-6).
     public class Consume : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

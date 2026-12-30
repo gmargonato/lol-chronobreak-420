@@ -10,6 +10,8 @@ namespace Spells
 {
     public class KatarinaR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         private const float LotusRadius = 550f;
         private const float TickInterval = 0.25f;
         private const int TotalTicks = 10;

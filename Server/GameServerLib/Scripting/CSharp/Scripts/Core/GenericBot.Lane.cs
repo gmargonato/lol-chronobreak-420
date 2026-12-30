@@ -198,7 +198,7 @@ public partial class GenericBot
                     }
                     float spellEta = 0.25f + Vector2.Distance(bot.Owner.Position, m.Position) * travel;
                     float hpAtSpell = bot._navigation.PredictHealth(m, spellEta);
-                    if (hpAtSpell <= 0 || hpAtSpell > bot._navigation.SpellDamage(m, raw, DamageType.DAMAGE_TYPE_MAGICAL) * 0.9f)
+                    if (hpAtSpell <= 0 || hpAtSpell > Navigation.SpellDamage(bot.Owner, m, raw, DamageType.DAMAGE_TYPE_MAGICAL) * 0.9f)
                     {
                         continue;
                     }
@@ -431,8 +431,8 @@ public partial class GenericBot
             // The lane opponent is dead, or was in lane and has not been seen for a while (roaming / recalling).
             // Before it ever showed up (game start), it is not "missing".
             var opponent = OpposingLaner();
-            // Nobody has shown up to contest the lane: take the free turret pressure.
-            if (now > 100f && lane.Enemies.Count == 0 && lane.EnemyMinions.Count > 0
+            // Nobody has shown up to contest the lane once waves are established: take the free turret pressure.
+            if (lane.AllyMinions.Count >= 3 && lane.Enemies.Count == 0 && lane.EnemyMinions.Count > 0
                 && (opponent is null || !bot._memory.Sightings.ContainsKey(opponent)))
             {
                 return WaveIntent.SlowPush;
@@ -449,6 +449,22 @@ public partial class GenericBot
                 return WaveIntent.FastPush;
             }
 
+            // Once the map is open a wave is worth having on their side: whoever owns it pushes it out and then has time.
+            // (How far up to follow it is the order's business.)
+            if (bot._order is { Job: TeamJob.Lane or TeamJob.Split or TeamJob.Cover or TeamJob.Take } push && (push.Push || push.Job == TeamJob.Take || !bot.InLaningPhase) && lane.EnemyMinions.Count > 0
+                && HealthRatio(bot.Owner) > 0.4f && bot._trading.Danger < BotSettings.Current.DangerLimit && bot._trading.Stance is not LaneStance.Flee)
+            {
+                return WaveIntent.FastPush;
+            }
+
+            // Push to win the XP-based Level 2 or Level 6 race when safe [S11].
+            if ((bot.NearPowerSpikeLevel(2) || bot.NearPowerSpikeLevel(6))
+                && bot._trading.Stance is not (LaneStance.Flee or LaneStance.Passive)
+                && bot._trading.Danger < 0.45f
+                && lane.EnemyMinions.Count > 0)
+            {
+                return WaveIntent.FastPush;
+            }
             if (bot._trading.Stance is LaneStance.Passive)
             {
                 return WaveIntent.Freeze;
@@ -752,7 +768,7 @@ public partial class GenericBot
         {
             var lane = bot._lane!;
             float meeting = lane.TotalLength / 2f;
-            float waypoint = now < Game.Map.LevelScript.InitialSpawnTime + 20f ? Math.Min(meeting, lane.AllyTurretProgress + 700f) : meeting;
+            float waypoint = bot.InLaningPhase && now < Game.Map.LevelScript.InitialSpawnTime + 20f ? Math.Min(meeting, lane.AllyTurretProgress + 700f) : meeting;
             Vector2 spot = PointAt(lane, waypoint);
             if (bot.Owner.BotRole == BotRole.Support)
             {

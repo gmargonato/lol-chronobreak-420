@@ -687,7 +687,8 @@ public partial class Spell : IEventSource
         {
             if (target == null || target == Caster || targetingType != TargetingType.Target
                 || fireWithoutCasting || (!IsVisibleSpell && !isAutoAttackOrOverride)
-                || flags.HasFlag(SpellDataFlags.AffectUntargetable))
+                || flags.HasFlag(SpellDataFlags.AffectUntargetable)
+                || (flags.HasFlag(SpellDataFlags.AffectTurrets) && target is BaseTurret && target.Team == Caster.Team))
             {
                 return true;
             }
@@ -1598,7 +1599,9 @@ public partial class Spell : IEventSource
                 (!useFlags.HasFlag(SpellDataFlags.NotAffectZombie) || target.Stats.IsZombie)
             ) &&
             (useFlags.HasFlag(SpellDataFlags.AffectDead) || !target.Stats.IsDead) &&
-            (useFlags.HasFlag(SpellDataFlags.AffectUntargetable) || target.Status.HasFlag(StatusFlags.Targetable));
+            (useFlags.HasFlag(SpellDataFlags.AffectUntargetable)
+                || target.Status.HasFlag(StatusFlags.Targetable)
+                || (useFlags.HasFlag(SpellDataFlags.AffectTurrets) && target is BaseTurret && self.Team == target.Team));
     }
 
     internal void OnMissileUpdate(SpellMissile missile)

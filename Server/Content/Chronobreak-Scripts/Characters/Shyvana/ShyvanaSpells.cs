@@ -143,6 +143,8 @@ namespace Spells
     // ---------------- Q: Twin Bite (Human & Dragon) ----------------
     public class ShyvanaDoubleAttack : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -173,6 +175,8 @@ namespace Spells
     // ---------------- W: Burnout (Human & Dragon) ----------------
     public class ShyvanaImmolationAura : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         private static readonly float[] MoveSpeedPct = { 0.30f, 0.35f, 0.40f, 0.45f, 0.50f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -208,6 +212,8 @@ namespace Spells
     // ---------------- E: Flame Breath (Human) ----------------
     public class ShyvanaFireball : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -322,6 +328,8 @@ namespace Spells
     // ---------------- R: form swap (custom) ----------------
     public class ShyvanaTransformCast : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

@@ -88,6 +88,8 @@ namespace Spells
     // ---------------- Q: Acid Hunter ----------------
     public class UrgotHeatseekingMissile : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "UrgotHeatseekingLineMissile", Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.175f);
 
         private const float LockOnCursorRadius = 350f;
@@ -182,6 +184,8 @@ namespace Spells
     // ---------------- W: Terror Capacitor ----------------
     public class UrgotTerrorCapacitorActive2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line,
             Range: 600, Radius: 150, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant);
 
@@ -212,6 +216,8 @@ namespace Spells
     // ---------------- E: Noxian Corrosive Charge ----------------
     public class UrgotPlasmaGrenade : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1750, Range: 900, Radius: 250);
 
         private static readonly float[] TotalBaseDamage = { 75f, 130f, 185f, 240f, 295f };
@@ -277,6 +283,8 @@ namespace Spells
     // ---------------- R: Harpoon (custom) ----------------
     public class UrgotSwap2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public const float Range = 1400f;
         private const int HarpoonSlot = 6; // ExtraSpell7 = RumbleGrenadeMissile
 

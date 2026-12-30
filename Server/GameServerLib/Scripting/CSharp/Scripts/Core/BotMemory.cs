@@ -24,6 +24,7 @@ internal sealed class BotMemory
         internal bool Continuous, Attacking, Ganking;
         internal SpellState[] States = new SpellState[6];
         internal Evidence Pressure, Approach;
+        internal float VisibleSince;
     }
 
     private readonly Dictionary<Champion, Opponent> _opponents = [];
@@ -41,6 +42,7 @@ internal sealed class BotMemory
         if (!_opponents.TryGetValue(enemy, out var history)) _opponents.Add(enemy, history = new());
         bool continuous = history.Continuous && Sightings.TryGetValue(enemy, out var previous)
             && now - previous.Time <= 1.1f;
+        if (!continuous) history.VisibleSince = now;
         Sightings[enemy] = (enemy.Position, now);
         bool attacking = enemy.TargetUnit == owner;
         bool gank = (enemy.BotRole == BotRole.Jungle || GenericBot.HasSmite(enemy))
@@ -70,6 +72,10 @@ internal sealed class BotMemory
             history.States[i] = spell.State;
         }
     }
+
+    /// <summary>Seconds this enemy has been in sight without a break (0: not in sight).</summary>
+    internal float VisibleFor(Champion enemy, float now) =>
+        _opponents.TryGetValue(enemy, out var history) && history.Continuous ? now - history.VisibleSince : 0f;
 
     internal float ApproachRisk(Vector2 spot, float now)
     {

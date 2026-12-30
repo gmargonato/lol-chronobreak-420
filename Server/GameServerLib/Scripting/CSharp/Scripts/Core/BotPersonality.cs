@@ -67,10 +67,15 @@ internal static class BotMatch
 {
     internal static int Seed { get; private set; }
 
+    /// <summary>BOT_CHAOS=0: every bot plays the same even-tempered, expert game. For logic tests.</summary>
+    internal static bool Chaos { get; private set; } = true;
+
     internal static void Begin()
     {
         ObjectiveSchedule.Reset();
+        BotDecisions.Reset();
         BotSettings.Load();
+        Chaos = Environment.GetEnvironmentVariable("BOT_CHAOS") != "0";
         var value = Environment.GetEnvironmentVariable("BOT_MATCH_SEED");
         Seed = value == null ? Random.Shared.Next() : int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
         Chronobreak.GameServer.Logging.LoggerProvider.GetLogger().Info($"Bot match seed {Seed}");

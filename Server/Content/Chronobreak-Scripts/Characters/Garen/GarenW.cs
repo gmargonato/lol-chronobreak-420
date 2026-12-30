@@ -20,6 +20,8 @@ namespace Spells
     // from Spell.Data.
     public class GarenW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         private const float ActiveTenacity = 0.30f;
 
         public override SpellScriptMetadata MetaData { get; } = new()

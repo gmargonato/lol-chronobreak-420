@@ -167,6 +167,8 @@ namespace Spells
     // ---------------- Q: Command: Attack ----------------
     public class OrianaIzunaCommand : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1200, Range: 825, Radius: 175);
 
         private static readonly float[] BaseDamage = { 60f, 90f, 120f, 150f, 180f };
@@ -212,6 +214,8 @@ namespace Spells
     // ---------------- W: Command: Dissonance ----------------
     public class OrianaDissonanceCommand : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override bool? BotWantsCast(AttackableUnit target) => OriannaKit.BallReaches(owner, target, 240f);
         // A poke is over before the ball arrives, so follow up whenever it has come to rest on a champion.
         public override bool BotKeepUp => GetGameTime() - OriannaKit.For(owner).LastSent > 0.6f
@@ -261,6 +265,8 @@ namespace Spells
     // ---------------- E: Command: Protect ----------------
     public class OrianaRedactCommand : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         // Bots: don't call the ball back from an enemy champion while W is ready to use there, unless she is in danger.
         public override bool? BotWantsCast(AttackableUnit target)
         {
@@ -319,6 +325,8 @@ namespace Spells
     // ---------------- R: Command: Shockwave ----------------
     public class OrianaDetonateCommand : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         // The pull lands half a second later, so leave a margin.
         public override bool? BotWantsCast(AttackableUnit target) => target is Champion && OriannaKit.BallReaches(owner, target, 330f);
 

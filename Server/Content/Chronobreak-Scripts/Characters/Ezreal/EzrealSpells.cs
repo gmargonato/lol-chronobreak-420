@@ -38,6 +38,8 @@ namespace Spells
     // Q — Mystic Shot. ExtraSpell1 (slot 0) is the line missile.
     public class EzrealMysticShot : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.25f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -112,6 +114,8 @@ namespace Spells
     // W — Essence Flux. ExtraSpell3 is slot 2. Allied champions gain attack speed; enemy champions are damaged.
     public class EzrealEssenceFlux : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         // Bots: the missile's own wind-up.
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.25f);
 
@@ -165,6 +169,8 @@ namespace Spells
     // E — Arcane Shift. Blink, then ExtraSpell2 (slot 1) at the nearest visible enemy.
     public class EzrealArcaneShift : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -229,6 +235,8 @@ namespace Spells
     // R — Trueshot Barrage. CastType 3, so this class is the missile.
     public class EzrealTrueshotBarrage : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         int hits;
 
         public override SpellScriptMetadata MetaData { get; } = new()

@@ -39,6 +39,8 @@ namespace Spells
     // ---------------- Q: Transfusion ----------------
     public class VladimirTransfusion : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         private static readonly float[] BaseDamage = { 90f, 125f, 160f, 195f, 230f };
         private static readonly float[] BaseHeal = { 15f, 25f, 35f, 45f, 55f };
 
@@ -76,6 +78,8 @@ namespace Spells
     // ---------------- W: Sanguine Pool ----------------
     public class VladimirSanguinePool : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Untargetable;
         private static readonly float[] TotalBaseDamage = { 80f, 135f, 190f, 245f, 300f };
         private const float PoolDuration = 2.0f;
 
@@ -102,6 +106,8 @@ namespace Spells
     // ---------------- E: Tides of Blood ----------------
     public class VladimirTidesofBlood : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         private static readonly float[] BaseDamage = { 60f, 85f, 110f, 135f, 160f };
         private static readonly float[] BaseHpCost = { 30f, 40f, 50f, 60f, 70f };
         private const float Radius = 610f;
@@ -154,6 +160,8 @@ namespace Spells
     // ---------------- R: Hemoplague ----------------
     public class VladimirHemoplague : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         private static readonly float[] PopDamage = { 150f, 250f, 350f };
         private const float Radius = 375f;
         private const float Duration = 5f;

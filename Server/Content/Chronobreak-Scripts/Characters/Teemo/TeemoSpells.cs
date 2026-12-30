@@ -11,6 +11,8 @@ namespace Spells
     // Q — Blinding Dart. Missile comes from the spell data.
     public class BlindingDart : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -33,6 +35,8 @@ namespace Spells
     // W — Move Quick. Passive haste is TeemoMoveQuickSpeed; this cast is the active burst.
     public class MoveQuick : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -54,6 +58,8 @@ namespace Spells
     // E — Toxic Shot. Passive: learning it keeps the on-hit aura up. The slot is sealed.
     public class ToxicShot : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override bool? BotWantsCast(AttackableUnit target) => false; // passive
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -95,6 +101,8 @@ namespace Spells
     // R — Noxious Trap. Ammo recharge is spell data (MaxAmmo / AmmoRechargeTime); the cast places a mushroom.
     public class BantamTrap : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

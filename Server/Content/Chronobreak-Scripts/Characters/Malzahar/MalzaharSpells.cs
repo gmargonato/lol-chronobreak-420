@@ -15,6 +15,8 @@ namespace Spells
     // Q — Call of the Void
     public class AlZaharCalloftheVoid : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         private const float PortalHalfSpread = 200f;
         private const float PortalDelay = 0.5f;
 
@@ -117,6 +119,8 @@ namespace Spells
     // W — Null Zone
     public class AlZaharNullZone : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         private const float ZoneRadius = 240f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -157,6 +161,8 @@ namespace Spells
     // E — Malefic Visions
     public class AlZaharMaleficVisions : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -184,6 +190,8 @@ namespace Spells
     // R — Nether Grasp
     public class AlZaharNetherGrasp : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         private const float ChannelSeconds = 2.5f;
         private const int TotalTicks = 5;
         private const float TickInterval = 0.5f;

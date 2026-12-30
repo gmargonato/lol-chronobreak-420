@@ -510,12 +510,13 @@ public static partial class Functions
 
     public static void IncFlatGoldPer10Mod(AttackableUnit target, float delta)
     {
-        target.Stats.GoldPerSecond.IncFlatBonus(delta * 0.1f);
+        // GoldPerSecond is stored as gold per millisecond (matching Champion.cs and BotBuffConfig.cs).
+        target.Stats.GoldPerSecond.IncFlatBonus(delta / 10000f);
     }
 
     public static void IncPermanentFlatGoldPer10Mod(AttackableUnit target, float delta)
     {
-        target.Stats.GoldPerSecond.IncFlatBonusPerm(delta * 0.1f);
+        target.Stats.GoldPerSecond.IncFlatBonusPerm(delta / 10000f);
     }
 
     [BBFunc]

@@ -20,6 +20,8 @@ namespace Spells
     // Q — Siphoning Strike
     public class NasusQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         // Bots: never as a defensive button, and not again while it is loaded (the cooldown only starts on the hit).
         public override bool? BotWantsCast(AttackableUnit target) => 
             target == owner || HasBuff(owner, nameof(Buffs.NasusQ)) ? false : null;
@@ -54,6 +56,8 @@ namespace Spells
     // W — Wither
     public class NasusW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -82,6 +86,8 @@ namespace Spells
     // E — Spirit Fire
     public class NasusE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         private const float MaxRange = 650f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -142,6 +148,8 @@ namespace Spells
     // R — Fury of the Sands
     public class NasusR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

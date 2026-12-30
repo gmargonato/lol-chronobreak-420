@@ -842,7 +842,7 @@ internal sealed class World
     // ---- repeatable random ----
 
     // The engine and scripts keep their generators in readonly statics, which reflection refuses to set.
-    private static void SeedRandom(int seed)
+    public static void SeedRandom(int seed)
     {
         var engine = typeof(Game).Assembly;
         Seed(typeof(Random), "<Shared>k__BackingField", new Random(seed));

@@ -11,6 +11,8 @@ namespace Spells
     // Q — Resolute Smite (AoE magic dmg + slow)
     public class GalioResoluteSmite : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -47,6 +49,8 @@ namespace Spells
     // W — Bulwark (ally/self Armor & MR buff; Galio heals on hits taken, -20% per consecutive hit)
     public class GalioBulwark : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -68,6 +72,8 @@ namespace Spells
     // E — Righteous Gust (line magic damage + 5s directional ally haste trail)
     public class GalioRighteousGust : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -133,6 +139,8 @@ namespace Spells
     // R — Idol of Durand (2s channel AoE taunt + 50% DR; detonates for magic dmg + 5% per hit up to +40%)
     public class GalioIdolOfDurand : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             ChannelDuration = 2f,

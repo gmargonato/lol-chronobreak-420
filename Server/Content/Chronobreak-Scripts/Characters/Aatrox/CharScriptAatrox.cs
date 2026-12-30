@@ -126,6 +126,11 @@ namespace CharScripts
 {
     public class CharScriptAatrox : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 0, 3];    // E slow -> Q knockup -> R; W stance handled separately
+        public override int[]? BotSkillOrder => [2, 0, 1];      // Max E -> Q -> W
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.25f;
         private bool alternateUltimateAttack;
         private EffectEmitter? weapon;
         private EffectEmitter? glow;

@@ -93,6 +93,8 @@ namespace Spells
     // ---------------- Q: Cull the Meek ----------------
     public class RenektonCleave : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         private static readonly float[] NormalBase = { 60f, 90f, 120f, 150f, 180f };
         private static readonly float[] FuryBase = { 90f, 135f, 180f, 225f, 270f };
         private static readonly float[] NormalHealCap = { 50f, 75f, 100f, 125f, 150f };
@@ -156,6 +158,8 @@ namespace Spells
     // ---------------- W: Ruthless Predator ----------------
     public class RenektonPreExecute : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -189,6 +193,8 @@ namespace Spells
     // ---------------- E1: Slice ----------------
     public class RenektonSliceAndDice : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         private static readonly float[] BaseDamage = { 30f, 60f, 90f, 120f, 150f };
@@ -312,6 +318,8 @@ namespace Spells
     // ---------------- R: Dominus ----------------
     public class RenektonReignOfTheTyrant : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         private static readonly float[] BonusHp = { 200f, 400f, 800f };
         private static readonly float[] AuraDps = { 30f, 60f, 120f };
 

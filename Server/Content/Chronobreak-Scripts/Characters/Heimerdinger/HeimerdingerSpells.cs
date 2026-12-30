@@ -274,6 +274,8 @@ namespace Spells
     // Q — H-28G Evolution Turret (or UPGRADE!!! H-28Q Apex Turret).
     public class HeimerdingerQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -352,6 +354,8 @@ namespace Spells
     // W — Hextech Micro-Rockets (or UPGRADE!!! Hextech Rocket Swarm: 4 waves of 5 rockets).
     public class HeimerdingerW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             DoesntBreakShields = true, // the rockets do when landing
@@ -384,6 +388,8 @@ namespace Spells
     // E — CH-2 Electron Storm Grenade (or UPGRADE!!! CH-3X Lightning Grenade: 3 bounces).
     public class HeimerdingerE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1200);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -418,6 +424,8 @@ namespace Spells
     // R — UPGRADE!!! Empowers next Q, W, or E (free mana); recast to cancel.
     public class HeimerdingerR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

@@ -2,6 +2,8 @@ namespace Spells
 {
     public class DravenRCast : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = true };
         public override void SelfExecute()
         {

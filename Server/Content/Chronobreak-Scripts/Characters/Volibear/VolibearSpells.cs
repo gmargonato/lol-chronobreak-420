@@ -40,6 +40,8 @@ namespace Spells
     // next AA deals 30/60/90/120/150 bonus physical dmg and flings target behind Volibear.
     public class VolibearQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -84,6 +86,8 @@ namespace Spells
     // Active (at 3 stacks): bites for 80/125/170/215/260 (+15% bonus HP) physical dmg, +1% per 1% target missing HP.
     public class VolibearW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -124,6 +128,8 @@ namespace Spells
     // AoE 60/105/150/195/240 (+0.6 AP) magic dmg + 30/35/40/45/50% slow for 3s + fears non-champions for 3s.
     public class VolibearE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -170,6 +176,8 @@ namespace Spells
     // 12s basic attacks deal 75/115/155 (+0.3 AP) bonus magic dmg and chain to up to 4 nearby enemies.
     public class VolibearR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

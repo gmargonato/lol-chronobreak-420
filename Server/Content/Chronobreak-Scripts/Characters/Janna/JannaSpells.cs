@@ -40,6 +40,10 @@ namespace Spells
     // Knockup: 0.5s + 0.25s per sec charged (up to 1.25s). Range: 1100 * (1 + 0.20 * sec) (up to 1760).
     public class HowlingGale : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         // Bots: charge briefly, then let it go. Without charge it travels 1100.
         public override float BotRange => 1000f;
         public override bool? BotWantsCast(AttackableUnit target) => HasBuff(owner, nameof(Buffs.HowlingGale)) ? true : null;
@@ -126,6 +130,10 @@ namespace Spells
     // Active: 60/115/170/225/280 (+0.50 AP) magic damage + 24/28/32/36/40% (+0.06% per AP, cap 80%) slow for 3s.
     public class SowTheWind : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect2Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -158,6 +166,8 @@ namespace Spells
     // Shields an allied Champion or Turret for 5s: 80/120/160/200/240 (+0.70 AP) shield + 14/23/32/41/50 (+0.10 AP) AD.
     public class EyeOfTheStorm : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -186,6 +196,8 @@ namespace Spells
     // Instant knockback to enemies within 725 range + 3s channel healing allies for 100/150/200 (+0.60 AP) HP/s.
     public class ReapTheWhirlwind : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Peel;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

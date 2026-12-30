@@ -14,6 +14,8 @@ namespace Spells
     // Q — Baleful Strike
     public class VeigarBalefulStrike : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -65,6 +67,8 @@ namespace Spells
     // W — Dark Matter
     public class VeigarDarkMatter : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 1.2f);
 
         private const float FallDelay = 1.2f;
@@ -105,6 +109,8 @@ namespace Spells
     // E — Event Horizon (Patch 4.20: instant 3s circular cage stunning enemies crossing perimeter)
     public class VeigarEventHorizon : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         private const float CageRadius = 350f;
         private const float CageDuration = 3.0f;
 
@@ -142,6 +148,8 @@ namespace Spells
     // R — Primordial Burst
     public class VeigarPrimordialBurst : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

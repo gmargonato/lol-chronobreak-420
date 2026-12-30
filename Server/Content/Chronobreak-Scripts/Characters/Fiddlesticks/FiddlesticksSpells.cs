@@ -10,6 +10,8 @@ namespace Spells
     // Q — Terrify. Effect2 is the fear duration. Effect1 is unused by the 4.20 tooltip.
     public class Terrify : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -27,6 +29,8 @@ namespace Spells
     // W — Drain. The channel itself is ExtraSpell1 (DrainChannel).
     public class Drain : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -118,6 +122,8 @@ namespace Spells
     // E — Dark Wind. ExtraSpell2 is the bounce missile (slot 1).
     public class FiddlesticksDarkWind : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -197,6 +203,8 @@ namespace Spells
     // R — Crowstorm. 1.5 second channel, then blink. Effect1 is damage per second.
     public class Crowstorm : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             ChannelDuration = 1.5f,

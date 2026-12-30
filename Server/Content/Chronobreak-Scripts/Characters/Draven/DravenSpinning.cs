@@ -198,6 +198,8 @@ namespace Spells
 
     public class DravenSpinning : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override void SelfExecute()
         {
             var state = Draven.AxeStates.For(owner);

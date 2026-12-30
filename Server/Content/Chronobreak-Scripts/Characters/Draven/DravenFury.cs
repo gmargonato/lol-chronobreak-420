@@ -5,6 +5,8 @@ namespace Spells
 {
     public class DravenFury : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         private static readonly float[] AttackSpeed = { 0.20f, 0.25f, 0.30f, 0.35f, 0.40f };
         private static readonly float[] MoveSpeed = { 0.40f, 0.45f, 0.50f, 0.55f, 0.60f };
 

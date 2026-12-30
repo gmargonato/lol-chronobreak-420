@@ -69,6 +69,8 @@ namespace Spells
     // Detonation (recast or max range): 60/90/120/150/180 (+0.5 AP) magic damage + 1s stun + Chilled for 3s.
     public class FlashFrost : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         // Bots: the missile's own wind-up.
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.25f);
 
@@ -142,6 +144,8 @@ namespace Spells
     // Summons a 400/500/600/700/800 unit wide impassable wall of ice (4/5/6/7/8 blocks) for 5s.
     public class Crystallize : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         private static readonly int[] WallSegments = { 4, 5, 6, 7, 8 };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -191,6 +195,8 @@ namespace Spells
     // 55/85/115/145/175 (+0.5 AP) magic damage, doubled (2x) vs Chilled targets.
     public class Frostbite : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -224,6 +230,8 @@ namespace Spells
     // Cancels if out of mana, >1200 units away, or CC'd.
     public class GlacialStorm : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.GlacialStorm)), 400f);
 
         public override SpellScriptMetadata MetaData { get; } = new()

@@ -9,6 +9,8 @@ namespace Spells
 {
     public class VelkozR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override float BotRange => 1350f;
 
         private const float BeamLength = 1550f;

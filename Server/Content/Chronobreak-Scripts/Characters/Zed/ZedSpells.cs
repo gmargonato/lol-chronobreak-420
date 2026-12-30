@@ -11,6 +11,8 @@ namespace Spells
     // ZedShurikenMisThree exists as data but is not an extra slot, so the R shadow reuses MisTwo.
     public class ZedShuriken : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "ZedShurikenMisOne");
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -52,6 +54,8 @@ namespace Spells
     // E — Shadow Slash. ExtraSpell3 repeats it from each living shadow.
     public class ZedPBAOEDummy : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             // Slash breaks spell shields itself, before its damage.
@@ -90,6 +94,8 @@ namespace Spells
     // W — Living Shadow. The missile is ExtraSpell5. Arrival spawns the shadow; a fallback covers a missile that never ends.
     public class ZedShadowDash : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -144,6 +150,8 @@ namespace Spells
     // R — Death Mark.
     public class ZedUlt : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Untargetable | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -195,6 +203,8 @@ namespace Spells
     // ExtraSpell6 — swap with the R shadow.
     public class ZedR2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,

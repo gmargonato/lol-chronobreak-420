@@ -69,6 +69,8 @@ namespace Spells
     // ---------------- Q: Three Talon Strike ----------------
     public class XenZhaoComboTarget : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -105,6 +107,8 @@ namespace Spells
     // ---------------- W: Battle Cry ----------------
     public class XenZhaoBattleCry : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         private static readonly float[] AttackSpeedBonus = { 0.40f, 0.50f, 0.60f, 0.70f, 0.80f };
         private const float Duration = 5f;
 
@@ -125,6 +129,8 @@ namespace Spells
     // ---------------- E: Audacious Charge ----------------
     public class XenZhaoSweep : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         private static readonly float[] BaseDamage = { 70f, 105f, 140f, 175f, 210f };
         private static readonly float[] SlowPct = { 0.25f, 0.30f, 0.35f, 0.40f, 0.45f };
         private const float AoERadius = 250f;
@@ -187,6 +193,8 @@ namespace Spells
     // ---------------- R: Crescent Sweep ----------------
     public class XenZhaoParry : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         private static readonly float[] BaseDamage = { 75f, 175f, 275f };
         private static readonly float[] ResistsPerChamp = { 15f, 20f, 25f };
         private const float SweepRadius = 500f;

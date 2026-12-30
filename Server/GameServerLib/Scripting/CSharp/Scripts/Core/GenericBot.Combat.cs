@@ -31,45 +31,32 @@ public partial class GenericBot
 
         internal Champion? PickChampionTarget(List<Champion> enemiesNear)
         {
-            if (enemiesNear.Count == 0)
+            // Whoever it already fights is kept down to a lower margin than a fight it has yet to start.
+            Champion? sticky = bot.Owner.TargetUnit as Champion;
+            float maxChase = bot.Owner.GetTotalAttackRange() + bot.Style.ChaseReach + 350f;
+            foreach (var target in enemiesNear
+                .Select(c => (Champ: c, Score: bot.ScoreTargetUnified(c, sticky, maxChase, bot.EnemyTurretCovering(c.Position) is { } t && !bot.TurretIsTanked(t))))
+                .Where(x => x.Score > 0f).OrderByDescending(x => x.Score).Take(3).Select(x => x.Champ))
             {
-                return null;
+                var fight = bot.Estimate(target);
+                // Close enough to hit, healthy and in no danger: an even fight is taken, and one we outnumber too.
+                float start = FightEstimate.StartAt;
+                if (fight.Die >= FightEstimate.Never && HealthRatio(bot.Owner) >= 0.6f
+                    && Vector2.Distance(target.Position, bot.Owner.Position) < Math.Max(500f, bot.Owner.GetTotalAttackRange() + 150f))
+                    start = enemiesNear.Count == 1 && Game.ObjectManager.GetAllChampions().Any(a => a.Team == bot.Owner.Team && a != bot.Owner && !a.Stats.IsDead && Vector2.Distance(a.Position, bot.Owner.Position) < 700f) ? FightEstimate.LeaveAt : 0.05f;
+                bool worth = fight.Margin + bot.FightBias >= (target == sticky ? FightEstimate.LeaveAt : start)
+                    || fight.Finishes && fight.Kill <= 3f && fight.Margin > FightEstimate.LeaveAt;
+                if (!worth) continue;
+                if (bot.EnemyTurretCovering(target.Position) is { } turret && !bot.DiveWorks(target, turret, fight, GameSeconds, out _)) continue;
+                return target;
             }
-
-            float myHp = HealthRatio(bot.Owner);
-            int allies = bot.Units(bot.Owner.Position, SightRange, enemies: false).OfType<Champion>().Count() + 1;
-            int enemies = enemiesNear.Count;
-
-            var target = enemiesNear
-                .OrderBy(c => HealthRatio(c) + Vector2.Distance(c.Position, bot.Owner.Position) / 4000f)
-                .First();
-
-            float advantage = myHp - HealthRatio(target) + 0.15f * (allies - enemies);
-            bool canKillSoon = HealthRatio(target) < bot.Style.KillThreshold;
-            float reach = bot.Owner.GetTotalAttackRange() + bot.Style.ChaseReach;
-            bool inReach = Vector2.Distance(target.Position, bot.Owner.Position) - target.CollisionRadius - bot.Owner.CollisionRadius <= reach;
-
-            if (!inReach && !canKillSoon)
-            {
-                return null;
-            }
-
-            // Never chase into an enemy turret that is not busy with minions, unless it's a quick execute while healthy.
-            var turret = bot.EnemyTurretCovering(target.Position);
-            if (turret is not null && !bot.TurretIsTanked(turret)
-                && !(HealthRatio(target) < 0.22f && myHp > 0.70f && Vector2.Distance(target.Position, bot.Owner.Position) <= bot.Owner.GetTotalAttackRange() + 250f))
-            {
-                return null;
-            }
-
-            if (bot.Kit.Escape(myHp, enemies, allies - 1, bot.UltimateReady)) return null;
-            return advantage + bot.Kit.OpeningBonus(bot.Owner.Experience.Level, bot.UltimateReady)
-                >= bot.EngageAdvantage || canKillSoon ? target : null;
+            return null;
         }
 
         internal void Fight(Champion target)
         {
             bot._mode = Mode.Fight;
+            bot.NoteFight(target, GameSeconds);
 
             // Mid-channel: keep channelling (or cancel) instead of issuing any other order.
             if (TickChannel())
@@ -95,9 +82,15 @@ public partial class GenericBot
             {
                 if (TryOffensiveSpell(slot, target, isUltimate: slot == 3))
                 {
-                    bot.TraceEvent($"cast {bot.Owner.Spells[slot]?.SpellName} on {target.Model} ({HealthRatio(target):P0} hp)");
                     return;
                 }
+            }
+            if (TryFlashFor(target)) return;
+            // A shooter with somebody in its face steps back between shots.
+            if (!bot.Owner.IsMelee && bot.IsLaner && bot.EnemyChampions(450f).Any(e => e.IsMelee))
+            {
+                bot._navigation.Orbwalk(target, bot._navigation.SafeWalkable(bot._trading.KiteStep(target, GameSeconds)));
+                return;
             }
             bot.IssueAttackOrder();
         }
@@ -157,9 +150,27 @@ public partial class GenericBot
             var data = spell.SpellData;
 
             var hints = Hints(spell);
-            bool? wants = hints?.BotWantsCast(target);
+            var intent = SafeIntent(spell);
+            bool? wants = SafeWantsCast(spell, target);
             // An order the script itself refuses would only queue up and walk us to the target.
             if (wants == false || spell.Script?.CanCast() == false)
+            {
+                return false;
+            }
+            // Stance, vision, and relocate spells are never pressed blindly by generic offense.
+            if (wants != true && offensiveTarget is not null
+                && (intent.HasFlag(BotIntent.Stance) || intent.HasFlag(BotIntent.Vision) || intent.HasFlag(BotIntent.Relocate)))
+            {
+                return false;
+            }
+            // Reserve dedicated escapes when healthy unless it's a near-certain kill.
+            if (wants != true && offensiveTarget is not null && intent.HasFlag(BotIntent.Escape)
+                && !intent.HasFlag(BotIntent.Engage) && HealthRatio(offensiveTarget) > bot.Style.KillThreshold)
+            {
+                return false;
+            }
+            // Avoid overlapping HardCC onto an enemy that is already hard-CC'd [S18] (applies to Supports too!).
+            if (wants != true && target is Champion ccTarget && ccTarget.Team != bot.Owner.Team && HealthRatio(ccTarget) > bot.Style.KillThreshold && ShouldHoldHardCC(spell, ccTarget))
             {
                 return false;
             }
@@ -180,7 +191,8 @@ public partial class GenericBot
             {
                 return TryStartOffensiveChannel(slot, spell, data, target);
             }
-            if (isUltimate && toggle is null && target is Champion && HealthRatio(target) > bot.Style.UltimateHoldHealth && HealthRatio(bot.Owner) > 0.4f)
+            if (isUltimate && toggle is null && target is Champion && HealthRatio(target) > bot.Style.UltimateHoldHealth && HealthRatio(bot.Owner) > 0.4f
+                && !bot._allOut && !UltimateDecides(spell, (Champion)target))
             {
                 return false; // save the ultimate for a kill or for saving ourselves
             }
@@ -334,6 +346,7 @@ public partial class GenericBot
                 {
                     return false;
                 }
+                bot.TraceCast(slot, spell.SpellName, "offense", $"{target.Model} ({HealthRatio(target):P0} hp)");
                 _castAnchor[slot] = anchor;
                 if (toggle is not null)
                 {
@@ -391,7 +404,7 @@ public partial class GenericBot
         private void RememberBaseName(int slot, Spell spell)
         {
             // Never a baseline: the first ability back in the slot would look like the recast.
-            if (Hints(spell) is { BotUsesRecast: false })
+            if (!SafeUsesRecast(spell))
             {
                 return;
             }
@@ -417,22 +430,38 @@ public partial class GenericBot
                     continue;
                 }
                 if (!_baseSpellName.TryGetValue(slot, out string? baseName) || spell.SpellName == baseName
-                    || Hints(spell) is { BotUsesRecast: false })
+                    || !SafeUsesRecast(spell))
                 {
-                    continue; // not in a recast state
+                    continue; // not in a recast state or is a stance/manual-only swap
+                }
+
+                var enemies = bot.EnemyChampions(SightRange).ToList();
+                var closest = enemies.OrderBy(e => Vector2.Distance(e.Position, bot.Owner.Position)).FirstOrDefault();
+                bool? scriptRecast = SafeWantsRecast(spell, closest);
+                if (scriptRecast == false)
+                {
+                    continue;
                 }
 
                 Vector2 anchor = _castAnchor.GetValueOrDefault(slot, bot.Owner.Position);
                 float radius = Math.Max(spell.SpellData.CastRadius.ElementAtOrDefault(Math.Max(0, spell.Level - 1)), 325);
-                bool enemyInside = bot.EnemyChampions(SightRange).Any(e => Vector2.Distance(e.Position, anchor) <= radius);
+                bool enemyInside = enemies.Any(e => Vector2.Distance(e.Position, anchor) <= radius);
                 float remaining = bot.Owner.GetBuffsWithName(baseName).Select(b => b.RemainingDuration).DefaultIfEmpty(float.MaxValue).Min();
                 bool aboutToExpire = remaining < 0.4f;
 
-                if (enemyInside || aboutToExpire)
+                // A second form that stays (a summoned pet's orders) would otherwise be pressed on every decision.
+                if (scriptRecast != true && GameSeconds - _recastAt[slot] < 2f)
                 {
+                    continue;
+                }
+
+                if (scriptRecast == true || enemyInside || aboutToExpire)
+                {
+                    _recastAt[slot] = GameSeconds;
                     bot.SetUnitAIAttackTarget(bot.Owner);
                     if (bot.CastUnitSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot))
                     {
+                        bot.TraceCast(slot, spell.SpellName, "recast", "self");
                         return true;
                     }
                 }
@@ -475,6 +504,7 @@ public partial class GenericBot
                 };
                 if (cast)
                 {
+                    bot.TraceCast(slot, spell.SpellName, "ally", ally.Model);
                     if (BotAimTrace.Enabled && data.TargetingType is TargetingType.Direction or TargetingType.Area
                             or TargetingType.Location or TargetingType.Cone)
                         BotAimTrace.Other(bot.Owner, slot, spell, "ally-buff", ally);
@@ -520,24 +550,85 @@ public partial class GenericBot
                 {
                     continue;
                 }
+                // Ultimates are never spent blindly by reactive defence.
+                if (slot == 3)
+                {
+                    continue;
+                }
                 var data = spell.SpellData;
-                if (data.TargetingType is not (TargetingType.Self or TargetingType.SelfAOE) || data.ChannelDuration.Max() > 0)
+                var intent = SafeIntent(spell);
+                bool isEscapeDash = intent.HasFlag(BotIntent.Escape)
+                    && data.TargetingType is TargetingType.Location or TargetingType.Area or TargetingType.Direction;
+                if (!isEscapeDash && data.TargetingType is not (TargetingType.Self or TargetingType.SelfAOE)
+                    || data.ChannelDuration.Max() > 0
+                    // Standing still to heal is for when there is something to heal and nobody to finish.
+                    || spell.ChannelDuration > 0 && (HealthRatio(bot.Owner) > 0.6f || bot.EnemyChampions(700f).Any(e => bot.Estimate(e).Finishes)))
                 {
                     continue;
                 }
                 // None of the toggles and attack steroids is a shield, and a second press can switch one off.
-                if (data.IsToggleSpell || Hints(spell) is { } hints
-                    && (hints.BotToggle is not null || hints.BotWantsCast(bot.Owner) == false))
+                if (data.IsToggleSpell || intent.HasFlag(BotIntent.Stance) || intent.HasFlag(BotIntent.Relocate)
+                    || Hints(spell) is { } hints && (hints.BotToggle is not null || SafeWantsCast(spell, bot.Owner) == false))
                 {
+                    continue;
+                }
+                // Require positive defensive evidence: explicit Defensive intent, or unhinted spell that clearly
+                // shields/heals/protects rather than an offensive self-AOE or steroid.
+                bool allowedDefense = (intent & BotIntent.Defensive) != 0
+                    || (intent == BotIntent.None && IsLikelyDefensiveSelfSpell(spell));
+                if (!allowedDefense)
+                {
+                    continue;
+                }
+                if (isEscapeDash)
+                {
+                    // Aim escape dash away from the closest threat (or toward spawn).
+                    var nearest = bot.EnemyChampions(1200f)
+                        .OrderBy(e => Vector2.DistanceSquared(e.Position, bot.Owner.Position)).FirstOrDefault();
+                    Vector2 away = nearest is not null
+                        ? bot.Owner.Position - nearest.Position
+                        : bot.Owner.GetSpawnPosition() - bot.Owner.Position;
+                    Vector2 dir = away.LengthSquared() > 1f ? Vector2.Normalize(away) : Vector2.Normalize(bot.Owner.GetSpawnPosition() - bot.Owner.Position + Vector2.UnitX);
+                    if (intent.HasFlag(BotIntent.Recoil)) dir = -dir;
+                    float dashRange = Math.Min(Math.Max(SpellReach(spell), 350f), 450f);
+                    Vector2 escapePos = bot._navigation.SafeWalkable(bot.Owner.Position + dir * dashRange);
+                    if (bot.CastPositionSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot, escapePos.ToVector3(0)))
+                    {
+                        bot.TraceCast(slot, spell.SpellName, "defence", "escape-dash");
+                        return true;
+                    }
                     continue;
                 }
                 bot.SetUnitAIAttackTarget(bot.Owner);
                 if (bot.CastUnitSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot))
                 {
+                    bot.TraceCast(slot, spell.SpellName, "defence", "self");
                     return true;
                 }
             }
             return false;
+        }
+
+        private static bool IsLikelyDefensiveSelfSpell(Spell spell)
+        {
+            if (HelpsAllies(spell.SpellData, Hints(spell)?.BotHelpsAllies))
+                return true;
+            if (spell.SpellData.TargetingType == TargetingType.SelfAOE && spell.SpellData.Flags.HasFlag(SpellDataFlags.AffectEnemies))
+                return false;
+            string n = spell.SpellName;
+            return n.Contains("shield", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("heal", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("barrier", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("aegis", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("wrought", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("counter", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("rip", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("defend", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("courage", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("reflect", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("shroud", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("prismatic", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("eclipse", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>True if a self-toggle spell is currently active (via engine Toggle flag or its active toggle buff).</summary>
@@ -617,6 +708,16 @@ public partial class GenericBot
         }
 
         /// <summary>True while a slot is mid-recast-able channel/spin and should keep us from issuing other orders.</summary>
+        private readonly float[] _recastAt = [-10f, -10f, -10f, -10f];
+
+        /// <summary>Gives up a channel that only heals or shields: there is something better to do right now.</summary>
+        internal void DropHealingChannel()
+        {
+            for (int slot = 0; slot < 4; slot++)
+                if (bot.Owner.Spells[slot] is { State: SpellState.CHANNELING } spell && (SafeIntent(spell) & (BotIntent.Defensive | BotIntent.Heal)) != 0 && !Harms(spell))
+                    spell.StopChanneling(ChannelingStopCondition.Cancel, ChannelingStopSource.Move);
+        }
+
         internal bool TickChannel()
         {
             for (int slot = 0; slot < 4; slot++)
@@ -689,6 +790,72 @@ public partial class GenericBot
                 }
             }
             return false;
+        }
+
+        /// <summary>A hard stop that catches several, in a fight worth taking, is what the ultimate is for.</summary>
+        private bool UltimateDecides(Spell spell, Champion target)
+        {
+            if (!SafeIntent(spell).HasFlag(BotIntent.HardCC)) return false;
+            int near = bot.Units(target.Position, 450f, enemies: true).OfType<Champion>().Count();
+            return near >= 2 && bot.Units(bot.Owner.Position, 1100f, enemies: false).OfType<Champion>().Any()
+                && bot.Estimate(target).Margin > 0f;
+        }
+
+        /// <summary>
+        /// Flash forward for a kill that is just out of reach, or to land the ultimate that opens a clearly won team fight.
+        /// </summary>
+        private bool TryFlashFor(Champion target)
+        {
+            if (!bot.SummonerReady("SummonerFlash") || HealthRatio(bot.Owner) < 0.25f) return false;
+            float gap = Vector2.Distance(target.Position, bot.Owner.Position) - target.CollisionRadius - bot.Owner.CollisionRadius;
+            var fight = bot.Estimate(target);
+            float reach = bot.Owner.GetTotalAttackRange();
+            float now = Navigation.AutoDamage(bot.Owner, target);
+            bool opener = false;
+            for (int slot = 0; slot < 4; slot++)
+            {
+                if (bot.Owner.Spells[slot] is not { Level: > 0 } s || !TestCanCastSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot) || !Harms(s)) continue;
+                float r = SpellReach(s);
+                if (gap <= r) return false; // no need
+                now += AbilityDamage(bot.Owner, s, slot, target);
+                if (slot == 3 && gap <= r + 350f && (SafeIntent(s) & (BotIntent.HardCC | BotIntent.Engage)) == (BotIntent.HardCC | BotIntent.Engage)) opener = true;
+            }
+            if (gap <= reach + 60f || gap > reach + 420f) return false;
+            bool running = target.TargetUnit != bot.Owner && target.Stats.MoveSpeed.Total >= bot.Owner.Stats.MoveSpeed.Total - 20f;
+            bool finish = running && now * 0.9f >= target.Stats.CurrentHealth && fight.Margin > 0f;
+            bool start = opener && fight.Margin >= 0.35f && fight.Confidence >= 0.8f
+                && bot.Units(bot.Owner.Position, 1000f, enemies: false).OfType<Champion>().Count() >= 2
+                && bot.Units(target.Position, 450f, enemies: true).OfType<Champion>().Count() >= 2;
+            if (!finish && !start) return false;
+            var landing = bot.Owner.Position + Vector2.Normalize(target.Position - bot.Owner.Position) * 400f;
+            if (!Game.Map.NavigationGrid.IsWalkable(landing, bot.Owner.PathfindingRadius)
+                || bot.InEnemyTurretRange(landing, 50f) && !(finish && bot.EnemyTurretCovering(target.Position) is { } t && bot.DiveWorks(target, t, fight, GameSeconds, out _))) return false;
+            return FlashTo(landing, finish ? "finish" : "engage");
+        }
+
+        internal bool FlashTo(Vector2 where, string reason)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                if (bot.Owner.Spells[(int)SpellSlotType.SummonerSpellSlots + i]?.SpellName != "SummonerFlash"
+                    || !TestCanCastSpell(bot.Owner, SpellbookType.SPELLBOOK_SUMMONER, i)) continue;
+                if (!bot.CastPositionSpell(bot.Owner, SpellbookType.SPELLBOOK_SUMMONER, i, where.ToVector3(0))) continue;
+                bot.NoteSummoner("FLASH", reason);
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Flash away when the next second or two would be the last ones and walking does not help.</summary>
+        internal bool TryFlashOut(List<Champion> enemies, Vector2 away)
+        {
+            if (HealthRatio(bot.Owner) > 0.45f || !bot.SummonerReady("SummonerFlash")) return false;
+            var close = enemies.Where(e => Vector2.Distance(e.Position, bot.Owner.Position) < Math.Max(600f, e.GetTotalAttackRange() + 250f)
+                && (e.TargetUnit == bot.Owner || IsCastingAtUs(e) || bot._navigation.HasAttackedLately(e, bot.Owner))).ToList();
+            if (close.Count == 0) return false;
+            var fight = bot.Estimate(close[0]);
+            if (fight.Die > 2f || fight.Finishes) return false;
+            return FlashTo(away, "escape");
         }
 
         internal void UseOffensiveSummoners(Champion target)

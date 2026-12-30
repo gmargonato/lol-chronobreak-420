@@ -9,6 +9,8 @@ namespace Spells
 {
     public class SyndraW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         // Bots: only with a sphere to pick up; an empty grab still costs mana.
         public override bool? BotWantsCast(AttackableUnit target) => SyndraPackage.GetActiveSpheres(owner)
             .Any(s => Vector2.Distance(owner.Position, s.Position) <= GrabRange) ? null : false;

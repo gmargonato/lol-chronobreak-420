@@ -33,6 +33,8 @@ namespace Spells
     // Q — Mark of the Assassin. The spell data already launches the missile.
     public class AkaliMota : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -57,6 +59,8 @@ namespace Spells
     // W — Twilight Shroud. Area cast: the zone buff ticks, so units are not also hit here.
     public class AkaliSmokeBomb : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,
@@ -79,6 +83,8 @@ namespace Spells
     // E — Crescent Slash. SelfAOE already selects units, so this must not search again.
     public class AkaliShadowSwipe : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -115,6 +121,8 @@ namespace Spells
     // R — Shadow Dance (3 charges via engine ammo system; starts at 2 when first learned).
     public class AkaliShadowDance : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

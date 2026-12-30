@@ -11,6 +11,8 @@ namespace Spells
     // Q — Overload. Effect1 + AP * Coefficient + max mana * Effect3%.
     public class Overload : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -31,6 +33,8 @@ namespace Spells
     // W — Rune Prison. Effect1 is the root. Effect2 is the base damage. Effect3 is mana%.
     public class RunePrison : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -56,6 +60,8 @@ namespace Spells
     // E — Spell Flux. Bounces between enemies and Ryze: each hit fires SpellFluxMissile at the next unit.
     public class SpellFlux : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -102,6 +108,8 @@ namespace Spells
     // R — Desperate Power. A short self buff: spell vamp (Effect2) and flat move speed (Effect4).
     public class DesperatePower : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

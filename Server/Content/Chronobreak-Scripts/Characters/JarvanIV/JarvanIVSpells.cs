@@ -88,6 +88,8 @@ namespace Spells
     // Hitting own Demacian Standard pulls Jarvan to the flag, knocking up enemies in his path for 0.75s.
     public class JarvanIVDragonStrike : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastTime = 0.4f,
@@ -149,6 +151,8 @@ namespace Spells
     // 5s shield: 50/90/130/170/210 (+20/30/40/50/60 per nearby enemy champ within 525 range) + 2s 15/20/25/30/35% slow.
     public class JarvanIVGoldenAegis : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -196,6 +200,8 @@ namespace Spells
     // Active: throws flag (0.25s delay), deals 60/105/150/195/240 (+0.80 AP) magic damage, lasts 8s granting allies +10/13/16/19/22% AS.
     public class JarvanIVDemacianStandard : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastTime = 0.115f,
@@ -230,6 +236,8 @@ namespace Spells
     // Unstoppable leap to enemy Champion: 200/325/450 (+1.5 Bonus AD) physical damage + 3.5s impassable arena. Recastable to collapse.
     public class JarvanIVCataclysm : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             DoesntBreakShields = true,

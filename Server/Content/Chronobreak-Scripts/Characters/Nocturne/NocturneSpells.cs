@@ -139,6 +139,8 @@ namespace Spells
     // Q — Duskbringer: Line missile dealing physical damage and leaving a 5s Dusk Trail (also on hit enemy champions).
     public class NocturneDuskbringer : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         private Vector3 lastTrailPos;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -194,6 +196,8 @@ namespace Spells
     // W — Shroud of Darkness: Passive AS in CharScriptNocturne; Active 1.5s spell shield that doubles passive AS for 5s on block.
     public class NocturneShroudofDarkness : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -210,6 +214,8 @@ namespace Spells
     // E — Unspeakable Horror: 2s tether dealing magic damage; fears target if tether holds full duration.
     public class NocturneUnspeakableHorror : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -233,6 +239,8 @@ namespace Spells
     // R1 — Paranoia: Nearsights all enemy champions for 4s and unlocks recast dash (NocturneParanoia2).
     public class NocturneParanoia : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -265,6 +273,8 @@ namespace Spells
     // ExtraSpell2 — Paranoia recast dash (slot 3 swapped here while Paranoia is active).
     public class NocturneParanoia2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

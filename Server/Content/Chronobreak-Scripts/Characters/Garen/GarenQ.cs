@@ -24,6 +24,8 @@ namespace Spells
     // decays over its duration, and empowers Garen's next basic attack (handled by GarenQAttack).
     public class GarenQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             NotSingleTargetSpell = true,

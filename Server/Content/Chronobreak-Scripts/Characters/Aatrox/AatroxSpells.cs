@@ -11,6 +11,37 @@ namespace Spells
     // ---------------- Q: Dark Flight ----------------
     public class AatroxQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 650f, Radius: 150f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 0.65f);
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.28f)
+                return false; // don't pay 10% current HP to leap in when nearly dead
+            if (target is not Champion c) return null;
+            float dist = System.Numerics.Vector2.Distance(owner.Position, c.Position);
+            if (dist > MaxRange + KnockupRadius) return false;
+            // Never leap into a standing enemy turret unless target is near-executable and Aatrox is healthy.
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && System.Numerics.Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.65f || targetHp > 0.28f) return false;
+                }
+            }
+            return null;
+        }
+
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 5) - 1;
+            return BaseDamage[rank] + 0.6f * Aatrox.Kit.BonusAD(owner);
+        }
         private static readonly float[] BaseDamage = { 70, 115, 160, 205, 250 };
         private const float MaxRange = 650f;       // leap range
         private const float DamageRadius = 285f;   // AatroxQ.ini CastRadius
@@ -99,6 +130,8 @@ namespace Spells
     // The every-third-attack effect lives in CharScriptAatrox.OnHitUnit.
     public class AatroxW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent => Chronobreak.GameServer.Scripting.CSharp.BotIntent.Stance;
+        public override bool BotUsesRecast => false;
         public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false };
 
         public override void SelfExecute()
@@ -123,6 +156,8 @@ namespace Spells
 
     public class AatroxW2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent => Chronobreak.GameServer.Scripting.CSharp.BotIntent.Stance;
+        public override bool BotUsesRecast => false;
         public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false };
 
         public override void SelfExecute()
@@ -135,6 +170,8 @@ namespace Spells
     // ---------------- E: Blades of Torment ----------------
     public class AatroxE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "AatroxEConeMissile", Range: 1000);
 
         private const float HealthCostPercent = 0.05f;
@@ -209,6 +246,14 @@ namespace Spells
     // ---------------- R: Massacre ----------------
     public class AatroxR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
+
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 3) - 1;
+            return BaseDamage[rank] + GetFlatMagicDamageMod(owner);
+        }
         private static readonly float[] BaseDamage = { 200, 300, 400 };
         private static readonly float[] AttackSpeed = { 0.40f, 0.50f, 0.60f };
         private const float Radius = 550f;

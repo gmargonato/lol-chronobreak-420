@@ -109,6 +109,8 @@ namespace Spells
     // 80/120/160/200/240 (+0.65 AP) magic damage. Stuns for 2s if target is Ablaze.
     public class BrandBlaze : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.25f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -180,6 +182,8 @@ namespace Spells
     // 0.625s delay, 240 radius: 75/120/165/210/255 (+0.60 AP) magic damage (+25% vs Ablaze targets).
     public class BrandFissure : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.625f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -210,6 +214,8 @@ namespace Spells
     // 70/105/140/175/210 (+0.55 AP) magic damage. Spreads within 300 radius if target is Ablaze.
     public class BrandConflagration : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -277,6 +283,8 @@ namespace Spells
     // 150/250/350 (+0.50 AP) magic damage, bounces up to 5 hits. Prioritizes Champions if bouncing off Ablaze target.
     public class BrandWildfire : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

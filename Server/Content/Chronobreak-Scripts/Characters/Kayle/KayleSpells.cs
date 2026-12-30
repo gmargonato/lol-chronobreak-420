@@ -10,6 +10,8 @@ namespace Spells
     // Q — Reckoning. Missile comes from the spell data; this runs when it hits.
     public class JudicatorReckoning : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -42,6 +44,8 @@ namespace Spells
     // W — Divine Blessing. Heal plus a short move-speed buff.
     public class JudicatorDivineBlessing : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         // Bots: it only ever lands on Kayle, whoever the generic rules picked.
         public override bool? BotWantsCast(AttackableUnit target) =>
             owner.Stats.CurrentHealth < owner.Stats.HealthPoints.Total * 0.85f;
@@ -73,6 +77,8 @@ namespace Spells
     // E — Righteous Fury. The splash lives on the overridden attack spell.
     public class JudicatorRighteousFury : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -137,6 +143,8 @@ namespace Spells
     // R — Intervention. Effect1 is the invulnerability duration (2 / 2.5 / 3).
     public class JudicatorIntervention : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         // Bots: a save for Kayle herself, so only when low with an enemy champion near.
         public override bool? BotWantsCast(AttackableUnit target) =>
             owner.Stats.CurrentHealth < owner.Stats.HealthPoints.Total * 0.35f

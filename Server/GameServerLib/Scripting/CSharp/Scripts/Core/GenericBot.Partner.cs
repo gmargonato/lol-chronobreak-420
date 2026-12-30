@@ -71,70 +71,21 @@ public partial class GenericBot
             return tags.Contains("marksman") || roles.Contains("ATTACKER");
         }
 
-        internal List<int>? SupportBuild()
-        {
-            var order = new List<int>();
-            (bool isTank, bool isMage) = ReadChampionClass();
-
-            // 4.20 support gold item lines (DATA/Items/330x.ini): Spellthief's Edge for a damage-dealing support,
-            // Relic Shield for a tank/melee support (heals off minions), Ancient Coin otherwise (utility/healer).
-            int goldItem = isTank ? 3302 /* Relic Shield */ : isMage ? 3303 /* Spellthief's Edge */ : 3301 /* Ancient Coin */;
-            order.Add(goldItem);
-            order.Add(2003); // Health Potion
-            order.Add(2049); // Sightstone, if the server implements it; otherwise simply never bought
-
-            order.Add(1001); // Boots
-            if (isTank)
-            {
-                order.AddRange([3401, 3067, 3075]); // Remnant of the Watchers / Kindlegem->tank, Aegis of the Legion, Thornmail
-            }
-            else
-            {
-                order.AddRange([3222, 3174, 1052]); // Mikael's Crucible, Athene's Unholy Grail, Amp. Tome
-            }
-
-            return order;
-        }
-
         /// <summary>
-        /// Reads whether the champion is a tank/fighter or a mage/caster from DATA/Characters/{Champion}/{Champion}.ini
-        /// (Roles=/SearchTags= lines), champion-agnostically (no champion names).
+        /// Trinket-only support builds matched to <see cref="GetSupportArchetype"/> (no Sightstone or bought wards).
+        /// Prioritizes stats, passives, and auras that provide immediate value without requiring item-active AI.
         /// </summary>
-        private (bool IsTank, bool IsMage) ReadChampionClass()
+        internal List<int> SupportBuild() => GetSupportArchetype() switch
         {
-            string file = Path.Combine(ContentManager.ContentPath, "DATA", "Characters", bot.Owner.Model, $"{bot.Owner.Model}.ini");
-            try
-            {
-                if (File.Exists(file))
-                {
-                    string text = File.ReadAllText(file);
-                    string roles = ExtractIniValue(text, "Roles") + "," + ExtractIniValue(text, "SearchTags");
-                    bool isTank = roles.Contains("tank", StringComparison.OrdinalIgnoreCase) ||
-                                  roles.Contains("fighter", StringComparison.OrdinalIgnoreCase);
-                    bool isMage = roles.Contains("mage", StringComparison.OrdinalIgnoreCase) ||
-                                  roles.Contains("support", StringComparison.OrdinalIgnoreCase);
-                    return (isTank, isMage);
-                }
-            }
-            catch (Exception e)
-            {
-                _logger.Warn($"Bot {bot.Owner.Name}: could not read {file}: {e.Message}");
-            }
-            // Fall back to the one stat every champion exposes: a caster leans on mana/AP, a tank/fighter doesn't need mana.
-            return (bot.Owner.Stats.ManaPoints.Total <= 0, bot.Owner.Stats.ManaPoints.Total > 0);
-        }
-
-        private static string ExtractIniValue(string iniText, string key)
-        {
-            foreach (string line in iniText.Split('\n'))
-            {
-                string trimmed = line.Trim();
-                if (trimmed.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase))
-                {
-                    return trimmed[(key.Length + 1)..].Trim();
-                }
-            }
-            return "";
-        }
+            // Tank / Engage (Leona, Alistar, Blitzcrank, Taric, Braum):
+            // Relic Shield -> Potion -> Ninja Tabi -> Face of the Mountain -> Locket -> Frozen Heart -> Randuin's -> Spirit Visage
+            SupportArchetype.Aggressive => [3302, 2003, 3047, 3401, 3190, 3110, 3143, 3065],
+            // AP / Mage Poke (Morgana, Lux, Brand, Annie, Zyra, Karma):
+            // Spellthief's Edge -> Potion -> Sorcerer's Shoes -> Morellonomicon -> Frost Queen's Claim -> Rabadon's -> Zhonya's -> Void Staff
+            SupportArchetype.Poke => [3303, 2003, 3020, 3165, 3092, 3089, 3157, 3135],
+            // Enchanter / Utility (Janna, Soraka, Sona, Nami, Lulu, Thresh):
+            // Ancient Coin -> Potion -> Ionian Boots -> Ardent Censer -> Locket -> Athene's -> Talisman -> Zeke's Herald
+            _ => [3301, 2003, 3158, 3504, 3190, 3174, 3069, 3050],
+        };
     }
 }

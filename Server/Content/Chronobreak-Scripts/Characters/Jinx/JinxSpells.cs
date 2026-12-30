@@ -86,6 +86,8 @@ namespace Spells
 
     public class JinxQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.JinxQ)), owner.GetTotalAttackRange() + 250f);
 
         // Bots: rockets to reach or to splash, minigun otherwise. True means "switch".
@@ -160,6 +162,8 @@ namespace Spells
 
     public class JinxW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         // The script gives the missile its own cast time, after the wrapper's.
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.6f, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
@@ -230,6 +234,8 @@ namespace Spells
 
     public class JinxE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 1.2f, Range: 900);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -298,6 +304,8 @@ namespace Spells
 
     public class JinxR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Range: 2500, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Champions);
 
         uint _spentMissile;

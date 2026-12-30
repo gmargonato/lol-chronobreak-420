@@ -10,9 +10,9 @@ using Chronobreak.GameServer.GameObjects.SpellNS;
 namespace Chronobreak.GameServer.Scripting.CSharp;
 
 /// <summary>
-/// Vision: buying the trinket/control wards, and placing them at the lane's key river/jungle-entrance spots at the
-/// right moments. Wards never drive any decision here (fair play: the bot only uses what its team can already see);
-/// they are purely cosmetic help for the human teammates and for later waves of the bot team itself.
+/// Vision: grabbing the free Warding Totem trinket (3340) and placing it at the lane's key river/jungle-entrance spots
+/// at the right moments. No bot (including Support) buys Vision Wards, Stealth Wards, or Sightstone. Wards never drive any
+/// decision here (fair play: the bot only uses what its team can already see).
 /// </summary>
 public partial class GenericBot
 {
@@ -20,9 +20,14 @@ public partial class GenericBot
     {
         internal void Propose(float now)
         {
-            if (!PreparingObjective && now >= _wardRetryAt && !bot._farming.LastHitCommitted && bot._farming.Reserved is null && bot.InLaningPhase
+            if (BotTeamCoordinator.GetRally(bot.Owner.Team, now) is not null)
+                return; // never leave an active Dragon/Baron rally to place a routine ward
+            if (!PreparingObjective && now >= _wardRetryAt && !bot._farming.LastHitCommitted && bot._farming.Reserved is null
+                && (bot.InLaningPhase || AnyOuterTurretDown)
                 && (Destination.HasValue || bot._farming.Wave != WaveIntent.Siege))
-                bot._actions.Offer(new(BotAction.Ward, 45, "vision gap", Point: Destination, Rule: Interruption.Commit));
+                bot._actions.Offer(new(BotAction.Ward, 0.45f, "vision gap", Point: Destination,
+                    Rule: Destination.HasValue ? Interruption.Commit : Interruption.Flexible,
+                    BucketOverride: Destination.HasValue ? ActionBucket.Committed : ActionBucket.Default));
         }
 
         internal void Reconsider(float now)
@@ -36,16 +41,18 @@ public partial class GenericBot
             {
                 if (ObjectiveWardSafe(pit) && CanWardAt(Destination.Value)) return;
             }
-            else if (bot.InLaningPhase && bot._trading.Stance is not (LaneStance.AllIn or LaneStance.Flee)
+            else if (bot.Owner.BotRole == BotRole.Jungle)
+            {
+                if (!bot.EnemyChampions(1000f).Any() && CanWardAt(Destination.Value)) return;
+            }
+            else if ((bot.InLaningPhase || AnyOuterTurretDown) && bot._trading.Stance is not (LaneStance.AllIn or LaneStance.Flee)
                 && !bot._voluntaryRecall) return;
             CancelWard();
         }
 
-        // Candidate ward item ids tried in order, by role. Sightstone charges (2049/2045) are preferred by the support
-        // (free charges before spending gold on a Vision Ward); the Warding Totem trinket (3340) is for everyone else.
-        // Stealth Ward (2044) is intentionally excluded: brief says the server script does not implement it.
-        private static readonly int[] _supportWardItems = { 2049, 2045, 2043, 3340 };
-        private static readonly int[] _laneWardItems = { 3340 };
+        // All roles (including Support and Jungler) use only the free Warding Totem trinket (3340).
+        // Purchased wards (2043 Vision Ward, 2044 Stealth Ward) and Sightstone (2049/2045) are intentionally excluded.
+        private static readonly int[] _trinketItems = { 3340 };
 
         private List<(Vector2 Center, bool Primary)>? _wardPool;
         private Vector2? _wardBrush;
@@ -70,32 +77,13 @@ public partial class GenericBot
         private float _wardAttemptUntil;
         private int _wardItemInUse;
 
-        /// <summary>Buys the trinket at the first shop, and Vision Wards for the support. Returns true once it bought
-        /// something this visit (the item build waits a tick so vision never gets skipped by gold being spent first).</summary>
+        /// <summary>Grabs the free Warding Totem trinket at the first shop (all roles including Support and Jungler [S17]).
+        /// Never buys Vision Wards, Stealth Wards, or Sightstone. Returns true once it bought something this visit.</summary>
         internal bool BuyVision()
         {
-            if (bot.Owner.BotRole == BotRole.Jungle)
-            {
-                return false;
-            }
-
             if (!bot.Owner.ItemInventory.HasItem(3340) && bot.TestUnitAICanBuyItem(3340) && bot.UnitAIBuyItem(3340))
             {
                 bot.TraceEvent("bought Warding Totem");
-                return true;
-            }
-
-            if (bot.Owner.BotRole != BotRole.Support)
-            {
-                return false;
-            }
-
-            int pinkOwned = bot.Owner.ItemInventory.GetItems().Count(i => i.ItemData.Id == 2043);
-            bool teamHasPink = Game.ObjectManager.GetObjects().Values.OfType<AttackableUnit>()
-                .Any(u => u.Team == bot.Owner.Team && u.Model.Contains("VisionWard", StringComparison.OrdinalIgnoreCase));
-            if (pinkOwned < 2 && !teamHasPink && bot.Owner.GoldOwner.Gold >= 75 + 25 && bot.TestUnitAICanBuyItem(2043) && bot.UnitAIBuyItem(2043))
-            {
-                bot.TraceEvent("bought Vision Ward");
                 return true;
             }
             return false;
@@ -106,7 +94,7 @@ public partial class GenericBot
         internal bool WardTick(float now)
         {
             if (PreparingObjective) return false;
-            if (bot._lane is null || !bot.InLaningPhase)
+            if (bot._lane is null || (!bot.InLaningPhase && !AnyOuterTurretDown))
             {
                 CancelWard();
                 return false;
@@ -114,8 +102,7 @@ public partial class GenericBot
 
             if (now < _wardRetryAt || bot._navigation.IsWindingUp || bot._farming.LastHitCommitted) return false;
 
-            int[] items = bot.Owner.BotRole == BotRole.Support ? _supportWardItems : _laneWardItems;
-            int itemId = Destination is not null ? _wardItemInUse : items.FirstOrDefault(bot.TestUnitAICanUseItemAt);
+            int itemId = Destination is not null ? _wardItemInUse : _trinketItems.FirstOrDefault(bot.TestUnitAICanUseItemAt);
             if (itemId == 0)
             {
                 CancelWard();
@@ -143,7 +130,7 @@ public partial class GenericBot
 
             if (Destination is null)
             {
-                if (PickWardSpot(now, itemId) is not { } choice)
+                if (PickWardSpot(now) is not { } choice)
                 {
                     _wardRetryAt = now + 0.6f;
                     return false;
@@ -152,6 +139,46 @@ public partial class GenericBot
             }
 
             return ExecuteWard(now);
+        }
+
+        /// <summary>
+        /// Allows Junglers (who have no lane) to place their Warding Totem in nearby river/objective brushes [S17].
+        /// </summary>
+        internal bool JungleWardTick(float now)
+        {
+            if (bot.Owner.BotRole != BotRole.Jungle || now < _wardRetryAt || bot._navigation.IsWindingUp)
+                return false;
+            if (bot.EnemyChampions(1100f).Any() || HealthRatio(bot.Owner) < 0.55f)
+            {
+                CancelWard();
+                return false;
+            }
+            int itemId = Destination.HasValue ? _wardItemInUse : (bot.TestUnitAICanUseItemAt(3340) ? 3340 : 0);
+            if (itemId == 0 || !bot.TestUnitAICanUseItemAt(itemId))
+            {
+                CancelWard();
+                return false;
+            }
+            if (Destination.HasValue)
+            {
+                return ExecuteWard(now);
+            }
+
+            // Pick a nearby unwarded river or epic-objective brush within walking range.
+            Vector2? pit = bot.PreparingPit(now);
+            Vector2 anchor = pit ?? bot.Owner.Position;
+            foreach (var brush in JungleCamps.Brushes.Select(b => b.Center)
+                .Where(p => Vector2.Distance(p, anchor) <= 1600f && Vector2.Distance(p, bot.Owner.Position) <= 1800f)
+                .OrderBy(p => Vector2.DistanceSquared(p, anchor)))
+            {
+                if (!CanWardAt(brush) || WardPoint(brush) is not { } target) continue;
+                if (AlreadyWardedNear(brush, 1200f)) continue;
+                if (bot.ThreatGrid.NetDangerAt(target) > 1.2f) continue;
+                StartWard(brush, target, itemId, now);
+                return ExecuteWard(now);
+            }
+            _wardRetryAt = now + 4f;
+            return false;
         }
 
         /// <summary>Places vision near the assigned pit while the objective plan is active.</summary>
@@ -185,8 +212,7 @@ public partial class GenericBot
             if (!PreparingObjective)
             {
                 if (!ObjectiveWardSafe(pit) || BotTeamCoordinator.WardClaimed(bot.Owner, pit, now)) return false;
-                int[] items = bot.Owner.BotRole == BotRole.Support ? _supportWardItems : _laneWardItems;
-                int itemId = items.FirstOrDefault(bot.TestUnitAICanUseItemAt);
+                int itemId = _trinketItems.FirstOrDefault(bot.TestUnitAICanUseItemAt);
                 if (itemId == 0) return false;
 
                 foreach (var brush in JungleCamps.Brushes.Select(b => b.Center)
@@ -327,16 +353,8 @@ public partial class GenericBot
         internal static float WardWeight(bool primary, int groupSize, bool repeated, bool threatened) =>
             (primary ? 0.7f : 0.3f) / groupSize * (repeated ? 0.12f : 1f) * (threatened ? 2f : 1f);
 
-        private (Vector2 Center, Vector2 Target)? PickWardSpot(float now, int itemId)
+        private (Vector2 Center, Vector2 Target)? PickWardSpot(float now)
         {
-            if (bot.Owner.BotRole == BotRole.Support && itemId == 2043)
-            {
-                var dragon = JungleCamps.AllCamps().FirstOrDefault(c => c.CampIcon is "Dragon" or "Epic"
-                    && JungleCamps.Name(c) == "Dragon");
-                if (dragon is not null && JungleCamps.BrushNear(dragon.Position, 1600f) is { } pit
-                    && CanWardAt(pit) && WardPoint(pit) is { } pink) return (pit, pink);
-            }
-
             if (_wardPool is null)
             {
                 _wardPool = BuildWardPool(bot._lane!);

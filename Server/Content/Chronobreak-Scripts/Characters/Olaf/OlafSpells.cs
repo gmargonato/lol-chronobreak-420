@@ -187,6 +187,8 @@ namespace Spells
     // Q — Undertow (Cast wrapper): Clamps throw distance to 400..1000 and fires ExtraSpell1 (OlafAxeThrow).
     public class OlafAxeThrowCast : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -372,6 +374,8 @@ namespace Spells
     // W — Vicious Strikes: 6s Attack Speed + Life Steal + increased healing based on missing Health.
     public class OlafFrenziedStrikes : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -394,6 +398,8 @@ namespace Spells
     // E — Reckless Swing: True damage + 30% HP cost (refunded on kill); basic attacks reduce CD by 1s in CharScriptOlaf.
     public class OlafRecklessStrike : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -436,6 +442,8 @@ namespace Spells
     // R — Ragnarok: Cleanses all disables, grants 6s CC immunity + bonus AD (loses passive resists while active).
     public class OlafRagnarok : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

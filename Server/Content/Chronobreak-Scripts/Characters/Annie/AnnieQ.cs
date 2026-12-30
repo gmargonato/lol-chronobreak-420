@@ -10,6 +10,12 @@ namespace Spells
 {
     public class Disintegrate : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => 45f + 35f * level + GetFlatMagicDamageMod(owner) * 0.8f;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            HasBuff(owner, nameof(Buffs.Pyromania_particle))
+                ? Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke
+                : Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

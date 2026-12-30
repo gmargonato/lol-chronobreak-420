@@ -14,6 +14,8 @@ namespace Spells
     // Q — Poison Trail (Toggle)
     public class PoisonTrail : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.PoisonTrail)), 300f, Waves: true);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -47,6 +49,8 @@ namespace Spells
     // W — Mega Adhesive
     public class MegaAdhesive : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         private const float ZoneRadius = 265f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -88,6 +92,8 @@ namespace Spells
     // E — Fling (4.19+: flinging target into Singed's Mega Adhesive roots them for 1s)
     public class Fling : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         private const float FlingDistance = 550f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -145,6 +151,8 @@ namespace Spells
     // R — Insanity Potion
     public class InsanityPotion : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

@@ -76,6 +76,8 @@ namespace Spells
     // ---------------- Q: Crushing Blow ----------------
     public class MonkeyKingDoubleAttack : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -106,6 +108,8 @@ namespace Spells
     // ---------------- W: Decoy ----------------
     public class MonkeyKingDecoy : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         private static readonly float[] BaseDamage = { 70f, 115f, 160f, 205f, 250f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -160,6 +164,8 @@ namespace Spells
     // ---------------- E: Nimbus Strike ----------------
     public class MonkeyKingNimbus : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         private static readonly float[] BaseDamage = { 60f, 105f, 150f, 195f, 240f };
         private static readonly float[] AttackSpeedBonus = { 0.30f, 0.35f, 0.40f, 0.45f, 0.50f };
 
@@ -217,6 +223,8 @@ namespace Spells
     // ---------------- R: Cyclone ----------------
     public class MonkeyKingSpinToWin : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         private static readonly float[] BaseDps = { 20f, 110f, 200f };
 
         public override SpellScriptMetadata MetaData { get; } = new()

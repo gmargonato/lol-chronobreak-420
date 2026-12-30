@@ -14,6 +14,8 @@ namespace Spells
     // Q — Hungering Strike
     public class HungeringStrike : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -50,6 +52,8 @@ namespace Spells
     // W — Hunter's Call
     public class HuntersCall : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         private const float AuraRadius = 1200f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -89,6 +93,8 @@ namespace Spells
     // E — Blood Scent. Custom: a passive (see Buffs.BloodScent), its slot stays sealed.
     public class BloodScent : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,
@@ -103,6 +109,8 @@ namespace Spells
     // 5 on-hit strikes, 30% lifesteal, and the Spell4 -> Spell4_Loop -> Spell4_Winddown animation sequence)
     public class InfiniteDuress : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
