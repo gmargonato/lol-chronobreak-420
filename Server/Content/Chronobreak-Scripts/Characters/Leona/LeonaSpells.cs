@@ -563,7 +563,8 @@ namespace Buffs
         private readonly float damage;
         private readonly float slowPct;
         private readonly float ccDuration;
-        private EffectEmitter? castFx;
+        private EffectEmitter? beamFx;
+        private EffectEmitter? beamFxRed;
 
         public LeonaSolarFlareDelay(Vector3 targetPos = default, float damage = 150f, float slowPct = 0.8f, float ccDuration = 1.5f)
         {
@@ -583,15 +584,22 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            SpellEffectCreate(out castFx, out _, "Leona_SolarFlare_cas.troy", default, GetTeamID_CS(owner), 250, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, targetPos, default, default, targetPos, true, false, false, false, false);
+            // The glow on Leona herself, and the focused beam from the sky with the ring on the ground.
+            SpellEffectCreate(out _, out _, "Leona_SolarFlare_cas.troy", default, GetTeamID_CS(owner), 100, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, "root", default, owner, default, default, true, false, false, false, false);
+            SpellEffectCreate(out beamFx, out beamFxRed, "Leona_SolarFlare_cas_green.troy", "Leona_SolarFlare_cas_red.troy", GetTeamID_CS(owner), 250, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, targetPos, default, default, targetPos, false, false, false, false, false);
         }
 
         public override void OnDeactivate(bool expired)
         {
-            if (castFx != null)
+            if (beamFx != null)
             {
-                SpellEffectRemove(castFx);
+                SpellEffectRemove(beamFx);
+            }
+            if (beamFxRed != null)
+            {
+                SpellEffectRemove(beamFxRed);
             }
             if (owner is not ObjAIBase leona)
             {

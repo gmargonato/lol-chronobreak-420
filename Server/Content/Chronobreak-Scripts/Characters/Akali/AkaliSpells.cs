@@ -19,8 +19,6 @@ namespace Spells
             float seconds = unit.Spells.R.Data.Effect3Amount[rank] * (1f + GetPercentCooldownMod(unit));
             return Math.Max(0.5f, seconds);
         }
-
-        public static int Charges(AttackableUnit unit) => GetBuffCountFromAll(unit, nameof(Buffs.AkaliShadowDance));
     }
 
     // Passive slot. The disciplines themselves live on the buff added by CharScriptAkali.
@@ -114,7 +112,7 @@ namespace Spells
         }
     }
 
-    // R — Shadow Dance. Ammo on the spell data does not recharge, so charges are buff stacks.
+    // R — Shadow Dance (3 charges via engine ammo system; starts at 2 when first learned).
     public class AkaliShadowDance : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -126,22 +124,15 @@ namespace Spells
             IsDamagingSpell = true,
         };
 
-        public override bool CanCast() =>
-            AkaliKit.Charges(owner) >= 1 && GetCanMove(owner) && GetCanCast(owner);
+        public override void OnActivate()
+        {
+            spell.ConfigureAmmo(initialAmmo: 2);
+        }
+
+        public override bool CanCast() => GetCanMove(owner) && GetCanCast(owner);
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (AkaliKit.Charges(owner) < 1)
-            {
-                return;
-            }
-            SpellBuffRemove(owner, nameof(Buffs.AkaliShadowDance), owner, 0);
-            if (AkaliKit.Charges(owner) < 3 && GetBuffCountFromAll(owner, nameof(Buffs.AkaliShadowDanceTimer)) == 0)
-            {
-                AddBuff(owner, owner, new Buffs.AkaliShadowDanceTimer(), 1, 1, AkaliKit.RechargeSeconds(owner),
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
-            }
-
             int rank = Math.Clamp(level, 1, 3);
             float damage = spell.Data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
             Vector3 start = GetUnitPosition(owner);
@@ -385,17 +376,6 @@ namespace Buffs
         public override void OnUpdateStats() => IncPercentMultiplicativeMovementSpeedMod(owner, slow);
     }
 
-    public class AkaliShadowDance : BuffScript
-    {
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            BuffName = "AkaliShadowDance",
-            BuffTextureName = "AkaliShadowDance.dds",
-            NonDispellable = true,
-            PersistsThroughDeath = true,
-        };
-    }
-
     // The dash. It strikes on arrival, not when Akali died or was knocked away on the way.
     public class AkaliShadowDanceKick : BuffScript
     {
@@ -452,33 +432,6 @@ namespace Buffs
                 }
             }
             SpellBuffRemoveCurrent(owner);
-        }
-    }
-
-    public class AkaliShadowDanceTimer : BuffScript
-    {
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            NonDispellable = true,
-            PersistsThroughDeath = true,
-        };
-
-        public override void OnDeactivate(bool expired)
-        {
-            if (!expired)
-            {
-                return;
-            }
-            var akali = (ObjAIBase)owner;
-            if (Spells.AkaliKit.Charges(owner) < 3)
-            {
-                AddBuff(akali, owner, new AkaliShadowDance(), 3, 1, 25000, BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            }
-            if (Spells.AkaliKit.Charges(owner) < 3)
-            {
-                AddBuff(akali, owner, new AkaliShadowDanceTimer(), 1, 1, Spells.AkaliKit.RechargeSeconds(akali),
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
-            }
         }
     }
 
@@ -584,57 +537,17 @@ namespace CharScripts
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
             ApiFunctionManager.AddBuff("IsNinja", 25000, 1, null, owner, owner);
             charVars.VampPercent = 0;
-            GrantOpeningCharges();
-        }
-
-        public override void OnLevelUpSpell(int slot)
-        {
-            if (slot == 3)
-            {
-                GrantOpeningCharges();
-            }
-        }
-
-        public override void OnResurrect()
-        {
-            int rank = GetSlotSpellLevel(owner, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (rank > 0 && Spells.AkaliKit.Charges(owner) < 3 && GetBuffCountFromAll(owner, nameof(Buffs.AkaliShadowDanceTimer)) == 0)
-            {
-                AddBuff(owner, owner, new Buffs.AkaliShadowDanceTimer(), 1, 1, Spells.AkaliKit.RechargeSeconds(owner),
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
-            }
         }
 
         public override void OnKill(AttackableUnit target) => RestoreCharge(target);
 
         public override void OnAssist(ObjAIBase killer, AttackableUnit target) => RestoreCharge(target);
 
-        void GrantOpeningCharges()
-        {
-            int rank = GetSlotSpellLevel(owner, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (rank <= 0 || Spells.AkaliKit.Charges(owner) > 0)
-            {
-                return;
-            }
-            AddBuff(owner, owner, new Buffs.AkaliShadowDance(), 3, 2, 25000, BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            AddBuff(owner, owner, new Buffs.AkaliShadowDanceTimer(), 1, 1, Spells.AkaliKit.RechargeSeconds(owner),
-                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
-        }
-
         void RestoreCharge(AttackableUnit target)
         {
-            if (target is not Champion || Spells.AkaliKit.Charges(owner) >= 3)
+            if (target is Champion)
             {
-                if (Spells.AkaliKit.Charges(owner) >= 3)
-                {
-                    SpellBuffRemove(owner, nameof(Buffs.AkaliShadowDanceTimer), owner, 0);
-                }
-                return;
-            }
-            AddBuff(owner, owner, new Buffs.AkaliShadowDance(), 3, 1, 25000, BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            if (Spells.AkaliKit.Charges(owner) >= 3)
-            {
-                SpellBuffRemove(owner, nameof(Buffs.AkaliShadowDanceTimer), owner, 0);
+                owner.Spells.R.AddAmmo(1);
             }
         }
     }

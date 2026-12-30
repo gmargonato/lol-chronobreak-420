@@ -113,7 +113,7 @@ internal static class ChampionsAhriToAzirTests
         var (amumu, dummy) = Pair("Amumu");
         var q = WireSim.Learn(amumu, 0);
         var away = Spot - new Vector2(800, 0);
-        int Charges() => amumu.Buffs.Count("BandageToss");
+        int Charges() => q.CurrentAmmo;
 
         sim.Run(0.5f);
         That(Charges() == 2, $"Learning Q gives both charges, has {Charges()}.");
@@ -314,10 +314,6 @@ internal static class ChampionsAhriToAzirTests
         int[] charges = [2, 2, 3, 3, 4];
         float[] recharge = [13, 1, 11, 1, 9]; // only ranks 1, 3 and 5 add a charge
         azir.Spells.W.SetLevel(0);
-        foreach (var buff in new[] { "AzirW", "AzirWRecharge" })
-        {
-            azir.Buffs.RemoveAllStacks(buff);
-        }
         sim.Run(0.1f);
         azir.Experience.AddEXP(30000);
         for (int rank = 1; rank <= 5; rank++)
@@ -328,5 +324,5 @@ internal static class ChampionsAhriToAzirTests
         }
     }
 
-    private static int Azir_W(Champion azir) => azir.Buffs.Count("AzirW");
+    private static int Azir_W(Champion azir) => azir.Spells.W.CurrentAmmo;
 }

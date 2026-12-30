@@ -2,8 +2,10 @@
 // Passive: Zaun-Touched Bolt Augmenter (AA & Q reduce target's damage dealt by 15% for 2.5s)
 // Q: Acid Hunter (10/40/70/100/130 + 85% Total AD physical; locks onto E-corroded targets; refunds 50% mana on kill)
 // W: Terror Capacitor (80/130/180/230/280 + 80% AP shield for 7s; AA & Q slow by 20/25/30/35/40% for 1.5s while active)
+//    Custom: also a minigun for 7s, locked in the direction of the cast (20/30/40/50/60 + 30% bonus AD per second, same slow)
 // E: Noxian Corrosive Charge (75/130/185/240/295 + 60% Bonus AD physical over 5s; -12/14/16/18/20% Armor; enables Q lock-on)
-// R: Hyper-Kinetic Position Reverser (1s suppression channel, swap positions, +60/90/120 Armor & MR for 5s, 40% slow for 3s)
+// R: Custom, replaces the position swap: a harpoon marks the first champion it hits for 5s. A marked champion at 20/25/30%
+//    health or less is executed, and explodes when they die: damage and fear around them.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -30,10 +32,23 @@ namespace Spells
                 BuffAddType.RENEW_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
         }
 
+        // The client looks an effect up in one character's files: here not Urgot's own (loaded by CharScriptUrgot).
+        public static void BorrowedFx(string from, string effect, ObjAIBase urgot, AttackableUnit on, Vector3 at = default)
+        {
+            var fx = new EffectEmitter(from, effect, urgot, on, on, position: on?.Position ?? at.ToVector2(),
+                targetPosition: on == null ? at.ToVector2() : null, flags: 0, packageSkin: 0);
+            GameServerLib.Services.SpecialEffectService.SpawnFx([fx], urgot.NetId);
+        }
+
         public static void ApplyCapacitorSlowIfShielded(ObjAIBase urgot, AttackableUnit target)
         {
-            if (target.Stats.IsDead || IsBuilding(target)) return;
             if (GetBuffCountFromCaster(urgot, urgot, nameof(Buffs.UrgotTerrorCapacitorActive2)) <= 0) return;
+            ApplyCapacitorSlow(urgot, target);
+        }
+
+        public static void ApplyCapacitorSlow(ObjAIBase urgot, AttackableUnit target)
+        {
+            if (target.Stats.IsDead || IsBuilding(target)) return;
 
             int wRank = Math.Clamp(urgot.Spells.W.Level, 1, 5);
             float[] slows = { 0.20f, 0.25f, 0.30f, 0.35f, 0.40f };
@@ -167,6 +182,9 @@ namespace Spells
     // ---------------- W: Terror Capacitor ----------------
     public class UrgotTerrorCapacitorActive2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line,
+            Range: 600, Radius: 150, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant);
+
         private static readonly float[] ShieldBase = { 80f, 130f, 180f, 230f, 280f };
         private const float ShieldDuration = 7f;
 
@@ -182,6 +200,12 @@ namespace Spells
             float shieldAmount = ShieldBase[rank - 1] + 0.80f * GetFlatMagicDamageMod(owner);
             AddBuff(owner, owner, new Buffs.UrgotTerrorCapacitorActive2(shieldAmount), 1, 1, ShieldDuration,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+
+            Vector3 aim = (GetCastSpellTargetPos(spell) - GetUnitPosition(owner)) with { Y = 0f };
+            if (aim.LengthSquared() < 1f) aim = owner.Direction with { Y = 0f };
+            aim = aim.LengthSquared() > 0.0001f ? Vector3.Normalize(aim) : Vector3.UnitX;
+            AddBuff(owner, owner, new Buffs.UrgotMinigun(aim, rank), 1, 1, ShieldDuration,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
     }
 
@@ -193,7 +217,7 @@ namespace Spells
         private static readonly float[] TotalBaseDamage = { 75f, 130f, 185f, 240f, 295f };
         private static readonly float[] ArmorShredPct = { 0.12f, 0.14f, 0.16f, 0.18f, 0.20f };
         private const float ImpactRadius = 250f;
-        private const float MissileSpeed = 1750f;
+        private const float MissileSpeed = 1500f; // UrgotPlasmaGrenadeBoom.ini
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -221,11 +245,17 @@ namespace Spells
             SpellEffectCreate(out _, out _, "UrgotPlasmaGrenade_cas.troy", default, owner.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
 
             float travelTime = Math.Clamp(dist / MissileSpeed, 0.15f, 0.65f);
+            // The grenade: a real missile, flying to a hidden unit where it lands.
+            Minion mark = ApiFunctionManager.AddMinion(owner, "TestCubeRender10Vision", "k", targetPos.ToVector2(), owner.Team,
+                ignoreCollision: true, targetable: false);
+            SetNoRender(mark, true);
+            SpellCast(owner, mark, targetPos, targetPos, 2, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, true, start);
             float totalDmg = TotalBaseDamage[rank - 1] + 0.60f * GetFlatPhysicalDamageMod(owner);
             float shred = ArmorShredPct[rank - 1];
 
             CreateTimer(travelTime, () =>
             {
+                mark.Die(CreateDeathData(false, 0, mark, mark, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 0));
                 SpellEffectCreate(out _, out _, "UrgotPlasmaGrenade_tar.troy", default, owner.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, default, default, targetPos, default, default, targetPos, true, false, false, false, false);
                 foreach (AttackableUnit unit in GetUnitsInArea(owner, targetPos, ImpactRadius, UrgotKit.Enemies, default, true).ToList())
                 {
@@ -244,33 +274,90 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false };
     }
 
-    // ---------------- R: Hyper-Kinetic Position Reverser ----------------
+    // ---------------- R: Harpoon (custom) ----------------
     public class UrgotSwap2 : SpellScript
     {
-        private static readonly float[] BonusResists = { 60f, 90f, 120f };
-        private const float ChannelTime = 1.0f;
+        public const float Range = 1400f;
+        private const int HarpoonSlot = 6; // ExtraSpell7 = RumbleGrenadeMissile
+
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "RumbleGrenadeMissile", Range: Range,
+            Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Champions);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
-            DoesntBreakShields = false,
+            IsDamagingSpell = true,
+            DoesntBreakShields = true, // the harpoon breaks them
         };
 
-        public override void TargetExecute(AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
+        public override void SelfExecute()
         {
-            if (target == null || target.Stats.IsDead || target is not Champion) return;
-            int rank = Math.Clamp(level, 1, 3);
+            Vector3 start = GetUnitPosition(owner);
+            Vector3 aim = (GetCastSpellTargetPos(spell) - start) with { Y = 0f };
+            if (aim.LengthSquared() < 1f) aim = owner.Direction with { Y = 0f };
+            aim = aim.LengthSquared() > 0.0001f ? Vector3.Normalize(aim) : Vector3.UnitX;
+            Vector3 end = start + aim * Range;
+            FaceDirection(owner, end);
 
-            // Grant Armor & MR immediately (lasts 5 seconds, during and after channel)
-            AddBuff(owner, owner, new Buffs.UrgotSwapDef(BonusResists[rank - 1]), 1, 1, 5f,
-                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-
-            // Suppress target and channel for 1.0s
-            AddBuff(owner, target, new Buffs.UrgotSwapTarget(), 1, 1, ChannelTime,
-                BuffAddType.REPLACE_EXISTING, BuffType.SUPPRESSION, 0, true, false, false);
-            AddBuff(owner, owner, new Buffs.UrgotSwapChannel(target), 1, 1, ChannelTime,
-                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            var harpoon = owner.Spells[(int)SpellSlotType.ExtraSlots + HarpoonSlot];
+            harpoon.CastRangeOverride = Range;
+            harpoon.PackageHashOverride = GameServerCore.Content.HashFunctions.HashStringNorm("[Character]Rumble00");
+            UrgotKit.BorrowedFx("Rumble", "rumble_taze_cas.troy", owner, owner);
+            SpellCast(owner, default, end, end, HarpoonSlot, SpellSlotType.ExtraSlots, level, true, true, false, false, false, false, default);
         }
+    }
+
+    internal static class UrgotHarpoon
+    {
+        private static readonly float[] HitDamage = { 125f, 225f, 325f };
+        private static readonly float[] BlastDamage = { 150f, 250f, 350f };
+        private static readonly float[] ExecuteBelow = { 0.20f, 0.25f, 0.30f };
+        private const float BonusAdRatio = 0.50f;
+        private const float MarkDuration = 5f;
+        private const float BlastRadius = 450f;
+        private const float FearDuration = 1.5f;
+
+        // Called by RumbleGrenadeMissile, which Urgot borrows for its look.
+        public static void Hit(ObjAIBase urgot, AttackableUnit target, SpellMissile missile, int level)
+        {
+            if (target is not Champion || target.Stats.IsDead) return;
+            int rank = Math.Clamp(level, 1, 3);
+            BreakSpellShields(target);
+            UrgotKit.BorrowedFx("Rumble", "rumble_taze_tar.troy", urgot, target);
+            // The mark first, so that a champion the harpoon itself kills explodes too.
+            AddBuff(urgot, target, new Buffs.UrgotHarpoonMark(rank), 1, 1, MarkDuration,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
+            ApplyDamage(urgot, target, HitDamage[rank - 1] + BonusAdRatio * GetFlatPhysicalDamageMod(urgot),
+                DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, true, urgot);
+            if (missile != null) DestroyMissile(missile);
+        }
+
+        public static bool ShouldExecute(AttackableUnit target, int rank) =>
+            !target.Stats.IsDead && GetHealthPercent(target) <= ExecuteBelow[rank - 1] && !GetInvulnerable(target);
+
+        // Not raw damage: what saves a champion from death (Undying Rage, a revive) still does.
+        public static void Execute(ObjAIBase urgot, AttackableUnit target) =>
+            ApplyDamage(urgot, target, target.Stats.CurrentHealth + target.TotalShield + 1f, DamageType.DAMAGE_TYPE_TRUE,
+                DamageSource.DAMAGE_SOURCE_DEFAULT, 1, 0, 0, false, false, urgot);
+
+        public static void Explode(ObjAIBase urgot, AttackableUnit victim, int rank)
+        {
+            Vector3 center = GetUnitPosition(victim);
+            UrgotKit.BorrowedFx("Heimerdinger", "Heimerdinger_Base_E_Explosion_Ult.troy", urgot, null, center);
+            float damage = BlastDamage[rank - 1] + BonusAdRatio * GetFlatPhysicalDamageMod(urgot);
+            foreach (AttackableUnit unit in GetUnitsInArea(urgot, center, BlastRadius, UrgotKit.Enemies, default, true).ToList())
+            {
+                if (unit == victim || unit.Stats.IsDead) continue;
+                BreakSpellShields(unit);
+                ApplyDamage(urgot, unit, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, true, urgot);
+                if (!unit.Stats.IsDead && !IsEpicMonster(unit)) ApplyFear(urgot, unit, FearDuration);
+            }
+        }
+
+        private static bool IsEpicMonster(AttackableUnit unit) =>
+            unit is NeutralMinion && new[] { "Dragon", "Worm", "Baron", "Spiderboss" }.Any(name =>
+                unit.Model.Contains(name, StringComparison.OrdinalIgnoreCase));
     }
 
     public class UrgotSwapDef : SpellScript
@@ -395,102 +482,98 @@ namespace Buffs
         }
     }
 
-    public class UrgotSwapDef : BuffScript
+    // W: the minigun. It keeps the direction of the cast while he moves and turns, and outlasts the shield.
+    public class UrgotMinigun : BuffScript
     {
-        private readonly float bonusResist;
+        private static readonly float[] DamagePerSecond = { 20f, 30f, 40f, 50f, 60f };
+        private const float BonusAdRatio = 0.30f;
+        public const float Range = 600f;
+        private const float HalfAngle = 28f * MathF.PI / 180f; // Corki's
+        private const float Tick = 0.5f;
 
-        public UrgotSwapDef(float bonusResist = 60f)
+        private readonly Vector3 direction;
+        private readonly int rank;
+        private float lastTick;
+        private EffectEmitter fx;
+
+        public UrgotMinigun(Vector3 direction = default, int rank = 1)
         {
-            this.bonusResist = bonusResist;
+            this.direction = direction;
+            this.rank = rank;
         }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "UrgotSwapDef.troy" },
-            BuffName = "UrgotSwapDef",
-            BuffTextureName = "Urgot_PositionReverser.dds",
+            BuffName = "GGun",
+            BuffTextureName = "Corki_GatlingGun.dds",
         };
-
-        public override void OnUpdateStats()
-        {
-            IncFlatArmorMod(owner, bonusResist);
-            IncFlatSpellBlockMod(owner, bonusResist);
-        }
-    }
-
-    public class UrgotSwapTarget : BuffScript
-    {
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            AutoBuffActivateEffect = new[] { "UrgotSwapTarget.troy" },
-            BuffName = "UrgotSwapTarget",
-            BuffTextureName = "Urgot_PositionReverser.dds",
-            PopupMessage = new[] { "game_floatingtext_Suppressed" },
-        };
-
-        public override void OnActivate() => SetSuppressed(owner, true);
-        public override void OnDeactivate(bool expired) => SetSuppressed(owner, false);
-    }
-
-    public class UrgotSwapChannel : BuffScript
-    {
-        private readonly AttackableUnit swapTarget;
-        private bool interrupted;
-
-        public UrgotSwapChannel(AttackableUnit swapTarget = null)
-        {
-            this.swapTarget = swapTarget;
-        }
-
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            BuffName = "UrgotSwapChannel",
-            BuffTextureName = "Urgot_PositionReverser.dds",
-        };
-
-        public override void OnActivate()
-        {
-            SetCanMove(owner, false);
-            SetCanAttack(owner, false);
-            SetCanCast(owner, false);
-        }
-
-        public override bool OnAllowAdd(ObjAIBase source, BuffType type, string scriptName, int maxStack, ref float duration)
-        {
-            if (type is BuffType.STUN or BuffType.SILENCE or BuffType.TAUNT or BuffType.FEAR or BuffType.CHARM or BuffType.SUPPRESSION or BuffType.KNOCKUP or BuffType.KNOCKBACK or BuffType.POLYMORPH)
-            {
-                interrupted = true;
-                SpellBuffRemoveCurrent(owner);
-            }
-            return true;
-        }
 
         public override void OnDeactivate(bool expired)
         {
-            SetCanMove(owner, true);
-            SetCanAttack(owner, true);
-            SetCanCast(owner, true);
-
-            if (swapTarget == null) return;
-            if (!expired || interrupted || owner.Stats.IsDead || swapTarget.Stats.IsDead)
-            {
-                SpellBuffRemove(swapTarget, nameof(UrgotSwapTarget), (ObjAIBase)owner, 0);
-                return;
-            }
-
-            Vector3 urgotPos = GetUnitPosition(owner);
-            Vector3 targetPos = GetUnitPosition(swapTarget);
-
-            TeleportToPosition(owner, targetPos);
-            TeleportToPosition(swapTarget, urgotPos);
-
-            SpellEffectCreate(out _, out _, "UrgotTeleportGreen.troy", default, owner.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, targetPos, owner, default, targetPos, true, false, false, false, false);
-            SpellEffectCreate(out _, out _, "UrgotTeleportRed.troy", default, owner.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, swapTarget, default, urgotPos, swapTarget, default, urgotPos, true, false, false, false, false);
-
-            // Target is slowed by 40% for 3 seconds after being swapped
-            AddBuff((ObjAIBase)owner, swapTarget, new UrgotSlow(-0.40f), 1, 1, 3f,
-                BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
+            if (fx != null) SpellEffectRemove(fx);
         }
+
+        public override void OnUpdateActions()
+        {
+            if (owner is not ObjAIBase urgot || owner.Stats.IsDead) return;
+            if (!ExecutePeriodically(Tick, ref lastTick, true)) return;
+
+            Vector3 pos = GetUnitPosition(urgot);
+            // Every emitter in it lasts half a second.
+            SpellEffectCreate(out fx, out _, "corki_gatlin_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, FXFlags.GivenDirection,
+                TeamId.TEAM_UNKNOWN, default, urgot, false, urgot, default, default, urgot, default, default,
+                false, false, false, false, false, pos + direction * Range);
+
+            float damage = (DamagePerSecond[rank - 1] + BonusAdRatio * GetFlatPhysicalDamageMod(urgot)) * Tick;
+            foreach (AttackableUnit unit in GetUnitsInArea(urgot, pos, Range + 200f, Spells.UrgotKit.Enemies, default, true).ToList())
+            {
+                if (unit.Stats.IsDead || !IsInCone(urgot.Position, direction.ToVector2(), unit, HalfAngle, Range)) continue;
+                ApplyDamage(urgot, unit, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLPERSIST,
+                    1, 0, 0, false, false, urgot);
+                Spells.UrgotKit.ApplyCapacitorSlow(urgot, unit);
+            }
+        }
+    }
+
+    // R: on the champion the harpoon hit.
+    public class UrgotHarpoonMark : BuffScript
+    {
+        private readonly int rank;
+        private float nextTry;
+
+        public UrgotHarpoonMark(int rank = 1)
+        {
+            this.rank = rank;
+        }
+
+        private EffectEmitter ring;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "UrgotSwapTarget",
+            BuffTextureName = "Urgot_PositionReverser.dds",
+        };
+
+        // Not an automatic effect: those are looked up in the files of the one who wears them.
+        public override void OnActivate() =>
+            SpellEffectCreate(out ring, out _, "UrgotSwapTarget.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, attacker, false,
+                owner, default, default, owner, default, default, false, false, false, false, false);
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (ring != null) SpellEffectRemove(ring);
+        }
+
+        public override void OnUpdateActions()
+        {
+            // Again after a while for someone who cannot die right now.
+            if (GetGameTime() < nextTry || !Spells.UrgotHarpoon.ShouldExecute(owner, rank)) return;
+            nextTry = GetGameTime() + 0.5f;
+            Spells.UrgotHarpoon.Execute((ObjAIBase)attacker, owner);
+        }
+
+        public override void OnDeath(ObjAIBase killer, ref bool becomeZombie) =>
+            Spells.UrgotHarpoon.Explode((ObjAIBase)attacker, owner, rank);
     }
 }
 
@@ -498,6 +581,60 @@ namespace CharScripts
 {
     public class CharScriptUrgot : CharScript
     {
+        // Which ranks of W and R the client was told about (0: the ability not learned yet).
+        private int wSent = -1, rSent = -1;
+
+        // In the client's own data W is not aimed at all and R at a champion. Both are aimed at the cursor now.
+        public override void OnUpdateActions()
+        {
+            if (owner is not Champion champion) return;
+            // Not in OnActivate: nobody is connected yet.
+            if (wSent < 0)
+            {
+                ApiFunctionManager.PreloadCharacter("Rumble", 0);
+                ApiFunctionManager.PreloadCharacter("Heimerdinger", 0);
+                ApiFunctionManager.PreloadCharacter("Corki", 0);
+            }
+            SendAim(champion, 1, Buffs.UrgotMinigun.Range, ref wSent);
+            SendAim(champion, 3, Spells.UrgotSwap2.Range, ref rSent);
+        }
+
+        private static void SendAim(Champion champion, int slot, float reach, ref int sent)
+        {
+            var spell = champion.Spells[slot];
+            int learned = Math.Min(spell.Level, 1);
+            if (sent >= learned) return;
+            sent = learned;
+            if (ApiHandlers.PlayerManager.GetClientInfoByChampion(champion) is not { ClientId: >= 0 and var client }) return;
+            var send = ApiHandlers.PacketNotifier;
+            // Naming the spell again first: a targeting change alone only shows after the first cast.
+            send.NotifyChangeSlotSpellData(client, champion, slot, ChangeSlotSpellDataType.SpellName, newName: spell.SpellName);
+            send.NotifyS2C_SetSpellLevel(client, champion.NetId, slot, spell.Level);
+            send.NotifyChangeSlotSpellData(client, champion, slot, ChangeSlotSpellDataType.TargetingType, targetingType: spell.TargetingType);
+            send.NotifyChangeSlotSpellData(client, champion, slot, ChangeSlotSpellDataType.Range, newRange: 25000f);
+            send.NotifyChangeSlotSpellData(client, champion, slot, ChangeSlotSpellDataType.RangeDisplay, newDisplayRange: reach);
+            if (spell.CurrentCooldown > 0)
+            {
+                send.NotifyCHAR_SetCooldown(champion, slot, spell.CurrentCooldown, spell.Cooldown, client);
+            }
+        }
+
+        // A reconnecting client has none of it.
+        public override void OnReconnect() => wSent = rSent = -1;
+
+        // A champion swap: the next champion's W and R must not keep these ranges.
+        public override void OnDeactivate()
+        {
+            if (wSent >= 0 && owner is Champion champion
+                && ApiHandlers.PlayerManager.GetClientInfoByChampion(champion) is { ClientId: >= 0 and var client })
+            {
+                foreach (int slot in new[] { 1, 3 })
+                {
+                    ApiHandlers.PacketNotifier.NotifyChangeSlotSpellData(client, champion, slot, ChangeSlotSpellDataType.RangeDisplay, newDisplayRange: 0f);
+                }
+            }
+        }
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

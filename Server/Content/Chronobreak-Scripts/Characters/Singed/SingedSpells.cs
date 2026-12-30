@@ -235,6 +235,8 @@ namespace Buffs
         private float lastTick;
         private float lastCloudTime;
         private Vector3 lastCloudPos;
+        private EffectEmitter? gasFx;
+        private EffectEmitter? gasFxRed;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -249,7 +251,18 @@ namespace Buffs
             lastTick = GetGameTime();
             lastCloudTime = GetGameTime() - 1f;
             lastCloudPos = GetUnitPosition(owner);
+            // One stream out of the tank on his back: the gas it leaves stays in the air behind him.
+            TeamId team = GetTeamID_CS(owner);
+            SpellEffectCreate(out gasFx, out gasFxRed, "Acidtrail_buf.troy", "Acidtrail_buf_red.troy",
+                team, 100, 0, team, default, owner, false, owner, "bag_b", default, owner, default, default,
+                false, false, false, false, false);
             SpawnCloud();
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            gasFx?.SetToRemove();
+            gasFxRed?.SetToRemove();
         }
 
         public override void OnUpdateActions()
@@ -310,7 +323,6 @@ namespace Buffs
     {
         private const float CloudRadius = 180f;
         private readonly float dps;
-        private EffectEmitter? cloudFx;
         private float lastScan;
 
         public PoisonTrailCloud(float dps = 22f)
@@ -325,10 +337,6 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            TeamId team = GetTeamID_CS(attacker);
-            SpellEffectCreate(out cloudFx, out _, "Acidtrail_buf.troy", "Acidtrail_buf_red.troy",
-                team, 100, 0, team, default, default, false, owner, default, default, owner, default, default,
-                false, false, false, false, false);
             lastScan = GetGameTime() - 0.25f;
             ScanEnemies();
         }
@@ -359,8 +367,6 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
-            cloudFx?.SetToRemove();
-            cloudFx = null;
             if (owner is ObjAIBase marker && !IsDead(marker))
             {
                 ApplyDamage(marker, marker, 99999f, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 1, 0, 0, false, false, marker);
@@ -410,6 +416,7 @@ namespace Buffs
         private readonly float slowPct;
         private readonly float linger;
         private EffectEmitter? poolFx;
+        private EffectEmitter? poolFxRed;
         private float lastScan;
         private Vector3 zonePos;
         private uint casterNetId;
@@ -453,8 +460,9 @@ namespace Buffs
             ActivePools.Add((owner.NetId, casterNetId, zonePos, radius, GetGameTime() + 5.1f));
 
             TeamId team = GetTeamID_CS(attacker);
-            SpellEffectCreate(out poolFx, out _, "MegaAdhesive_green_pool.troy", "MegaAdhesive_red_pool.troy",
-                team, 265, 0, team, default, default, false, owner, default, default, owner, default, default,
+            // Placed by position: tied to the hidden unit, the pool slides over from Singed's feet.
+            SpellEffectCreate(out poolFx, out poolFxRed, "MegaAdhesive_green_pool.troy", "MegaAdhesive_red_pool.troy",
+                team, 265, 0, team, default, attacker, false, default, default, zonePos, default, default, zonePos,
                 false, false, false, false, false);
 
             lastScan = GetGameTime() - 0.25f;
@@ -489,6 +497,8 @@ namespace Buffs
             ActivePools.RemoveAll(p => p.PoolNetId == owner.NetId);
             poolFx?.SetToRemove();
             poolFx = null;
+            poolFxRed?.SetToRemove();
+            poolFxRed = null;
             if (owner is ObjAIBase marker && !IsDead(marker))
             {
                 ApplyDamage(marker, marker, 99999f, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 1, 0, 0, false, false, marker);

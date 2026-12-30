@@ -204,16 +204,31 @@ namespace Spells
         private static readonly float[] BaseDamage = { 45f, 70f, 95f, 120f, 145f };
         private static readonly float[] SlowPct = { 0.15f, 0.20f, 0.25f, 0.30f, 0.35f };
 
-        public override SpellScriptMetadata MetaData { get; } = new()
+        private static readonly SpellScriptMetadata Own = new()
         {
             TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
         };
+        // Urgot's R (custom) flies this missile too, past everything but champions.
+        private static readonly SpellScriptMetadata Urgots = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+            OverrideFlags = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes,
+        };
+        private bool IsUrgots => owner?.Model == "Urgot";
+        public override SpellScriptMetadata MetaData => IsUrgots ? Urgots : Own;
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
             if (target == null || target.Stats.IsDead || RumbleKit.IsBuilding(target)) return;
+            if (IsUrgots)
+            {
+                UrgotHarpoon.Hit(owner, target, missileNetworkID, level);
+                return;
+            }
 
             int rank = Math.Clamp(owner.Spells.E.Level, 1, 5);
             bool dangerZone = RumbleKit.For(owner).LastHarpoonDangerZone;
@@ -288,7 +303,7 @@ namespace Spells
             float dps = BaseDps[rank - 1] + 0.30f * GetFlatMagicDamageMod(owner);
             RumbleKit.FxPos(owner, "rumble_ult_cas_lite.troy", ownerPos);
 
-            AddBuff(owner, owner, new Buffs.RumbleCarpetBombBurn(start, end, dps), 5, 1, 5f,
+            AddBuff(owner, owner, new Buffs.RumbleCarpetBombBurn(start, end, dps), 5, 1, Buffs.RumbleCarpetBombBurn.Duration,
                 BuffAddType.STACKS_AND_OVERLAPS, BuffType.INTERNAL, 0, true, false, false);
         }
     }
@@ -415,10 +430,10 @@ namespace Buffs
         // Units already burned: a spell shield stops one tick of this cast, not every one.
         private readonly HashSet<AttackableUnit> _struck = new();
         private float _lastTick;
+        private EffectEmitter? _flame;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "rumble_gun_cas.troy" },
             BuffName = "RumbleFlameThrowerBuff",
             BuffTextureName = "Rumble_Flamespitter.dds",
         };
@@ -427,6 +442,24 @@ namespace Buffs
         {
             _totalDamage = totalDamage;
             _dangerZone = dangerZone;
+        }
+
+        public override void OnActivate()
+        {
+            // On the barrel: without a bone the flames point to his side.
+            SpellEffectCreate(out _flame, out _, _dangerZone ? "rumble_gun_cas_02.troy" : "rumble_gun_cas.troy", default, owner.Team, 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, "barrel", default, owner, default, default, false, false, false, false, false);
+            OverrideAnimation("Run", "Run2", owner);
+            OverrideAnimation("Attack1", "Attack3", owner);
+            OverrideAnimation("Attack2", "Attack3", owner);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SpellEffectRemove(_flame);
+            ClearOverrideAnimation("Run", owner);
+            ClearOverrideAnimation("Attack1", owner);
+            ClearOverrideAnimation("Attack2", owner);
         }
 
         public override void OnUpdateActions()
@@ -565,10 +598,18 @@ namespace Buffs
 
     public class RumbleCarpetBombBurn : BuffScript
     {
+        private const int Rockets = 5;
+        private const float LaunchGap = 0.15f; // from one rocket to the next, along the line
+        private const float FallTime = 0.5f;
+        private const float BurnTime = 5f;
+        public const float Duration = BurnTime + FallTime + LaunchGap * (Rockets - 1);
+
         private readonly Vector3 _start;
         private readonly Vector3 _end;
         private readonly float _dps;
-        private readonly List<EffectEmitter> _flames = new();
+        private readonly EffectEmitter?[] _flames = new EffectEmitter?[Rockets * 2];
+        private float _startTime;
+        private int _launched, _landed, _burnedOut;
         // Units already burned: a spell shield stops one tick of this cast, not every one.
         private readonly HashSet<AttackableUnit> _struck = new();
         private float _lastTick;
@@ -588,17 +629,8 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            if (owner is not ObjAIBase rumble) return;
-            // Spawn 5 rocket impact burn zones along the 1000-unit line
-            for (int i = 0; i < 5; i++)
-            {
-                float t = i / 4f;
-                Vector3 pt = Vector3.Lerp(_start, _end, t);
-                Chronobreak.GameServer.Scripting.Lua.Functions.SpellEffectCreate(
-                    out EffectEmitter fx, out _, "rumble_ult_impact_burn.troy", default, rumble.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, rumble,
-                    false, default, default, pt, default, default, pt, false, false, false, false, false);
-                if (fx != null) _flames.Add(fx);
-            }
+            _startTime = GetTime();
+            Advance();
         }
 
         public override void OnDeactivate(bool expired)
@@ -607,18 +639,54 @@ namespace Buffs
             {
                 SpellEffectRemove(fx);
             }
-            _flames.Clear();
+        }
+
+        private Vector3 Point(int rocket) => Vector3.Lerp(_start, _end, rocket / (Rockets - 1f));
+
+        /// <summary>The rockets fall one after the other from start to end, and each one burns for BurnTime.</summary>
+        private void Advance()
+        {
+            if (owner is not ObjAIBase rumble) return;
+            float time = GetTime() - _startTime;
+            string look = rumble.SkinID switch { 1 => "_pineapple", 2 => "_cannon_ball", _ => "" };
+            while (_launched < Rockets && time >= _launched * LaunchGap)
+            {
+                if (_launched is 0 or Rockets - 1)
+                {
+                    Spells.RumbleKit.FxPos(rumble, _launched == 0 ? "RumbleCarpetBombSoundStart.troy" : "RumbleCarpetBombSoundEnd.troy", Point(_launched));
+                }
+                Spells.RumbleKit.FxPos(rumble, $"rumble_incoming_mis{look}.troy", Point(_launched++));
+            }
+            while (_landed < Rockets && time >= _landed * LaunchGap + FallTime)
+            {
+                Vector3 pt = Point(_landed);
+                string ring = look == "" ? "teamID" : "team_ID";
+                Spells.RumbleKit.FxPos(rumble, "rumble_ult_impact.troy", pt);
+                SpellEffectCreate(out _flames[_landed * 2], out _flames[_landed * 2 + 1],
+                    $"rumble_ult_impact_burn{look}_{ring}_green.troy", $"rumble_ult_impact_burn{look}_{ring}_red.troy", rumble.Team, 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, rumble, false, default, default, pt, default, default, pt, false, false, false, false, false);
+                _landed++;
+            }
+            while (_burnedOut < _landed && time >= _burnedOut * LaunchGap + FallTime + BurnTime)
+            {
+                SpellEffectRemove(_flames[_burnedOut * 2]);
+                SpellEffectRemove(_flames[_burnedOut * 2 + 1]);
+                _burnedOut++;
+            }
         }
 
         public override void OnUpdateActions()
         {
             if (owner is not ObjAIBase rumble) return;
+            Advance();
+            if (_landed == _burnedOut) return;
             if (!ExecutePeriodically(0.5f, ref _lastTick, true)) return;
 
             float tickDmg = _dps * 0.5f;
             Vector3 mid = (_start + _end) * 0.5f;
-            Vector2 a = _start.ToVector2();
-            Vector2 b = _end.ToVector2();
+            // Only the stretch that burns now.
+            Vector2 a = Point(_burnedOut).ToVector2();
+            Vector2 b = Point(_landed - 1).ToVector2();
 
             foreach (AttackableUnit unit in GetUnitsInArea(rumble, mid, 650f, Spells.RumbleKit.Enemies, default, true).ToList())
             {

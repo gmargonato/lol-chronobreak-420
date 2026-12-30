@@ -111,6 +111,7 @@ public class AttackableUnit : GameObject, IGoldOwner
     private Vector2 _moveOut = Vector2.Zero;
     private int _moveCollisionsCount = 0;
     private float _moveOutTimer;
+    private Vector2 _pendingMoveOut;
     private bool _canMovePrevious = true;
     private bool _wasImmobilized;
 
@@ -255,6 +256,8 @@ public class AttackableUnit : GameObject, IGoldOwner
     {
         Position = vec;
         _movementUpdated = true;
+        _pendingMoveOut = Vector2.Zero;
+        _moveOutTimer = 0f;
 
         // TODO: Verify how dashes are affected by teleports.
         //       Typically follow dashes are unaffected, but there may be edge cases e.g. LeeSin
@@ -272,16 +275,12 @@ public class AttackableUnit : GameObject, IGoldOwner
             if (repath)
             {
                 Vector2 safeExit = Game.Map.NavigationGrid.GetClosestTerrainExit(Waypoints.Last(), PathfindingRadius);
-                List<Vector2> safePath = Game.Map.PathingHandler.GetPath(Position, safeExit, PathfindingRadius);
+                List<Vector2> safePath = Game.Map.NavigationGrid.GetPath(Position, safeExit, PathfindingRadius);
 
                 // TODO: When using this safePath, sometimes we collide with the terrain again, so we use an unsafe path the next collision, however,
                 // sometimes we collide again before we can finish the unsafe path, so we end up looping collisions between safe and unsafe paths, never actually escaping (ex: sharp corners).
                 // This is a more fundamental issue where the pathfinding should be taking into account collision radius, rather than simply pathing from center of an object.
-                if (safePath != null)
-                {
-                    SetWaypoints(safePath);
-                }
-                else
+                if (safePath == null || !SetWaypoints(safePath))
                 {
                     ResetWaypoints();
                 }
@@ -414,7 +413,13 @@ public class AttackableUnit : GameObject, IGoldOwner
 
             // only time we would collide with terrain is if we are inside of it, so we should teleport out of it.
             Vector2 exit = Game.Map.NavigationGrid.GetClosestTerrainExit(Position, PathfindingRadius + 1.0f);
-            SetPosition(exit, false);
+            bool largeCorrection = Vector2.DistanceSquared(Position, exit) > 20f * 20f;
+            if (largeCorrection)
+            {
+                TeleportID++;
+                _teleportedDuringThisFrame = true;
+            }
+            SetPosition(exit, largeCorrection && !IsPathEnded());
         }
         else
         {
@@ -433,15 +438,30 @@ public class AttackableUnit : GameObject, IGoldOwner
 
             if (MovementParameters == null && CanMove())
             {
+                // Match A* spacing for lane minions so marching waves do not pop apart constantly.
+                bool minionPair = this is LaneMinion && collider is LaneMinion
+                    && PathfindingRadius > 0f && collider.PathfindingRadius > 0f;
+                float combinedRadius = minionPair
+                    ? PathfindingRadius + collider.PathfindingRadius
+                    : CollisionRadius + collider.CollisionRadius;
+
                 if (Position == collider.Position)
                 {
-                    _moveOut += (NetId > collider.NetId ? Vector2.One : -Vector2.One) * collider.CollisionRadius;
+                    const float invSqrt2 = 0.70710678f;
+                    _moveOut += (NetId > collider.NetId ? Vector2.One : -Vector2.One) * (invSqrt2 * combinedRadius * 0.5f);
+                    _moveCollisionsCount++;
                 }
                 else
                 {
-                    _moveOut += Vector2.Normalize(Position - collider.Position) * collider.CollisionRadius;
+                    Vector2 delta = Position - collider.Position;
+                    float dist = delta.Length();
+                    float overlap = combinedRadius - dist;
+                    if (overlap > 0f && dist > 0f)
+                    {
+                        _moveOut += (delta / dist) * (overlap * 0.5f);
+                        _moveCollisionsCount++;
+                    }
                 }
-                _moveCollisionsCount++;
             }
             else
             {
@@ -500,6 +520,8 @@ public class AttackableUnit : GameObject, IGoldOwner
         Game.PacketNotifier.NotifyWaypointGroup(this, _teleportedDuringThisFrame);
         _teleportedDuringThisFrame = false;
         _movementUpdated = false;
+        _pendingMoveOut = Vector2.Zero;
+        _moveOutTimer = 0f;
     }
 
     protected override void OnLeaveVision(int userId, TeamId team)
@@ -512,6 +534,8 @@ public class AttackableUnit : GameObject, IGoldOwner
         Replication?.MarkAsUnchanged();
         _teleportedDuringThisFrame = false;
         _movementUpdated = false;
+        _pendingMoveOut = Vector2.Zero;
+        _moveOutTimer = 0f;
     }
 
     /// <summary>
@@ -1276,6 +1300,8 @@ public class AttackableUnit : GameObject, IGoldOwner
         TeleportID++;
         _movementUpdated = true;
         _teleportedDuringThisFrame = true;
+        _pendingMoveOut = Vector2.Zero;
+        _moveOutTimer = 0f;
 
         var grid = Game.Map.NavigationGrid;
         position = grid.GetClosestTerrainExit(position, PathfindingRadius + 1.0f);
@@ -1407,16 +1433,36 @@ public class AttackableUnit : GameObject, IGoldOwner
 
     private void LeaveCollision(float diff)
     {
+        const float maxPushSpeed = 3f;
+        const float maxPushPerTick = 3f;
+        const float immediateSyncDistance = 6f;
+
         if (_moveCollisionsCount > 0)
         {
-            _moveOut = _moveOut * (diff / 1000f * 5f) / _moveCollisionsCount;
-            if (Game.Map.PathingHandler.IsWalkable(Position + _moveOut, PathfindingRadius))
+            Vector2 push = _moveOut * (MathF.Min(diff, 100f) / 1000f * maxPushSpeed) / _moveCollisionsCount;
+            float pushLen = push.Length();
+            if (pushLen > maxPushPerTick)
             {
-                Position += _moveOut;
+                push *= maxPushPerTick / pushLen;
+            }
+            if (pushLen > 0f && Game.Map.PathingHandler.IsWalkable(Position + push, PathfindingRadius))
+            {
+                Position += push;
+                _pendingMoveOut += push;
             }
             _moveCollisionsCount = 0;
             _moveOut = Vector2.Zero;
-            if (_moveOutTimer <= 0)
+
+            float driftSq = _pendingMoveOut.LengthSquared();
+            if (driftSq >= immediateSyncDistance * immediateSyncDistance || (IsPathEnded() && driftSq > 0f))
+            {
+                _movementUpdated = true;
+                _pendingMoveOut = Vector2.Zero;
+                _moveOutTimer = 0f;
+                return;
+            }
+
+            if (driftSq > 0f && _moveOutTimer <= 0)
             {
                 _moveOutTimer = 100;
             }
@@ -1427,6 +1473,7 @@ public class AttackableUnit : GameObject, IGoldOwner
             if ((_moveOutTimer -= diff) <= 0)
             {
                 _movementUpdated = true;
+                _pendingMoveOut = Vector2.Zero;
             }
         }
     }
@@ -1493,6 +1540,8 @@ public class AttackableUnit : GameObject, IGoldOwner
         if (newWaypoints != null && newWaypoints.Count > 1 && newWaypoints[0] == Position && !IsImmobilized() && CanChangeWaypoints())
         {
             _movementUpdated = true;
+            _pendingMoveOut = Vector2.Zero;
+            _moveOutTimer = 0f;
             Waypoints = newWaypoints;
             CurrentWaypointKey = 1;
 
@@ -1516,6 +1565,8 @@ public class AttackableUnit : GameObject, IGoldOwner
         }
 
         _movementUpdated = true;
+        _pendingMoveOut = Vector2.Zero;
+        _moveOutTimer = 0f;
 
         if (MovementParameters != null)
         {

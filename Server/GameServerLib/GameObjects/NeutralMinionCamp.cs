@@ -30,12 +30,14 @@ public class NeutralMinionCamp : GameObject
     //Dictionary<TeamId, bool>?
     internal bool KnownToBeActive = false;
     internal InterestComponent InterestComponent = new();
+    /// <summary>Game time in milliseconds at which the camp is (back) up.</summary>
     internal float SpawnEndTime = 0;
     internal bool SpawnFinished = true;
     private int _epicness = 0;
     public override bool IsAffectedByFoW => true;
 
     //Custom?
+    // Both in seconds, as in the level script.
     internal float SpawnDuration;
     internal float RespawnTime;
 
@@ -123,7 +125,7 @@ public class NeutralMinionCamp : GameObject
         Minions.Remove(minion);
         if (Minions.Count is 0)
         {
-            SetSpawnEndTime(Game.Time.GameTime + RespawnTime - SpawnDuration);
+            SetSpawnEndTime(Game.Time.GameTime + (RespawnTime - SpawnDuration) * 1000f);
             Game.PacketNotifier.NotifyS2C_Neutral_Camp_Empty(this, killer);
         }
     }
@@ -131,6 +133,7 @@ public class NeutralMinionCamp : GameObject
     internal void SetSpawnEndTime(float spawnEndTime)
     {
         SpawnFinished = false;
+        KnownToBeActive = false;
         SpawnEndTime = spawnEndTime;
     }
 
@@ -169,9 +172,10 @@ public class NeutralMinionCamp : GameObject
         return toReturn;
     }
 
+    /// <summary>Seconds until the camp is up, for the client.</summary>
     internal float GetTimerExpiry(/*int unk*/)
     {
-        return SpawnEndTime - Game.Time.GameTime; //Check 
+        return (SpawnEndTime - Game.Time.GameTime) / 1000f; //Check 
     }
 
     internal override void LateUpdate()

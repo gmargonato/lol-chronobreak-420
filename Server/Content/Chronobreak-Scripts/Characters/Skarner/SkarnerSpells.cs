@@ -460,6 +460,7 @@ namespace Buffs
     public class SkarnerImpale : BuffScript
     {
         readonly float endDamage;
+        readonly System.Collections.Generic.List<EffectEmitter> held = new();
 
         public SkarnerImpale(float endDamage = 100f)
         {
@@ -479,6 +480,20 @@ namespace Buffs
             SetCanAttack(owner, false);
             SetCanMove(owner, false);
             SetCanCast(owner, false);
+            // The crystal shell over the victim, and the tail that holds it.
+            Hold("Skarner_Base_R_tar_04.troy", owner, "spine", attacker, null);
+            Hold("Skarner_Base_R_beam.troy", owner, "spine", attacker, "tail_t");
+            Hold("Skarner_Base_R_tail_tip.troy", attacker, "tail_t", attacker, null);
+        }
+
+        void Hold(string fx, AttackableUnit bind, string bone, AttackableUnit target, string targetBone)
+        {
+            SpellEffectCreate(out var effect, out _, fx, default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, attacker,
+                false, bind, bone, default, target, targetBone, default, false, false, false, false, false);
+            if (effect != null)
+            {
+                held.Add(effect);
+            }
         }
 
         public override void OnUpdateActions()
@@ -503,6 +518,11 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
+            foreach (var effect in held)
+            {
+                SpellEffectRemove(effect);
+            }
+            held.Clear();
             SetSuppressed(owner, false);
             SetCanAttack(owner, true);
             SetCanMove(owner, true);

@@ -25,7 +25,7 @@ public class LaneMinion : Minion
     /// <summary>The raw type sent to the client. Its numbering depends on the map: compare <see cref="Kind"/> instead.</summary>
     internal int MinionSpawnType { get; }
     /// <summary>The minion's type as one of the MINION_TYPE_* values, on every map.</summary>
-    internal MinionSpawnType Kind { get; init; }
+    public MinionSpawnType Kind { get; internal init; }
     public bool SpawnTypeOverride { get; set; }
 
     public override bool SpawnShouldBeHidden => false;

@@ -242,6 +242,7 @@ namespace Buffs
         private readonly float radius;
         private readonly Vector2 center;
         private bool inside;
+        private EffectEmitter ground, ring, ringRed;
 
         public TrundleDesecrateBuffs(float moveSpeed = 0.2f, float attackSpeed = 0.2f, float healAmp = 0.08f, float radius = 750f, Vector2 center = default)
         {
@@ -254,8 +255,7 @@ namespace Buffs
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateAttachBoneName = new[] { "", "" },
-            AutoBuffActivateEffect = new[] { "Trundle_W_Speed_buff.troy", "Trundle_W_AttackSpeed_Buff.troy" },
+            AutoBuffActivateEffect = new[] { "Trundle_W_Speed_buff.troy" },
             BuffName = "TrundleDesecrateBuffs",
             BuffTextureName = "Trundle_Contaminate.dds",
         };
@@ -263,6 +263,18 @@ namespace Buffs
         public override void OnActivate()
         {
             Refresh();
+            Vector3 pos = new(center.X, owner.Position3D.Y, center.Y);
+            SpellEffectCreate(out ground, out _, "Trundle_W_ground.troy", default, owner.Team, radius, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, pos, default, default, pos, false, false, false, false, false);
+            SpellEffectCreate(out ring, out ringRed, "Trundle_W_Green_Ring.troy", "Trundle_W_Red_Ring.troy", owner.Team, radius, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, pos, default, default, pos, false, false, false, false, false);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SpellEffectRemove(ground);
+            SpellEffectRemove(ring);
+            SpellEffectRemove(ringRed);
         }
 
         public override void OnUpdateActions()
@@ -303,6 +315,7 @@ namespace Buffs
         private readonly float slow;
         private readonly float bodyRadius;
         private readonly float slowRadius;
+        private EffectEmitter ice, ring, ringRed;
 
         public TrundleCircle(float slow = -0.25f, float bodyRadius = 125f, float slowRadius = 340f)
         {
@@ -313,7 +326,6 @@ namespace Buffs
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "Trundle_E_green.troy" },
             BuffName = "TrundleCircle",
             BuffTextureName = "XinZhao_CrescentSweep.dds",
         };
@@ -323,6 +335,12 @@ namespace Buffs
             SetInvulnerable(owner, true);
             SetRooted(owner, true);
             SetTargetable(owner, false);
+            // The pillar unit has no look of its own: the ice is an effect.
+            Vector3 pos = owner.Position3D;
+            SpellEffectCreate(out ice, out _, "Trundle_Base_E_PlagueBlock.troy", default, owner.Team, slowRadius, 0,
+                TeamId.TEAM_UNKNOWN, default, attacker, false, default, default, pos, default, default, pos, false, false, false, false, false);
+            SpellEffectCreate(out ring, out ringRed, "Trundle_E_green.troy", "Trundle_E_red.troy", owner.Team, slowRadius, 0,
+                TeamId.TEAM_UNKNOWN, default, attacker, false, default, default, pos, default, default, pos, false, false, false, false, false);
             foreach (var unit in FCS.GetUnitsInArea(attacker, owner.Position3D, bodyRadius, EnemyUnits))
             {
                 if (unit == owner)
@@ -343,6 +361,9 @@ namespace Buffs
         {
             SetInvulnerable(owner, false);
             SetRooted(owner, false);
+            SpellEffectRemove(ice);
+            SpellEffectRemove(ring);
+            SpellEffectRemove(ringRed);
             foreach (var unit in FCS.GetUnitsInArea(attacker, owner.Position3D, slowRadius + 50f, EnemyUnits))
             {
                 SpellBuffRemove(unit, nameof(TrundleCircleSlow), attacker);

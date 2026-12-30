@@ -19,6 +19,7 @@ internal static class ChampionsGangplankToJinxTests
         GangplankBarrageIsSentAsGangplanks();
         GarenSpinPlaysOnceAndIsStopped();
         GragasRecastIcon();
+        GragasWAttackOverride();
         HeimerdingerRocketsReachTheShownRange();
         JannaKnockupAndShield();
         JarvanKnockupAndWalls();
@@ -122,6 +123,59 @@ internal static class ChampionsGangplankToJinxTests
         sim.Run(0.5f);
         That(recast.IconIndex == 0 && gragas.Spells.Q.SpellName == "GragasQ", "The icon is reset with the swap back.");
         That(!gragas.HasBuff("GragasQ"), "The button light goes out.");
+    }
+
+    private static void GragasWAttackOverride()
+    {
+        var sim = new WireSim([("Gragas", "BLUE"), ("Garen", "RED")]);
+        var gragas = WireSim.Champion("Gragas");
+        var garen = WireSim.Champion("Garen");
+        var w = WireSim.Learn(gragas, 1);
+        WireSim.Place(gragas, Spot);
+        WireSim.Place(garen, Spot + new Vector2(120, 0));
+        sim.Run(1);
+
+        // Empowered attack replaces normal AA after the W channel finishes, deals physical + bonus magic dmg, and restores normal AA.
+        That(w.TryCast(gragas, gragas.Position3D, gragas.Position3D), "Gragas casts W.");
+        sim.Run(1.2f);
+        That(gragas.HasBuff("GragasWAttackBuff"), "W channel grants GragasWAttackBuff.");
+        That(gragas.AutoAttackSpell.SpellName == "GragasWAttack", $"W buff overrides auto-attack to GragasWAttack, got {gragas.AutoAttackSpell.SpellName}.");
+
+        float hpBefore = garen.Stats.CurrentHealth;
+        float physical = 0, magical = 0;
+        ApiEventManager.OnDealDamage.AddListener(gragas, gragas, data =>
+        {
+            if (data.Target != garen) return;
+            if (data.DamageType == DamageType.DAMAGE_TYPE_PHYSICAL) physical += data.Damage;
+            if (data.DamageType == DamageType.DAMAGE_TYPE_MAGICAL) magical += data.Damage;
+        });
+
+        int start = sim.Log.Count;
+        gragas.UpdateMoveOrder(OrderType.AttackTo, true);
+        gragas.SetTargetUnit(garen, true);
+        sim.RunUntil(() => !gragas.HasBuff("GragasWAttackBuff"), 2);
+        sim.Run(0.1f);
+
+        var wCasts = sim.Log.Skip(start).Select(s => s.Packet).OfType<NPC_CastSpellAns>()
+            .Where(c => c.SenderNetID == gragas.NetId && c.CastInfo.SpellSlot == (byte)SpellSlotType.ExtraSlots + 2)
+            .ToList();
+        That(wCasts.Count == 1, $"GragasWAttack cast packet sent once, got {wCasts.Count}.");
+        That(Fx(sim, start, "Gragas_Base_W_Tar.troy").Count == 1, "W hit VFX sent once.");
+        That(physical > 0 && magical > 0, $"Empowered W attack deals physical ({physical}) and magical ({magical}) damage.");
+        That(garen.Stats.CurrentHealth < hpBefore, "Garen takes damage from empowered W attack.");
+        That(gragas.AutoAttackSpell.IsAutoAttack, $"Auto-attack reverts to normal after W hit, got {gragas.AutoAttackSpell.SpellName}.");
+
+        // Letting W expire without hitting also reverts the auto-attack override.
+        gragas.SetTargetUnit(null, true);
+        gragas.UpdateMoveOrder(OrderType.Stop, true);
+        w.SetCooldown(0);
+        gragas.Stats.CurrentMana = gragas.Stats.ManaPoints.Total;
+        That(w.TryCast(gragas, gragas.Position3D, gragas.Position3D), "Gragas casts W again.");
+        sim.Run(1.2f);
+        That(gragas.AutoAttackSpell.SpellName == "GragasWAttack", "Second W overrides auto-attack again.");
+        sim.Run(5.5f);
+        That(!gragas.HasBuff("GragasWAttackBuff"), "W buff expires.");
+        That(gragas.AutoAttackSpell.IsAutoAttack, $"Auto-attack reverts to normal on W expiry, got {gragas.AutoAttackSpell.SpellName}.");
     }
 
     private static void HeimerdingerRocketsReachTheShownRange()

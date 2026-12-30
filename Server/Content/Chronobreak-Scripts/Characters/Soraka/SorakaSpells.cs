@@ -60,14 +60,21 @@ namespace Spells
             SpellEffectCreate(out _, out _, "Soraka_Base_Q_cas.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 true, false, false, false, false);
-            SpellEffectCreate(out var misFx, out _, "Soraka_Base_Q_Mis.troy", default, GetTeamID_CS(owner), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, default, default, targetPos,
-                true, false, false, false, false);
+            SpellEffectCreate(out var ring, out var ringRed, "soraka_base_q_indicator_green.troy", "soraka_base_q_indicator_red.troy", GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, targetPos, default, default, targetPos,
+                false, false, false, false, false);
+            // The star is a real missile, and its spell needs a unit to fly to.
+            Minion mark = ApiFunctionManager.AddMinion(owner, "TestCubeRender10Vision", "k", new Vector2(targetPos.X, targetPos.Z), owner.Team,
+                ignoreCollision: true, targetable: false);
+            SetNoRender(mark, true);
+            SpellCast(owner, mark, targetPos, targetPos, 5, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false);
 
             var caster = owner;
             CreateTimer(travelTime, () =>
             {
-                misFx?.SetToRemove();
+                ring?.SetToRemove();
+                ringRed?.SetToRemove();
+                mark.Die(CreateDeathData(false, 0, mark, mark, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 0));
                 SpellEffectCreate(out _, out _, "Soraka_Base_Q_Tar.troy", default, GetTeamID_CS(caster), 10, 0,
                     TeamId.TEAM_UNKNOWN, default, caster, false, default, default, targetPos, default, default, targetPos,
                     true, false, false, false, false);
@@ -83,6 +90,11 @@ namespace Spells
                     float dmg = inCenter ? baseDmg * 1.5f : baseDmg;
                     ApplyDamage(caster, unit, dmg, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                         1, 0, 0, false, false, caster);
+
+                    // The star that falls on everyone hit.
+                    SpellEffectCreate(out _, out _, "Soraka_Cleric_Starcall_tar.troy", default, GetTeamID_CS(caster), 10, 0,
+                        TeamId.TEAM_UNKNOWN, default, caster, false, unit, default, default, unit, default, default,
+                        true, false, false, false, false);
 
                     if (inCenter)
                     {
@@ -255,27 +267,38 @@ namespace Spells
 
 namespace Buffs
 {
-    // Passive — Salvation: +70% MS when moving toward allied champions below 40% HP within 2500 range
-    public class SorakaPassive : BuffScript
+    // Passive — Salvation: +70% MS while moving toward an allied champion below 40% HP within 2500 range.
+    // This one only watches; what the player sees and feels is SorakaPassive, there only while she runs to someone.
+    public class SorakaSalvation : BuffScript
     {
-        private bool active;
-
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            BuffName = "SorakaPassive",
-            BuffTextureName = "Soraka_Passive.dds",
+            BuffName = "SorakaSalvation",
             PersistsThroughDeath = true,
             NonDispellable = true,
         };
 
         public override void OnUpdateActions()
         {
-            active = false;
-            if (owner is not ObjAIBase soraka || IsDead(soraka)) return;
+            if (owner is not ObjAIBase soraka) return;
+            bool helping = RunsToHelp(soraka);
+            if (helping && !HasBuff(soraka, nameof(SorakaPassive)))
+            {
+                AddBuff(soraka, soraka, new SorakaPassive(), 1, 1, 25000, BuffAddType.REPLACE_EXISTING, BuffType.AURA, 0, true, false, false);
+            }
+            else if (!helping)
+            {
+                SpellBuffRemove(soraka, nameof(SorakaPassive), soraka, 0);
+            }
+        }
+
+        private static bool RunsToHelp(ObjAIBase soraka)
+        {
+            if (IsDead(soraka) || soraka.IsPathEnded()) return false;
             Vector3 myPos = GetUnitPosition(soraka);
             Vector3 facing = soraka.Direction;
             facing.Y = 0;
-            if (facing.LengthSquared() < 0.001f) return;
+            if (facing.LengthSquared() < 0.001f) return false;
             facing = Vector3.Normalize(facing);
 
             foreach (var ally in GetUnitsInArea(soraka, myPos, 2500f,
@@ -285,21 +308,23 @@ namespace Buffs
                 Vector3 toAlly = GetUnitPosition(ally) - myPos;
                 toAlly.Y = 0;
                 if (toAlly.LengthSquared() < 1f) continue;
-                if (Vector3.Dot(facing, Vector3.Normalize(toAlly)) >= 0.35f)
-                {
-                    active = true;
-                    break;
-                }
+                if (Vector3.Dot(facing, Vector3.Normalize(toAlly)) >= 0.7f) return true; // within 45 degrees
             }
+            return false;
         }
+    }
 
-        public override void OnUpdateStats()
+    public class SorakaPassive : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            if (active)
-            {
-                IncPercentMovementSpeedMod(owner, 0.70f);
-            }
-        }
+            AutoBuffActivateEffect = new[] { "soraka_base_passive_speed.troy" },
+            BuffName = "SorakaPassive",
+            BuffTextureName = "Soraka_Passive.dds",
+            NonDispellable = true,
+        };
+
+        public override void OnUpdateStats() => IncPercentMovementSpeedMod(owner, 0.70f);
     }
 
     public class SorakaQSlow : BuffScript
@@ -326,6 +351,8 @@ namespace Buffs
         private readonly float rootDur;
         private EffectEmitter? greenFx;
         private EffectEmitter? redFx;
+        private EffectEmitter? rune;
+        private EffectEmitter? runeRed;
 
         public SorakaEZone(Vector3 center = default, float radius = 260f, float detonateDamage = 70f, float rootDur = 1f)
         {
@@ -345,6 +372,9 @@ namespace Buffs
             SpellEffectCreate(out greenFx, out redFx, "Soraka_base_E_Ring_Green.troy", "Soraka_Base_E_Ring_Red.troy",
                 GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, default, default, center,
                 default, default, center, false, false, false, false, false);
+            SpellEffectCreate(out rune, out runeRed, "Soraka_Base_E_rune.troy", "Soraka_Base_E_rune_RED.troy",
+                GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, default, default, center,
+                default, default, center, false, false, false, false, false);
         }
 
         public override void OnUpdateActions()
@@ -362,7 +392,12 @@ namespace Buffs
         {
             greenFx?.SetToRemove();
             redFx?.SetToRemove();
+            rune?.SetToRemove();
+            runeRed?.SetToRemove();
             if (!expired || owner is not ObjAIBase soraka) return;
+            SpellEffectCreate(out _, out _, "soraka_base_e_resolution.troy", default, GetTeamID_CS(soraka), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, soraka, false, default, default, center, default, default, center,
+                true, false, false, false, false);
 
             foreach (var unit in GetUnitsInArea(soraka, center, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
@@ -387,8 +422,8 @@ namespace CharScripts
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
-            AddBuff(owner, owner, new Buffs.SorakaPassive(), 1, 1, 25000,
-                BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+            AddBuff(owner, owner, new Buffs.SorakaSalvation(), 1, 1, 25000,
+                BuffAddType.RENEW_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
 
         public override void OnDisconnect()

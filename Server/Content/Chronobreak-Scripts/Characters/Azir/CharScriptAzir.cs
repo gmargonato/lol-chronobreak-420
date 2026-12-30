@@ -149,8 +149,6 @@ namespace Azir
         internal static float CDR(AttackableUnit unit) => System.Math.Clamp(-GetPercentCooldownMod(unit), 0f, 0.40f);
         internal static Vector3 V3(Vector2 v) => new(v.X, 0, v.Y);
 
-        internal static int WCharges(AttackableUnit unit) => GetBuffCountFromAll(unit, nameof(Buffs.AzirW));
-
         internal static float WRechargeSeconds(ObjAIBase owner, int rankOverride = 0)
         {
             int rank = rankOverride > 0
@@ -400,18 +398,11 @@ namespace CharScripts
                 }
             }
 
-            GrantOpeningWCharge();
             ApiEventManager.OnUnitSpellCast.AddListener(this, owner, ShowAttackBeam);
         }
 
         public override void OnLevelUpSpell(int slot)
         {
-            if (slot == 1)
-            {
-                GrantOpeningWCharge();
-                // Ranks 3 and 5 make room for another charge.
-                ResumeWRecharge();
-            }
         }
 
         // The laser leaves as the attack starts; the damage still lands at the end of the wind-up.
@@ -429,19 +420,6 @@ namespace CharScripts
                 "C_Buffbone_Glb_Chest_Loc", "R_Buffbone_Glb_Hand_Loc", owner.Position, owner.Direction, target.Position,
                 lifetime: 0.35f, team: owner.Team);
             SpecialEffectService.SpawnFx([s.Beam], owner.NetId);
-        }
-
-        public override void OnResurrect() => ResumeWRecharge();
-
-        private void ResumeWRecharge()
-        {
-            int rank = GetSlotSpellLevel(owner, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (rank > 0 && Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo(owner)
-                && GetBuffCountFromAll(owner, nameof(Buffs.AzirWRecharge)) == 0)
-            {
-                AddBuff(owner, owner, new Buffs.AzirWRecharge(), 1, 1, Azir.Kit.WRechargeSeconds(owner),
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
-            }
         }
 
         public override void OnDeath(ObjAIBase attacker, ref bool becomeZombie)
@@ -492,19 +470,6 @@ namespace CharScripts
             float needed = Vector2.Distance(owner.Position, target.Position) - owner.CollisionRadius
                 - (owner.Stats.Range.Total - owner.Stats.Range.TotalBonus) + 10f;
             if (needed > 0) IncFlatAttackRangeMod(owner, needed);
-        }
-
-        private void GrantOpeningWCharge()
-        {
-            int rank = GetSlotSpellLevel(owner, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (rank <= 0 || Azir.Kit.WCharges(owner) > 0 || GetBuffCountFromAll(owner, nameof(Buffs.AzirWRecharge)) > 0)
-            {
-                return;
-            }
-            AddBuff(owner, owner, new Buffs.AzirW(), Azir.Kit.WMaxAmmo(owner), 1, 25000,
-                BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            AddBuff(owner, owner, new Buffs.AzirWRecharge(), 1, 1, Azir.Kit.WRechargeSeconds(owner),
-                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
         }
 
         private void UpdateTooltips()

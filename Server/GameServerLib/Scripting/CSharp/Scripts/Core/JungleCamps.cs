@@ -88,9 +88,9 @@ public static class JungleCamps
     public static List<NeutralMinionCamp> EnemySideCamps(TeamId team) =>
         AllCamps().Where(c => Side(c) is TeamId.TEAM_ORDER or TeamId.TEAM_CHAOS && Side(c) != team && Kind(c) != JungleCampKind.Epic).ToList();
 
-    /// <summary>Live (unkilled) monsters currently in the camp.</summary>
+    /// <summary>Live (unkilled, finished spawning) monsters currently in the camp.</summary>
     public static List<NeutralMinion> AliveMinions(NeutralMinionCamp camp) =>
-        camp.Minions.OfType<NeutralMinion>().Where(m => !m.Stats.IsDead).ToList();
+        camp.Minions.OfType<NeutralMinion>().Where(m => !m.Stats.IsDead && !m.IsSpawning).ToList();
 
     /// <summary>True if the camp has live monsters to fight right now.</summary>
     public static bool IsUp(NeutralMinionCamp camp) => AliveMinions(camp).Count > 0;
@@ -104,14 +104,12 @@ public static class JungleCamps
         return Kind(camp) switch { JungleCampKind.Buff => 300f, JungleCampKind.Epic => 360f, _ => 50f };
     }
 
-    /// <summary>Seconds until the camp's first spawn, from the level script timer (set at game start in seconds).
-    /// 0 if already up or unknown.</summary>
-    public static float FirstSpawnIn(NeutralMinionCamp camp, float now)
+    /// <summary>Seconds until the camp's next spawn (first or after a kill by anyone), from the camp's own timer.
+    /// 0 if already up.</summary>
+    public static float SpawnsIn(NeutralMinionCamp camp, float now)
     {
         if (IsUp(camp)) return 0f;
-        float t = camp.SpawnEndTime;
-        if (t > 10000) t /= 1000f; // milliseconds
-        return t > 0 ? Math.Max(0f, t - now) : 0f;
+        return Math.Max(0f, camp.SpawnEndTime / 1000f - now);
     }
 
     #region Brushes

@@ -71,6 +71,7 @@ public class EffectEmitter : GameObject
     /// <param name="team">Team the FX belongs to</param>
     /// <param name="visibilityOwner"></param>
     /// <param name="visibilityRadius"></param>
+    /// <param name="packageSkin">Skin of that character; the caster's own skin number when not given</param>
     public EffectEmitter
     (
         string package,
@@ -88,7 +89,8 @@ public class EffectEmitter : GameObject
         FXFlags flags = FXFlags.BindDirection,
         TeamId team = TeamId.TEAM_UNKNOWN,
         Champion? visibilityOwner = null,
-        float visibilityRadius = 0
+        float visibilityRadius = 0,
+        int? packageSkin = null
     ) : base(position, "FX", 0, 0, visibilityRadius, 0, team)
     {
         effectName = effectName.ToLower();
@@ -155,7 +157,7 @@ public class EffectEmitter : GameObject
             Lifetime = lifetime;
         }
 
-        var skinId = (caster as ObjAIBase)?.SkinID ?? 0;
+        var skinId = packageSkin ?? (caster as ObjAIBase)?.SkinID ?? 0;
         var szSkin = skinId < 10 ? $"{skinId:D2}" : skinId.ToString();
         package = $"[Character]{package}{szSkin}";
 

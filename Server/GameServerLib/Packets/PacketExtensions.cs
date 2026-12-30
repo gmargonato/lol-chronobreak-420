@@ -40,7 +40,7 @@ namespace PacketDefinitions420
         /// <returns>CompressedWaypoint with equivalent coordinates.</returns>
         public static CompressedWaypoint Vector2ToWaypoint(Vector2 cw)
         {
-            return new CompressedWaypoint((short)cw.X, (short)cw.Y);
+            return new CompressedWaypoint((short)MathF.Round(cw.X), (short)MathF.Round(cw.Y));
         }
 
         /// <summary>
@@ -97,13 +97,18 @@ namespace PacketDefinitions420
 
         private static List<CompressedWaypoint> GetCenteredWaypoints(AttackableUnit unit, NavigationGrid grid)
         {
+            if (unit.IsPathEnded())
+            {
+                return ToCenteredWaypoints(grid, [unit.Position]);
+            }
+
             var currentWaypoints = new List<Vector2>(unit.Waypoints)
             {
                 [0] = unit.Position
             };
 
             int count = 2 + ((currentWaypoints.Count - 1) - unit.CurrentWaypointKey);
-            if (count >= 2)
+            if (count >= 2 && count < currentWaypoints.Count)
             {
                 currentWaypoints.RemoveRange(1, currentWaypoints.Count - count);
             }

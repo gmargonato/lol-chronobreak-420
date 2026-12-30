@@ -13,26 +13,6 @@ namespace CharScripts
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
             AddBuff(owner, owner, new Buffs.VelkozPassive(), 1, 1, 25000, BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-            GrantOpeningWCharges();
-        }
-
-        public override void OnLevelUpSpell(int slot)
-        {
-            if (slot == 1)
-            {
-                GrantOpeningWCharges();
-            }
-        }
-
-        public override void OnResurrect()
-        {
-            int rank = GetSlotSpellLevel(owner, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (rank > 0 && VelkozPackage.WCharges(owner) < VelkozPackage.WMaxAmmo
-                && GetBuffCountFromAll(owner, nameof(Buffs.VelkozWRecharge)) == 0)
-            {
-                AddBuff(owner, owner, new Buffs.VelkozWRecharge(), 1, 1, VelkozPackage.WRechargeSeconds(owner),
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
-            }
         }
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
@@ -53,17 +33,6 @@ namespace CharScripts
                 AddBuff(owner, target, new Buffs.VelkozResearchStack(), 3, 0, VelkozPackage.ResearchDuration,
                     BuffAddType.RENEW_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
             }
-        }
-
-        private void GrantOpeningWCharges()
-        {
-            int rank = GetSlotSpellLevel(owner, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (rank <= 0 || VelkozPackage.WCharges(owner) > 0)
-            {
-                return;
-            }
-            AddBuff(owner, owner, new Buffs.VelkozW(), VelkozPackage.WMaxAmmo, VelkozPackage.WMaxAmmo, 25000,
-                BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
     }
 }

@@ -2518,10 +2518,10 @@ public static partial class Functions
     {
         NeutralCampManager.CreateMinionCamp(neutralCamp.Positions[0], neutralCamp.MinimapIcon, groupNumber, neutralCamp.GroupBuffSide, neutralCamp.RevealEvent, (int)HashString(neutralCamp.TimerType));
         NeutralMinionCamp camp = NeutralCampManager.FindCamp(groupNumber)!;
-        camp.SetSpawnEndTime(Game.Time.GameTime + neutralCamp.GroupDelaySpawnTime); //maybe we could ignore the const in this case?
+        camp.SetSpawnEndTime(Game.Time.GameTime + neutralCamp.GroupDelaySpawnTime * 1000f); //maybe we could ignore the const in this case?
         camp.SpawnDuration = neutralCamp.SpawnDuration;
         camp.RespawnTime = neutralCamp.RespawnTime;
-        InitNeutralMinionTimer_CS(neutralCamp.Timer, neutralCamp.TimerType, camp.SpawnEndTime, neutralCamp.SpawnDuration, false);
+        InitNeutralMinionTimer_CS(neutralCamp.Timer, neutralCamp.TimerType, neutralCamp.GroupDelaySpawnTime, neutralCamp.SpawnDuration, false);
     }
 
     public static void CreateNeutralCamp(Table neutralCamp, int groupNumber)
@@ -2547,12 +2547,12 @@ public static partial class Functions
         NeutralMinionCamp camp = NeutralCampManager.FindCamp(groupNumber)!;
         float firstSpawn = Game.Config.Pacing.FirstCampSpawn(camp.CampIcon, camp.CampIndex) // "pacing" in GameInfo.json
             ?? (neutralCamp.Get("GroupDelaySpawnTime")?.ToObject<float?>() ?? 0.0f) + DEFAULT_CAMP_DELAY_SPAWN_TIME;
-        camp.SetSpawnEndTime(Game.Time.GameTime + firstSpawn);
+        camp.SetSpawnEndTime(Game.Time.GameTime + firstSpawn * 1000f);
 
         //Hack?
         camp.SpawnDuration = spawnDuration;
         camp.RespawnTime = respawnTime;
-        InitNeutralMinionTimer(neutralCamp.Get("Timer").Function, timerTypeStr, camp.SpawnEndTime, spawnDuration, false);
+        InitNeutralMinionTimer(neutralCamp.Get("Timer").Function, timerTypeStr, firstSpawn, spawnDuration, false);
     }
 
     public static NeutralMinion SpawnNeutralMinion_CS(CampData neutralCamp, int groupNumber, int groupIndex, int nameIndex)
@@ -2600,12 +2600,17 @@ public static partial class Functions
         value = neutralCamp.Get("SpawnDuration");
         float spawnDuration = value.IsNil() ? 0 : (float)value.Number;
 
+        // The map script gives a point to look at.
+        Vector3 position = (LVector3)neutralCamp.Get("Positions").Table.Get(nameIndex).UserData.Object;
+        Vector3 facing = (Vector3)(LVector3)neutralCamp.Get("FacePositions").Table.Get(nameIndex).UserData.Object - position;
+        facing.Y = 0f;
+
         NeutralMinion monster = new
             (
                 neutralCamp.Get("UniqueNames").Table.Get(groupIndex).Table.Get(nameIndex).String,
                 model,
-                (LVector3)neutralCamp.Get("Positions").Table.Get(nameIndex).UserData.Object,
-                (LVector3)neutralCamp.Get("FacePositions").Table.Get(nameIndex).UserData.Object,
+                position,
+                facing,
                 NeutralCampManager.FindCamp(groupNumber)!,
                 TeamId.TEAM_NEUTRAL,
                 spawnAnimation,

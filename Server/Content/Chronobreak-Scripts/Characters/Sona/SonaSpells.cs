@@ -38,9 +38,6 @@ namespace Spells
             int rank = Math.Clamp(level, 1, 5);
             var data = spell.Data;
             float ap = GetFlatMagicDamageMod(owner);
-            float boltDamage = (data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : (40f * rank))
-                + ap * (data.Coefficient > 0 ? data.Coefficient : 0.5f);
-
             int rRank = GetSlotSpellLevel(owner, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
             float rBonus = rRank > 0 ? owner.Spells.R.Data.Effect2Amount[Math.Clamp(rRank, 1, 3)] : 0f;
             float auraBonusDmg = (data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (10f + 10f * rank))
@@ -61,15 +58,11 @@ namespace Spells
 
             foreach (var unit in candidates)
             {
+                // The bolt is a beam that takes a moment to show: as the look of the missile it would be gone before.
                 SpellEffectCreate(out _, out _, "Sona_Base_Q_Mis.troy", default, GetTeamID_CS(owner), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, unit, default, default,
+                    TeamId.TEAM_UNKNOWN, default, owner, false, unit, "spine", default, owner, "weapon", default,
                     true, false, false, false, false);
-                BreakSpellShields(unit);
-                ApplyDamage(owner, unit, boltDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                    1, 0, 0, false, false, owner);
-                SpellEffectCreate(out _, out _, "Sona_Base_Q_Tar.troy", default, GetTeamID_CS(owner), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, owner, false, unit, default, default, unit, default, default,
-                    true, false, false, false, false);
+                SpellCast(owner, unit, unit.Position3D, unit.Position3D, 0, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false);
             }
 
             // Sona also gets the next-AA empowerment immediately
@@ -81,6 +74,30 @@ namespace Spells
                 BuffAddType.REPLACE_EXISTING, BuffType.AURA, 0, true, false, false);
 
             Buffs.SonaPassive.OnSongCast(owner, Buffs.SonaSong.Q);
+        }
+    }
+
+    // One bolt of Q. CharScriptSona puts it in the first extra slot.
+    public class SonaQMissile : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            int rank = Math.Clamp(GetSlotSpellLevel(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
+            var data = owner.Spells.Q.Data;
+            float damage = (data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : (40f * rank))
+                + GetFlatMagicDamageMod(owner) * (data.Coefficient > 0 ? data.Coefficient : 0.5f);
+            BreakSpellShields(target);
+            ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                1, 0, 0, false, false, owner);
+            SpellEffectCreate(out _, out _, "Sona_Base_Q_Tar.troy", default, GetTeamID_CS(owner), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default,
+                true, false, false, false, false);
         }
     }
 
@@ -252,7 +269,6 @@ namespace Spells
     }
 
     // ExtraSpell / attack override stubs
-    public class SonaQMissile : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
     public class SonaWMissile : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
     public class SonaQAttack : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
     public class SonaWAttack : SpellScript { public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false }; }
@@ -700,6 +716,7 @@ namespace CharScripts
         public override void OnActivate()
         {
             Buffs.SonaPassive.Reset(owner.NetId);
+            SetSpell(owner, 0, SpellSlotType.ExtraSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.SonaQMissile));
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
             AddBuff(owner, owner, new Buffs.SonaPassive(), 1, 1, 25000,

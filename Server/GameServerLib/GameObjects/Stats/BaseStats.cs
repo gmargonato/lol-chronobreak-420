@@ -189,7 +189,9 @@ namespace Chronobreak.GameServer.GameObjects.StatsNS
         [JO(MS.OptIn)]
         public class MultiplierStat : SimplePercentStat
         {
-            public float Total => (1 + _totalFlat) * (1 + _totalPercent);
+            /// <summary>A ceiling set by a script that no item, rune or buff goes past.</summary>
+            public float? MaxTotal;
+            public float Total => Math.Min((1 + _totalFlat) * (1 + _totalPercent), MaxTotal ?? float.MaxValue);
         }
 
         public MoveSpeed MoveSpeed { get; } = new();

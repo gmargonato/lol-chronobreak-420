@@ -168,7 +168,8 @@ namespace Spells
             float percent = target is Champion ? data.Effect3Amount[rank] / 100f : data.Effect5Amount[rank] / 100f;
             SwainKit.EnqueueHeal(owner, damage * percent);
             int slot = GetBuffCountFromCaster(target, owner, nameof(Buffs.SwainTorment)) > 0 ? 2 : 1;
-            SpellCast(owner, owner, owner.Position3D, owner.Position3D, slot, SpellSlotType.ExtraSlots, rank,
+            var home = SwainKit.HealMark(owner) ?? owner;
+            SpellCast(owner, home, owner.Position3D, owner.Position3D, slot, SpellSlotType.ExtraSlots, rank,
                 true, true, false, false, false, true, target.Position3D);
         }
     }
@@ -201,6 +202,30 @@ namespace Spells
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
 
         private static readonly Dictionary<uint, Queue<float>> Heals = new();
+        // A missile at its own caster is never shown, so the healing birds fly to a hidden unit that stays on him.
+        private static readonly Dictionary<uint, Minion> HealMarks = new();
+
+        public static ObjAIBase HealMark(ObjAIBase swain) =>
+            HealMarks.TryGetValue(swain.NetId, out var mark) && !mark.Stats.IsDead ? mark : null;
+
+        public static void AddHealMark(ObjAIBase swain)
+        {
+            var mark = ApiFunctionManager.AddMinion(swain, "TestCubeRender10Vision", "k", swain.Position, swain.Team,
+                ignoreCollision: true, targetable: false);
+            SetNoRender(mark, true);
+            HealMarks[swain.NetId] = mark;
+        }
+
+        public static void RemoveHealMark(ObjAIBase swain)
+        {
+            if (!HealMarks.Remove(swain.NetId, out var mark))
+            {
+                return;
+            }
+            // After the last birds are home.
+            CreateTimer(1.5f, () => mark.Die(CreateDeathData(false, 0, mark, mark, DamageType.DAMAGE_TYPE_TRUE,
+                DamageSource.DAMAGE_SOURCE_INTERNALRAW, 0)), false, false);
+        }
 
         public static void EnqueueHeal(ObjAIBase swain, float amount)
         {
@@ -232,6 +257,7 @@ namespace Buffs
         private float nextTick;
         private float nextCheck;
         private int ticks;
+        private readonly List<EffectEmitter> beam = new();
 
         public SwainDecrepify(AttackableUnit victim = null, float tickDamage = 0, float slow = -0.2f)
         {
@@ -251,7 +277,20 @@ namespace Buffs
         {
             nextTick = GetGameTime() + 1f;
             nextCheck = GetGameTime() + 0.25f;
+            if (victim != null)
+            {
+                Show("swain_disintegrationBeam_beam.troy", victim, "head", owner, "Bird_head");
+                Show("swain_disintegrationBeam_tar.troy", victim, "head", owner, "Bird_head");
+                Show("swain_disintegrationBeam_beam_idle.troy", owner, "Bird_head", owner, "");
+            }
             Pulse();
+        }
+
+        private void Show(string effect, AttackableUnit from, string fromBone, AttackableUnit to, string toBone)
+        {
+            SpellEffectCreate(out var shown, out _, effect, default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default,
+                owner, false, from, fromBone, default, to, toBone, default, false, false, false, false, false);
+            beam.Add(shown);
         }
 
         public override void OnUpdateActions()
@@ -284,6 +323,10 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
+            beam.ForEach(SpellEffectRemove);
+            SpellEffectCreate(out _, out _, "swain_disintegrationBeam_cas_end.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, default, default, owner.Position3D, default, default, owner.Position3D,
+                true, false, false, false, false);
             if (attacker is ObjAIBase swain)
             {
                 if (victim != null)
@@ -509,6 +552,7 @@ namespace Buffs
         private readonly float increase;
         private float nextWave;
         private int modelId;
+        private EffectEmitter flock;
 
         public SwainMetaHealTracker(int rank = 1, float cost = 25f, float increase = 5f)
         {
@@ -533,14 +577,30 @@ namespace Buffs
                 return;
             }
             modelId = PushCharacterData("SwainRaven", swain, false);
+            Transform(swain);
+            SpellEffectCreate(out flock, out _, "swain_demonForm_idle.troy", default, swain.Team, 10, 0, TeamId.TEAM_UNKNOWN,
+                default, swain, false, swain, default, default, swain, default, default, false, false, false, false, false);
+            Spells.SwainKit.AddHealMark(swain);
+            Fire(swain);
+        }
+
+        private void Transform(ObjAIBase swain)
+        {
             SpellEffectCreate(out _, out _, "swain_metamorph.troy", default, swain.Team, 10, 0, TeamId.TEAM_UNKNOWN,
                 default, swain, false, swain, default, default, swain, default, default, true, false, false, false, false);
-            Fire(swain);
         }
 
         public override void OnUpdateActions()
         {
-            if (GetGameTime() < nextWave || owner is not ObjAIBase swain)
+            if (owner is not ObjAIBase swain)
+            {
+                return;
+            }
+            if (Spells.SwainKit.HealMark(swain) is { } mark && DistanceBetweenObjects(mark, swain) > 20f)
+            {
+                mark.TeleportTo(swain.Position);
+            }
+            if (GetGameTime() < nextWave)
             {
                 return;
             }
@@ -565,6 +625,9 @@ namespace Buffs
             {
                 PopCharacterData(swain, modelId);
             }
+            if (flock != null) SpellEffectRemove(flock);
+            Transform(swain);
+            Spells.SwainKit.RemoveHealMark(swain);
             int liveRank = System.Math.Clamp(rank, 1, 3);
             float cooldown = swain.Spells.R.Data.Cooldown[liveRank] * (1f + GetPercentCooldownMod(swain));
             SetSlotSpellCooldownTimeVer2(System.Math.Max(0.5f, cooldown), 3, SpellSlotType.SpellSlots,

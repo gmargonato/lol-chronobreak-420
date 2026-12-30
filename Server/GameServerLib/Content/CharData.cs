@@ -64,7 +64,7 @@ namespace Chronobreak.GameServer.Content
         public float GoldGivenOnDeath { get; init; } = 25.0f;
         public float GoldRadius { get; init; } = 0.0f;
         public string HeroUseSpell { get; init; } = string.Empty;
-        public float HpPerLevel { get; init; } = 10.0f;
+        public float HpPerLevel { get; init; } = 0.0f;
         public float HpRegenPerLevel { get; init; } = 0.0f;
         public bool IsMelee { get; init; } //Yes or no
         public bool Immobile { get; init; } = false;
@@ -75,7 +75,7 @@ namespace Chronobreak.GameServer.Content
         public bool MinionUseable { get; init; } = false;
         public string MinionUseSpell { get; init; } = string.Empty;
         public int MonsterDataTableID { get; init; } = 0;
-        public float MpPerLevel { get; init; } = 10.0f;
+        public float MpPerLevel { get; init; } = 0.0f;
         public float MpRegenPerLevel { get; init; } = 0.0f;
         public PrimaryAbilityResourceType ParType { get; init; } = PrimaryAbilityResourceType.MANA;
         public float PathfindingCollisionRadius { get; init; } = -1.0f;

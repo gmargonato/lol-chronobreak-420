@@ -65,6 +65,9 @@ namespace Syndra
                 "",
                 true);
 
+            // The client slides a new unit from its owner to its place, unless it is told to teleport. Straight there, also into walls.
+            sphere.TeleportTo(position);
+            sphere.SetPosition(position, false);
             sphere.SetCollisionRadius(0);
             sphere.SetIsTargetableToTeam(TeamId.TEAM_ORDER, false);
             sphere.SetIsTargetableToTeam(TeamId.TEAM_CHAOS, false);

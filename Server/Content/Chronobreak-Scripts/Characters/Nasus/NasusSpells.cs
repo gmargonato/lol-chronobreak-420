@@ -173,6 +173,39 @@ namespace Spells
 
 namespace Buffs
 {
+    /// <summary>
+    /// The icon with the damage Siphoning Strike has gained. The client never loads its own "NasusQStacks" and
+    /// draws nothing for it, so this goes out as "NasusQ". The client ignores case; the server does not, which
+    /// keeps it apart from the active Q.
+    /// </summary>
+    public class NasusQStacks : BuffScript, IBuffScript
+    {
+        private const string ClientName = "nasusq";
+
+        string IBuffScript.Name => ClientName;
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "NasusQStacks",
+            BuffTextureName = "Nasus_Q.dds",
+            PersistsThroughDeath = true,
+            NonDispellable = true,
+        };
+
+        public static void Show(ObjAIBase unit, float total)
+        {
+            if (!HasBuff(unit, ClientName))
+            {
+                Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.AddBuff(unit, unit, new NasusQStacks(), 1, 1, 25000f, BuffAddType.RENEW_EXISTING, BuffType.COUNTER, 0, true, false, false);
+            }
+            if (unit.GetBuffWithName(ClientName) is { } icon)
+            {
+                icon.SetToolTipVar(0, total);
+                ApiHandlers.PacketNotifier.NotifyBuffCounter(icon, (int)total);
+            }
+        }
+    }
+
     public class NasusPassive : BuffScript
     {
         private static readonly Dictionary<uint, int> QStacks = new();
@@ -193,6 +226,7 @@ namespace Buffs
             int next = GetStacks(nasus.NetId) + delta;
             QStacks[nasus.NetId] = next;
             SetSpellToolTipVar(next, 1, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nasus);
+            NasusQStacks.Show(nasus, next);
             return next;
         }
 

@@ -55,6 +55,8 @@ internal static class Map11Tests
             "The Map 11 wolf camp's big wolf has its own character data.");
         ScuttleCrabAssetsAndVectorMath();
         SuperMinionSpawnLogic();
+        MinionSpawnTypeOrderMatchesClient();
+        SuperMinionsHaveNoManaBar();
         BaseTurretLaserConfigs();
         TeamTargetabilityCheck();
     }
@@ -115,6 +117,59 @@ internal static class Map11Tests
             "Map 11 LevelScript.lua uses fixed if/elseif logic for Order and Chaos super minion counts.");
     }
 
+    // The 4.20 client maps Barrack_SpawnUnit.MinionType by iterating pairs(MinionInfoTable) in Lua 5.1 hash order:
+    // 0=Super, 1=Melee, 2=Caster (SRU_*MinionRanged), 3=Test (old Blue/Red_Minion_Basic), 4=Cannon.
+    // MoonSharp iterates Table.Keys in insertion order, so LevelScript.lua must match that exact key order.
+    private static void MinionSpawnTypeOrderMatchesClient()
+    {
+        var script = new MoonSharp.Interpreter.Script();
+        script.Globals["DoLuaLevel"] = (Action<string>)(_ => { });
+        script.Globals["GetTotalTeamMinionsSpawned"] = (Func<int>)(() => 0);
+        script.DoFile(Path.Combine(GameClient(), "LEVELS/map11/Scripts/LevelScript.lua"));
+
+        foreach (var (team, expectedCasterModel) in new[]
+        {
+            ((int)TeamId.TEAM_ORDER, "SRU_OrderMinionRanged"),
+            ((int)TeamId.TEAM_CHAOS, "SRU_ChaosMinionRanged"),
+        })
+        {
+            var initTable = script.Call(script.Globals["GetInitSpawnInfo"], 1, team).Table.Get("MinionInfoTable").Table;
+            var initKeys = initTable.Keys.Select(k => k.String).ToList();
+            That(initKeys.IndexOf("Super") == (int)MinionSpawnType.SRU_MINION_TYPE_SUPER
+                && initKeys.IndexOf("Melee") == (int)MinionSpawnType.SRU_MINION_TYPE_MELEE
+                && initKeys.IndexOf("Caster") == (int)MinionSpawnType.SRU_MINION_TYPE_CASTER
+                && initKeys.IndexOf("Cannon") == (int)MinionSpawnType.SRU_MINION_TYPE_CANNON,
+                $"Map 11 GetInitSpawnInfo team {team} key order matches client Lua 5.1 indices (got [{string.Join(", ", initKeys)}]).");
+
+            var waveTable = script.Call(script.Globals["GetMinionSpawnInfo"], 1, 1, 0, team, 1).Table.Get("MinionInfoTable").Table;
+            var waveKeys = waveTable.Keys.Select(k => k.String).ToList();
+            var casterModel = waveTable.Get("Caster").Table.Get("MinionName").String;
+            That(waveKeys.IndexOf("Super") == (int)MinionSpawnType.SRU_MINION_TYPE_SUPER
+                && waveKeys.IndexOf("Melee") == (int)MinionSpawnType.SRU_MINION_TYPE_MELEE
+                && waveKeys.IndexOf("Caster") == (int)MinionSpawnType.SRU_MINION_TYPE_CASTER
+                && waveKeys.IndexOf("Cannon") == (int)MinionSpawnType.SRU_MINION_TYPE_CANNON
+                && casterModel == expectedCasterModel,
+                $"Map 11 GetMinionSpawnInfo team {team} maps Caster to index 2 ({expectedCasterModel}), got [{string.Join(", ", waveKeys)}] / {casterModel}.");
+        }
+    }
+
+    private static void SuperMinionsHaveNoManaBar()
+    {
+        foreach (string model in new[] { "SRU_OrderMinionSuper", "SRU_ChaosMinionSuper" })
+        {
+            var iniPath = Path.Combine(GameClient(), $"DATA/Characters/{model}/{model}.ini");
+            var charData = new Chronobreak.GameServer.Content.CharData(new Chronobreak.GameServer.Content.INIContentFile(iniPath));
+            var stats = new Chronobreak.GameServer.GameObjects.StatsNS.Stats(charData);
+            Invoke(stats, "LevelUp", 0, 18);
+            That(charData.MpPerLevel == 0f
+                && charData.HpPerLevel == 0f
+                && stats.ManaPoints.Total == 0f
+                && stats.CurrentMana == 0f
+                && stats.HealthPoints.Total == 1500f,
+                $"{model} has 0 MP/HP per level and keeps 0 MaxMP after leveling up (got MaxMP={stats.ManaPoints.Total}, MaxHP={stats.HealthPoints.Total}).");
+        }
+    }
+
     private static void BaseTurretLaserConfigs()
     {
         string[] models =
@@ -130,6 +185,48 @@ internal static class Map11Tests
             That(ini.Contains("CastType=0") && !ini.Contains("MissileSpeed=0\r") && !ini.Contains("MissileSpeed=0\n"),
                 $"{model} basic attack uses CastType=0 and a non-zero MissileSpeed.");
         }
+
+        string particlesDir = Path.Combine(GameClient(), "DATA/Particles");
+        foreach (string side in new[] { "Order", "Chaos" })
+        {
+            for (int tier = 1; tier <= 5; tier++)
+            {
+                foreach (string suffix in new[] { "", "_Minion" })
+                {
+                    string beamFile = Path.Combine(particlesDir, $"SRU_Inhibitor_{side}_Tower_Beam_Lvl{tier}{suffix}.troy");
+                    That(File.Exists(beamFile), $"Laser turret beam particle exists: {Path.GetFileName(beamFile)}");
+                }
+
+                string audioFile = Path.Combine(particlesDir, $"SRU_Inhibitor_Tower_{side}_Beam_Lvl{tier}_Audio.troy");
+                That(File.Exists(audioFile), $"Laser turret audio particle exists: {Path.GetFileName(audioFile)}");
+                string audioText = File.ReadAllText(audioFile);
+                bool hasPersistent = audioText.Contains("SoundPersistent=", StringComparison.Ordinal);
+                bool expectPersistent = tier is 1 or 3 or 4;
+                That(hasPersistent == expectPersistent,
+                    $"{Path.GetFileName(audioFile)} SoundPersistent={hasPersistent} matches expected {expectPersistent}.");
+            }
+
+            foreach (string extra in new[]
+            {
+                $"SRU_{side}_Laser_Turret_cas.troy",
+                $"SRU_{side}_Laser_Turret_Tar.troy",
+                $"SRU_Inhibitor_Tower_{side}_Beam_Cast_Audio.troy",
+                $"SRU_Inhibitor_Tower_{side}_Beam_Cast_Audio_Minion.troy"
+            })
+            {
+                That(File.Exists(Path.Combine(particlesDir, extra)), $"Laser turret FX/audio exists: {extra}");
+            }
+        }
+
+        string helperPath = Path.GetFullPath(Path.Combine(GameClient(), "../Chronobreak-Scripts/Characters/SRUAP_Turret_Laser/TurretLaserHelper.cs"));
+        string helper = File.ReadAllText(helperPath);
+        That(helper.Contains("BeamRefreshSeconds = 0.22f", StringComparison.Ordinal)
+            && helper.Contains("DamageTickSeconds = 0.25f", StringComparison.Ordinal)
+            && helper.Contains("beam_cast_audio", StringComparison.Ordinal)
+            && helper.Contains("_audioBeam?.SetToRemove()", StringComparison.Ordinal)
+            && helper.Contains("SpawnTargetFx", StringComparison.Ordinal)
+            && !helper.Contains("SpawnOneShot", StringComparison.Ordinal),
+            "TurretLaserHelper refreshes beams before e-life=0.25, ticks damage at 0.25s, plays/cleans up audio, and binds target FX to the target.");
     }
 
     private static void TeamTargetabilityCheck()

@@ -24,12 +24,13 @@ internal static class MonsterAttackTests
         WireSim.Place(garen, krug.Position + new Vector2(80, 0));
         sim.Run(0.2f);
         int start = sim.Log.Count;
-        float health = garen.Stats.CurrentHealth;
         krug.TakeDamage(garen, 1, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_ATTACK, false);
         sim.Run(5);
         That(sim.Log.Skip(start).Any(s => s.Packet is Basic_Attack a && a.SenderNetID == krug.NetId || s.Packet is Basic_Attack_Pos b && b.SenderNetID == krug.NetId),
             "The small Krug attacks who hit it.");
-        That(garen.Stats.CurrentHealth < health, "Its attack hurts.");
+        // Not his health: small monsters don't stop his passive, which heals more than this.
+        That(sim.Log.Skip(start).Any(s => s.Packet is UnitApplyDamage { Damage: > 0 } d && d.SourceNetID == krug.NetId && d.TargetNetID == garen.NetId),
+            "Its attack hurts.");
 
         // The crab has a target but nothing to hit it with: that must not break its update.
         var crab = Monsters().First(m => m.Model == "Sru_Crab");

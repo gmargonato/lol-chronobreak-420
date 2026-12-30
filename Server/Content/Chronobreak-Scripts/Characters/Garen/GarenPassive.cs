@@ -39,9 +39,10 @@ namespace CharScripts
 namespace Buffs
 {
     // Perseverance (patch 4.20 / post-4.15 rework):
-    //   Levels  1-10: 9s cooldown, 0.4% max HP/s (2% per 5s). Minions don't break it.
-    //   Levels 11-15: 6s cooldown, 0.8% max HP/s (4% per 5s). Non-epic monsters don't break it.
-    //   Levels 16-18: 4s cooldown, 2.0% max HP/s (10% per 5s). Non-epic monsters don't break it.
+    //   Levels  1-10: 9s cooldown, 0.4% max HP/s (2% per 5s).
+    //   Levels 11-15: 6s cooldown, 0.8% max HP/s (4% per 5s).
+    //   Levels 16-18: 4s cooldown, 2.0% max HP/s (10% per 5s).
+    // Custom: at every level only champions, towers and epic monsters break it (4.20: jungle camps did until level 11).
     public class GarenPassive : BuffScript
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -89,8 +90,7 @@ namespace Buffs
             // Check NeutralMinion BEFORE Minion because NeutralMinion inherits from Minion.
             if (attacker is Chronobreak.GameServer.GameObjects.NeutralMinion)
             {
-                // At level 11+, non-epic monsters no longer interrupt Perseverance.
-                if (GetLevel(owner) >= 11 && !IsEpicMonster(attacker))
+                if (!IsEpicMonster(attacker))
                 {
                     return;
                 }

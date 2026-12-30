@@ -126,10 +126,7 @@ namespace Spells
 
             float stunDuration = data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (1.25f + 0.25f * rank);
 
-            SpellEffectCreate(out _, out _, "Veigar_Base_E_cas.troy", default, team, 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
-                true, false, false, false, false);
-
+            // No Veigar_Base_E_cas: its smoke texture is missing in this client, which draws a blue disc under him.
             Minion cage = SpawnMinion("EventHorizon", "TestCubeRender", "idle.lua", targetPos, team, true, true, false, true, true, true, 0, false, true);
             SetNoRender(cage, true);
             SetForceRenderParticles(cage, true);
@@ -207,7 +204,7 @@ namespace Buffs
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            BuffName = "VeigarBalefulStrike",
+            BuffName = "VeigarBalefulStrikePassive",
             BuffTextureName = "Veigar_BalefulStrike.dds",
             NonDispellable = true,
             PersistsThroughDeath = true,
@@ -238,7 +235,8 @@ namespace Buffs
                 return;
             }
             bonusAp += amount;
-            SetBuffToolTipVar(1, bonusAp);
+            // "Ability Power bonus" in the tooltip of Q.
+            SetSpellToolTipVar(bonusAp, 1, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, (ObjAIBase)owner);
         }
 
         public override void OnUpdateStats()
@@ -371,7 +369,7 @@ namespace Buffs
             centerPos = GetUnitPosition(owner);
             TeamId team = GetTeamID_CS(attacker);
             SpellEffectCreate(out cageFx, out _, "Veigar_Base_E_cage_green.troy", "Veigar_Base_E_cage_red.troy",
-                team, 350, 0, team, default, default, false, owner, default, default, owner, default, default,
+                team, 350, 0, team, default, default, false, default, default, centerPos, default, default, centerPos,
                 false, false, false, false, false);
             CheckPerimeter();
         }

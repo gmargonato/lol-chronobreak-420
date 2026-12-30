@@ -358,6 +358,10 @@ public class Champion : ObjAIBase, IExperienceOwner
         ResetWaypoints();
 
         Game.PacketNotifier.NotifyHeroReincarnateAlive(this, parToRestore);
+        for (int i = 0; i < (int)SpellSlotType.SummonerSpellSlots; i++)
+        {
+            Spells[i]?.SendAmmoUpdate();
+        }
         ApiEventManager.OnResurrect.Publish(this);
     }
 

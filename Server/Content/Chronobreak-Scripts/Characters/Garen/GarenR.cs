@@ -11,6 +11,7 @@ using GameServerLib.Services;
 // Reference data: Content/GameClient/DATA/Characters/Garen/Spells/GarenR.ini & GarenRPreCast.ini
 //   Effect1Amount[level] = flat base damage (175 / 350 / 525)
 //   Effect2Amount[level] = missing-health divisor (3.5 / 3 / 2.5) -> damage += missingHP / divisor
+// Custom: +3% total damage for each champion kill the target has this game, up to +30%.
 // Particles (Base skin only, verified to exist on disk under Skins/Base/Particles):
 //   Garen_Base_R_Indicator.troy, Garen_Base_R_Sword_Tar.troy, Garen_Base_R_Tar_Impact.troy
 //   Garen_Base_R_Champ_Kill.troy, Garen_Base_R_Champ_Death.troy
@@ -33,6 +34,12 @@ namespace Chronobreak.GameServer.Scripting.CSharp.Content.Garen
             SpecialEffectService.SpawnFx(new[] { fx }, owner.NetId);
         }
 
+        private const float BonusPerKill = 0.03f;
+        private const float MaxKillBonus = 0.30f;
+
+        internal static float KillMultiplier(AttackableUnit target) =>
+            1f + System.Math.Min(MaxKillBonus, BonusPerKill * ((target as Champion)?.ChampionStatistics.Kills ?? 0));
+
         /// <summary>
         /// Shared Demacian Justice cast + damage logic, used by both GarenR and GarenRPreCast
         /// in case either one ends up wired as the player-facing cast by Garen's CharScript.
@@ -54,6 +61,7 @@ namespace Chronobreak.GameServer.Scripting.CSharp.Content.Garen
             float currentHp = GetHealth(target);
             float missingHp = maxHp - currentHp;
             float damage = flatDamage + (divisor > 0f ? missingHp / divisor : 0f);
+            damage *= KillMultiplier(target);
 
             Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS.BreakSpellShields(target);
             ApplyDamage(owner, target, damage, DamageType.DAMAGE_TYPE_MAGICAL,

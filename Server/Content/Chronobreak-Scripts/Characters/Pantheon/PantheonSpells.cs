@@ -132,6 +132,8 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
+            // PantheonE already did the wind-up: a second one delays the spears and the first hit.
+            CastTime = 0.01f,
             ChannelDuration = 0.75f,
             NotSingleTargetSpell = true,
             DoesntBreakShields = true,
@@ -223,6 +225,8 @@ namespace Spells
             targetPos = GetSpellTargetPos(spell);
             FaceDirection(owner, targetPos);
             PantheonKit.SealBasics(owner, true);
+            SpellEffectCreate(out _, out _, "Pantheon_Base_R_cas.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default,
+                owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
             PantheonKit.AddCounter(owner);
         }
 
@@ -230,6 +234,8 @@ namespace Spells
         {
             int rank = System.Math.Clamp(level, 1, 3);
             AddPosPerceptionBubble(owner.Team, 700f, targetPos, 6f, null, false);
+            SpellEffectCreate(out _, out _, "Pantheon_Base_R_jump.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default,
+                owner, false, default, default, owner.Position3D, default, default, owner.Position3D, true, false, false, false, false);
             SpellCast(owner, default, targetPos, targetPos, 1, SpellSlotType.ExtraSlots, rank, true, false, false, true);
         }
 
@@ -249,7 +255,7 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
-            ChannelDuration = 1.5f,
+            ChannelDuration = 0.1f, // the leap itself is the half second of cast time before it; then straight down
             NotSingleTargetSpell = true,
             DoesntBreakShields = true,
             TriggersSpellCasts = false,
@@ -268,6 +274,8 @@ namespace Spells
             SpellBuffRemove(owner, nameof(Buffs.PantheonRJump), owner, 0);
             TeleportToPosition(owner, landPos);
             PantheonKit.SealBasics(owner, false);
+            SpellEffectCreate(out _, out _, "Pantheon_Base_R_aoe_explosion.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default,
+                owner, false, default, default, landPos, default, default, landPos, true, false, false, false, false);
             Impact();
         }
 
@@ -387,6 +395,9 @@ namespace Buffs
             {
                 return;
             }
+            // The spell data misspells this effect. It also carries the sound of the hit.
+            SpellEffectCreate(out _, out _, "Pantheon_Base_W_tar.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default,
+                (ObjAIBase)owner, false, victim, default, default, victim, default, default, true, false, false, false, false);
             ApplyDamage((ObjAIBase)attacker, victim, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, (ObjAIBase)attacker);
             ApplyStun((ObjAIBase)attacker, victim, stun);
@@ -427,11 +438,28 @@ namespace Buffs
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateAttachBoneName = new[] { "L_BUFFBONE_GLB_HAND_LOC" },
-            AutoBuffActivateEffect = new[] { "Pantheon_Base_E_cas.troy" },
             BuffName = "Pantheon HeartseekerSound",
             BuffTextureName = "Pantheon_HSS.dds",
         };
+
+        private EffectEmitter spears;
+
+        public override void OnActivate()
+        {
+            // The client draws the spears against the direction it is given. Without one they follow the pose of his hand.
+            Vector3 behind = owner.Position3D - owner.Direction * 100f;
+            SpellEffectCreate(out spears, out _, "Pantheon_Base_E_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, FXFlags.GivenDirection,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, "L_BUFFBONE_GLB_HAND_LOC", default, owner, default, default,
+                false, false, false, false, false, orientTowards: behind);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (spears != null)
+            {
+                SpellEffectRemove(spears);
+            }
+        }
     }
 
     public class PantheonpassiveCounter : BuffScript
@@ -482,14 +510,19 @@ namespace Buffs
             {
                 return;
             }
-            if (attacker.Team == owner.Team)
+            if (attacker.Team == owner.Team || !Blocks(attacker))
             {
                 return;
             }
             damageAmount = 0f;
-            SpellBuffRemove(owner, nameof(PantheonpassiveShield), attacker, 0);
-            Say(owner, "game_lua_Aegis_Block");
+            SpellBuffRemoveCurrent(owner);
+            ApiHandlers.PacketNotifier.NotifyDisplayFloatingText(new FloatingTextData(owner, "Blocked!", FloatTextType.Absorbed, 1073741833));
         }
+
+        // Lane minions and small monsters do not use up the block. A turret's missile is blocked, a laser is not.
+        private static bool Blocks(ObjAIBase unit) => unit is Champion
+            || (unit is BaseTurret && unit.AutoAttackSpell?.Data.CastType == CastType.CAST_TargetMissile)
+            || (unit is NeutralMinion && (unit.CharData.UnitTags & (UnitTag.Monster_Large | UnitTag.Monster_Epic)) != 0);
 
         public override void OnDeactivate(bool expired)
         {
@@ -584,8 +617,24 @@ namespace CharScripts
             Spells.PantheonKit.EnsureCertainDeath(owner);
         }
 
+        private bool rangeShown;
+
+        // R is global [CUSTOM], but the client's own data still says 5500.
+        private void ShowGlobalRange()
+        {
+            if (owner is Champion player)
+            {
+                ApiFunctionManager.SetClientCastRange(player, 3, 25000);
+            }
+        }
+
         public override void OnUpdateActions()
         {
+            if (!rangeShown && GetGameTime() >= 1f)
+            {
+                rangeShown = true;
+                ShowGlobalRange();
+            }
             float bonusAd = GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner);
             SetSpellToolTipVar(bonusAd * owner.Spells.Q.Data.Coefficient, 1, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner);
             SetSpellToolTipVar(bonusAd * owner.Spells.E.Data.Coefficient, 1, 2, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner);
@@ -597,6 +646,7 @@ namespace CharScripts
             {
                 Spells.PantheonKit.EnsureCertainDeath(owner);
             }
+            if (slot == 3) ShowGlobalRange();
         }
 
         public override void OnSpellCast(Spell spell, string spellName, SpellScriptMetadata spellVars)

@@ -183,10 +183,6 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
-        // An ammo spell with one charge: its real cooldown is the recharge time, not the 1s in Cooldown.
-        public override float AdjustCooldown() =>
-            spell.Data.AmmoRechargeTime[spell.Level - 1] * (1f + GetPercentCooldownMod(owner));
-
         public override void SelfExecute()
         {
             int rank = Math.Clamp(level, 1, 5);
@@ -255,10 +251,6 @@ namespace Spells
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
         };
-
-        // An ammo spell with one charge, like W: Cooldown holds 18..10s, the 13..11s recharge is what applies.
-        public override float AdjustCooldown() =>
-            spell.Data.AmmoRechargeTime[spell.Level - 1] * (1f + GetPercentCooldownMod(owner));
 
         public override void SelfExecute()
         {

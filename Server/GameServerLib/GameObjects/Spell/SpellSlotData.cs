@@ -76,8 +76,11 @@ public partial class Spell
     }
 
     public float CastRange => GetCastRange(Level); //TODO: Networking
+    /// <summary>A range of this caster's own, set by a script, in place of the one in the data.</summary>
+    public float? CastRangeOverride;
     public float GetCastRange(int level)
     {
+        if (CastRangeOverride is { } range) return range;
         //TODO: Check
         if (Data.CastRange[0] == Data.CastRange[1])
         {

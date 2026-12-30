@@ -157,7 +157,12 @@ namespace Spells
             {
                 behind = target.Position3D + facing * 180f;
             }
+            Vector3 from = owner.Position3D;
+            SpellEffectCreate(out _, out _, "talon_E_cast.troy", default, GetTeamID_CS(owner), 1, 0, TeamId.TEAM_UNKNOWN, default,
+                owner, false, default, default, from, default, default, from, true, false, false, false, false);
             TeleportToPosition(owner, behind);
+            SpellEffectCreate(out _, out _, "talon_E_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default,
+                owner, false, target, default, default, target, default, default, true, false, false, false, false);
             AddBuff(attacker, target, new Buffs.TalonSlow(-data.Effect4Amount[rank] / 100f), 1, 1, data.Effect1Amount[rank],
                 BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
             AddBuff(attacker, target, new Buffs.TalonDamageAmp(1f + data.Effect2Amount[rank] / 100f), 1, 1, data.Effect3Amount[rank],

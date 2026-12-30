@@ -415,6 +415,35 @@ namespace Buffs
             BuffName = "VayneSilverDebuff",
             BuffTextureName = "Vayne_SilveredBolts.dds",
         };
+
+        // Each stack is a buff of its own: it shows the rings for its count until a newer stack replaces it.
+        private int shownStacks;
+        private EffectEmitter rings;
+
+        public override void OnActivate()
+        {
+            shownStacks = GetBuffCountFromCaster(owner, attacker, nameof(VayneSilverDebuff));
+            SpellEffectCreate(out rings, out _, shownStacks >= 2 ? "vayne_W_ring2.troy" : "vayne_W_ring1.troy", default,
+                TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, attacker, false, owner, default, default,
+                owner, default, default, false, false, false, false, false);
+        }
+
+        public override void OnUpdateActions()
+        {
+            if (rings != null && GetBuffCountFromCaster(owner, attacker, nameof(VayneSilverDebuff)) > shownStacks)
+            {
+                SpellEffectRemove(rings);
+                rings = null;
+            }
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            if (rings != null)
+            {
+                SpellEffectRemove(rings);
+            }
+        }
     }
 
     public class VayneSilveredDebuff : BuffScript
@@ -597,6 +626,11 @@ namespace CharScripts
 
         public override void OnUpdateActions()
         {
+            // W is a passive. Learning a rank opens the slot, so close it again.
+            if (!owner.Spells.W.Sealed)
+            {
+                SealSpellSlot(1, SpellSlotType.SpellSlots, owner, true, SpellbookType.SPELLBOOK_CHAMPION);
+            }
             // CanSeeTarget always returns true here, so the "recently seen" check cannot be applied.
             bool hunting = false;
             foreach (var unit in FCS.GetUnitsInArea(owner, owner.Position3D, 2000, EnemyChampions))
@@ -612,6 +646,11 @@ namespace CharScripts
                 AddBuff(owner, owner, new Buffs.VayneNightHunter(), 1, 1, 0.5f,
                     BuffAddType.RENEW_EXISTING, BuffType.HASTE, 0, true, false, false);
             }
+        }
+
+        public override void OnDeactivate()
+        {
+            SealSpellSlot(1, SpellSlotType.SpellSlots, owner, false, SpellbookType.SPELLBOOK_CHAMPION);
         }
 
         private void LearnSilver()

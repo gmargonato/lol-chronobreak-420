@@ -235,45 +235,6 @@ namespace Buffs
         };
     }
 
-    public class AzirW : BuffScript
-    {
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            BuffName = "AzirW",
-            BuffTextureName = "Azir_W.dds",
-            NonDispellable = true,
-            PersistsThroughDeath = true,
-        };
-    }
-
-    public class AzirWRecharge : BuffScript
-    {
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            NonDispellable = true,
-            PersistsThroughDeath = true,
-        };
-
-        public override void OnDeactivate(bool expired)
-        {
-            if (!expired)
-            {
-                return;
-            }
-            var azir = (ObjAIBase)owner;
-            if (Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo(azir))
-            {
-                AddBuff(azir, owner, new AzirW(), Azir.Kit.WMaxAmmo(azir), 1, 25000,
-                    BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            }
-            if (Azir.Kit.WCharges(owner) < Azir.Kit.WMaxAmmo(azir))
-            {
-                AddBuff(azir, owner, new AzirWRecharge(), 1, 1, Azir.Kit.WRechargeSeconds(azir),
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
-            }
-        }
-    }
-
     public class AzirQSlow : BuffScript
     {
         private readonly float slow;

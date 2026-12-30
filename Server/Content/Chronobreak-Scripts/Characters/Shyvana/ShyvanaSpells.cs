@@ -1,9 +1,11 @@
 // Patch 4.20 Gold Standard — Shyvana
-// Passive: Dragonborn (+5/10/15/20 Armor & MR at levels 1/6/11/16, doubled in Dragon Form; Fury regen + on-hit)
+// Passive: Dragonborn (+5/10/15/20 Armor & MR at levels 1/6/11/16, doubled in Dragon Form)
 // Q: Twin Bite (AA reset, 2nd hit 80/85/90/95/100% Total AD, -0.5s CD per AA; Dragon Form cleaves cone)
 // W: Burnout (20/35/50/65/80 + 20% Bonus AD magic DPS, 30/35/40/45/50% decaying MS, +1s per AA up to +4s; Dragon trail)
 // E: Flame Breath (60/100/140/180/220 + 60% AP piercing line / Dragon cone; 5s mark for 2% max HP magic on-hit, max 100 vs monsters)
-// R: Dragon's Descent (100 Fury, dash + knockback + 175/300/425 + 70% AP magic damage, Dragon Form drains 5 Fury/s)
+// R: Custom, no Fury and no leap: swaps between the two forms at will (3s cooldown, learned for free at level 1).
+//    Human: +15/25/35% attack speed. Dragon: never more than 1 attack per second, 300/350/400 attack range, attacks splash
+//    for 60/80/100% AD within 150/175/200, +100/250/400 health, -30/15/0 movement speed, and she grows with the rank.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -24,11 +26,16 @@ namespace Spells
         {
             public bool IsDragon;
             public int BurnoutExtensions;
-            public readonly HashSet<uint> UltHits = new();
             public readonly Dictionary<uint, float> LastBurn = new();
-            public Vector3 LeapDestination;
-            public float LeapDamage;
+            // A form swap changes her maximum health: the share of it she had, until the new maximum is in.
+            public float? KeepHealth;
+            public float OldMaxHealth;
+            public float SwappedAt;
         }
+
+        public const int FireballSlot = 6;
+
+        public static int RRank(ObjAIBase shyvana) => Math.Clamp(shyvana.Spells.R.Level, 1, 3);
 
         private static readonly Dictionary<uint, State> States = new();
 
@@ -72,10 +79,42 @@ namespace Spells
             SpellEffectCreate(out _, out _, "Shyvana_Base_flameBreath_reignite.troy", default, shyvana.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, shyvana, false, target, default, default, target, default, default, true, false, false, false, false);
         }
 
-        public static void GrantFury(ObjAIBase shyvana, float amount)
+        public static void RememberHealth(ObjAIBase shyvana)
         {
-            if (shyvana.Spells.R.Level <= 0) return;
-            IncPAR(shyvana, amount, PrimaryAbilityResourceType.Other);
+            var st = For(shyvana);
+            st.OldMaxHealth = shyvana.Stats.HealthPoints.Total;
+            st.KeepHealth = shyvana.Stats.CurrentHealth / Math.Max(1f, st.OldMaxHealth);
+            st.SwappedAt = GetGameTime();
+        }
+
+        public static void RestoreHealth(ObjAIBase shyvana)
+        {
+            var st = For(shyvana);
+            if (st.KeepHealth is not { } share) return;
+            float max = shyvana.Stats.HealthPoints.Total;
+            bool changed = Math.Abs(max - st.OldMaxHealth) > 0.5f;
+            if (!changed && GetGameTime() - st.SwappedAt < 0.5f) return;
+            st.KeepHealth = null;
+            if (changed && !shyvana.Stats.IsDead) ApiFunctionManager.SetHealth(shyvana, share * max);
+        }
+
+        // The Dragon's attacks burst into the fire of the Map 11 Dragon's.
+        public static void DragonFx(string effect, ObjAIBase shyvana, AttackableUnit target, bool blast)
+        {
+            // The blast sprays away from the direction it is given.
+            Vector2 back = shyvana.Position - target.Position;
+            back = back.LengthSquared() > 0.01f ? Vector2.Normalize(back) : Vector2.UnitX;
+            var fx = new EffectEmitter("SRU_Dragon", effect, shyvana, bindObj: blast ? null : target, position: target.Position,
+                orientation: new Vector3(back.X, 0f, back.Y), flags: blast ? FXFlags.GivenDirection : 0, packageSkin: 0);
+            GameServerLib.Services.SpecialEffectService.SpawnFx([fx], shyvana.NetId);
+        }
+
+        // The Dragon's attack lands with her fireball, as a basic attack.
+        public static void FireballHit(ObjAIBase shyvana, AttackableUnit target, SpellMissile missile, ref HitResult hitResult)
+        {
+            hitResult = missile?.CastInfo.Target?.HitResult ?? hitResult;
+            ApplyDamage(shyvana, target, GetBaseAttackDamage(shyvana), DamageType.DAMAGE_TYPE_PHYSICAL,
+                DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 1, false, false, shyvana);
         }
 
         public static void ApplyBurnoutTick(ObjAIBase shyvana, Vector3 center, float radius, int wRank)
@@ -155,6 +194,16 @@ namespace Spells
     }
 
     public class ShyvanaImmolateDragon : ShyvanaImmolationAura { }
+
+    // ---------------- Basic attacks: the Dragon spits the fireball of the Map 11 Dragon ----------------
+    internal class ShyvanaBasicAttack : BasicAttack, IBasicAttackProjectile
+    {
+        public Spell SelectProjectile(AttackableUnit victim, HitResult result) =>
+            ShyvanaKit.For(owner).IsDragon ? owner.Spells.Extra[ShyvanaKit.FireballSlot] : null;
+    }
+    internal class ShyvanaBasicAttack2 : ShyvanaBasicAttack { }
+    internal class ShyvanaBasicAttack3 : ShyvanaBasicAttack { }
+    internal class ShyvanaCritAttack : ShyvanaBasicAttack { }
 
     // ---------------- E: Flame Breath (Human) ----------------
     public class ShyvanaFireball : SpellScript
@@ -270,77 +319,30 @@ namespace Spells
         public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false, DoesntBreakShields = true };
     }
 
-    // ---------------- R: Dragon's Descent ----------------
+    // ---------------- R: form swap (custom) ----------------
     public class ShyvanaTransformCast : SpellScript
     {
-        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash, Delay: 0.25f);
-
-        private static readonly float[] BaseDamage = { 175f, 300f, 425f };
-        private const float MaxRange = 1000f;
-
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
-            IsDamagingSpell = true,
             NotSingleTargetSpell = true,
             DoesntBreakShields = true,
         };
 
-        public override bool CanCast()
-        {
-            return GetCanMove(owner) && !ShyvanaKit.For(owner).IsDragon && GetPAR(owner, PrimaryAbilityResourceType.Other) >= 100f;
-        }
+        // Bots: a Dragon as soon as a champion is near, and from then on.
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            !ShyvanaKit.For(owner).IsDragon && target is Champion && target.Team != owner.Team
+            && Vector2.Distance(target.Position, owner.Position) < 900f;
 
         public override void SelfExecute()
         {
-            int rank = Math.Clamp(level, 1, 3);
-            var st = ShyvanaKit.For(owner);
-
-            Vector3 start = GetUnitPosition(owner);
-            Vector3 targetPos = GetCastSpellTargetPos(spell);
-            Vector3 delta = targetPos - start;
-            delta.Y = 0f;
-            float dist = delta.Length();
-            if (dist < 1f)
+            if (ShyvanaKit.For(owner).IsDragon)
             {
-                delta = owner.Direction;
-                delta.Y = 0f;
-                dist = delta.Length();
+                SpellBuffRemove(owner, nameof(Buffs.ShyvanaTransform), owner, 0);
+                return;
             }
-            Vector3 dir = dist > 0.0001f ? delta / dist : new Vector3(1, 0, 0);
-            float clampedDist = Math.Clamp(dist, 200f, MaxRange);
-            Vector3 dest = start + dir * clampedDist;
-            FaceDirection(owner, dest);
-
-            st.LeapDestination = dest;
-            st.LeapDamage = BaseDamage[rank - 1] + 0.70f * GetFlatMagicDamageMod(owner);
-
-            // The wind-up belongs to ExtraSpell3 (slot 2); breaking it leaves Shyvana human with her Fury.
-            SpellCast(owner, default, dest, dest, 2, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false, default);
-        }
-    }
-
-    public class ShyvanaTransformLeap : SpellScript
-    {
-        private const float DashSpeed = 1100f;
-
-        public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false, DoesntBreakShields = true };
-
-        public override void SelfExecute()
-        {
-            var st = ShyvanaKit.For(owner);
-            st.UltHits.Clear();
-            Vector3 dest = st.LeapDestination;
-            float flightTime = Vector3.Distance(GetUnitPosition(owner), dest) / DashSpeed;
-            FaceDirection(owner, dest);
-
             AddBuff(owner, owner, new Buffs.ShyvanaTransform(), 1, 1, 25000f,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            AddBuff(owner, owner, new Buffs.ShyvanaTransformLeap(dest, st.LeapDamage), 1, 1, flightTime + 0.1f,
-                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
-
-            SpellEffectCreate(out _, out _, "Shyvana_Base_ult_cast_02.troy", default, owner.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
-            owner.DashToLocation(dest.ToVector2(), DashSpeed, 0f, true, false);
         }
     }
 }
@@ -356,7 +358,7 @@ namespace Buffs
             PersistsThroughDeath = true,
         };
 
-        private float furyTick;
+        private static readonly float[] HumanAttackSpeed = { 0.15f, 0.25f, 0.35f };
 
         public override void OnUpdateStats()
         {
@@ -366,23 +368,21 @@ namespace Buffs
             {
                 bonusResist *= 2f;
             }
+            else if (owner is ObjAIBase { Spells.R.Level: > 0 } human)
+            {
+                IncPercentAttackSpeedMod(owner, HumanAttackSpeed[Spells.ShyvanaKit.RRank(human) - 1]);
+            }
             IncFlatArmorMod(owner, bonusResist);
             IncFlatSpellBlockMod(owner, bonusResist);
         }
 
         public override void OnUpdateActions()
         {
-            if (owner is not ObjAIBase shyv || owner.Stats.IsDead) return;
-            if (Spells.ShyvanaKit.For(shyv).IsDragon) return;
-
-            int rRank = shyv.Spells.R.Level;
-            if (rRank <= 0) return;
-
-            if (ExecutePeriodically(1.5f, ref furyTick, false))
-            {
-                // Patch 4.20: 1/2/3 Fury every 1.5 seconds
-                Spells.ShyvanaKit.GrantFury(shyv, rRank);
-            }
+            if (owner is not ObjAIBase shyv) return;
+            Spells.ShyvanaKit.RestoreHealth(shyv);
+            int lvl = GetLevel(owner);
+            float resist = lvl >= 16 ? 20f : lvl >= 11 ? 15f : lvl >= 6 ? 10f : 5f;
+            SetBuffToolTipVar(1, Spells.ShyvanaKit.For(shyv).IsDragon ? resist * 2f : resist);
         }
     }
 
@@ -475,62 +475,26 @@ namespace Buffs
         };
     }
 
-    public class ShyvanaTransformLeap : BuffScript
-    {
-        private readonly Vector3 destination;
-        private readonly float damage;
-        private float lastCheck;
-
-        public ShyvanaTransformLeap(Vector3 destination = default, float damage = 175f)
-        {
-            this.destination = destination;
-            this.damage = damage;
-        }
-
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            BuffName = "ShyvanaTransformLeap",
-        };
-
-        // A spell cast in flight would cut the leap short.
-        public override void OnActivate() => SetCanCast(owner, false);
-
-        public override bool OnAllowAdd(ObjAIBase attacker, BuffType type, string scriptName, int maxStack, ref float duration)
-        {
-            // Unstoppable during Dragon's Descent flight
-            if (type is BuffType.STUN or BuffType.SNARE or BuffType.TAUNT or BuffType.FEAR or BuffType.CHARM or BuffType.SUPPRESSION or BuffType.KNOCKUP or BuffType.KNOCKBACK or BuffType.SLOW)
-            {
-                return false;
-            }
-            return true;
-        }
-
-        public override void OnUpdateActions()
-        {
-            if (owner is not ObjAIBase shyv || owner.Stats.IsDead) return;
-            if (!ExecutePeriodically(0.05f, ref lastCheck, true)) return;
-
-            var st = Spells.ShyvanaKit.For(shyv);
-            Vector3 pos = GetUnitPosition(shyv);
-            foreach (AttackableUnit unit in GetUnitsInArea(shyv, pos, 220f, Spells.ShyvanaKit.Enemies, default, true).ToList())
-            {
-                if (unit.Stats.IsDead || !st.UltHits.Add(unit.NetId)) continue;
-                BreakSpellShields(unit);
-                ApplyDamage(shyv, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                    1, 0, 0, false, true, shyv);
-                SpellEffectCreate(out _, out _, "Shyvana_Base_ult_tar.troy", default, shyv.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, shyv, false, unit, default, default, unit, default, default, true, false, false, false, false);
-                if (!unit.Stats.IsDead)
-                {
-                    Move(unit, destination, 900f, 15f, 0f, ForceMovementType.FURTHEST_WITHIN_RANGE, ForceMovementOrdersType.CANCEL_ORDER, 300f, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
-                }
-            }
-        }
-    }
-
     public class ShyvanaTransform : BuffScript
     {
-        private int modelId;
-        private float lastDrain;
+        private static readonly float[] BonusHealth = { 100f, 250f, 400f };
+        private static readonly float[] SlowerBy = { 30f, 15f, 0f };
+        private static readonly float[] BonusRange = { 175f, 225f, 275f }; // 300/350/400 in all
+        // Of the Map 11 Dragon, which hides whoever it attacks. It grows as much as the range does.
+        private static readonly float[] Size = { 0.64f, 0.75f, 0.86f };
+        private const float MaxAttackSpeed = 1f;
+        // She looks like the Map 11 Dragon, which fights in the air and spits fire (Spell1) for every attack.
+        // Its Spell2 is the takeoff. It has no emotes or recall of its own: others stand in.
+        private static readonly (string Hers, string Dragons)[] Animations =
+        {
+            ("Idle1", "FlyingIdle"), ("Attack1", "Spell1"), ("Attack2", "Spell1"), ("Attack3", "Spell1"), ("Crit", "Spell1"),
+            ("Spell3", "Spell1"),
+            ("Taunt", "idle_aggro7_BASE"), ("Laugh", "idle_al2ag_BASE"), ("Joke", "idle_alert3_BASE"), ("Dance", "Spell2"),
+            ("Recall", "landing"),
+        };
+
+        private int? modelId;
+        private bool sizeSet;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -541,19 +505,37 @@ namespace Buffs
         public override void OnActivate()
         {
             if (owner is not ObjAIBase shyv) return;
+            Spells.ShyvanaKit.RememberHealth(shyv);
             Spells.ShyvanaKit.For(shyv).IsDragon = true;
-            modelId = PushCharacterData("ShyvanaDragon", shyv, false);
-
+            shyv.Stats.AttackSpeedMultiplier.MaxTotal = MaxAttackSpeed / shyv.Stats.AttackSpeedFlat;
             SwapSpell(shyv, 0, nameof(Spells.ShyvanaDoubleAttackDragon));
             SwapSpell(shyv, 1, nameof(Spells.ShyvanaImmolateDragon));
             SwapSpell(shyv, 2, nameof(Spells.ShyvanaFireballDragon2));
+
+            SpellEffectCreate(out _, out _, "Shyvana_Base_ult_cast_02.troy", default, shyv.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, shyv, false, shyv, default, default, shyv, default, default, true, false, false, false, false);
+        }
+
+        public override void OnUpdateStats()
+        {
+            if (owner is not ObjAIBase shyv) return;
+            int i = Spells.ShyvanaKit.RRank(shyv) - 1;
+            IncFlatAttackRangeMod(owner, BonusRange[i]);
+            IncFlatHPPoolMod(owner, BonusHealth[i]);
+            IncFlatMovementSpeedMod(owner, -SlowerBy[i]);
+            IncScaleSkinCoef(Size[i] - 1f, owner);
         }
 
         public override void OnDeactivate(bool expired)
         {
             if (owner is not ObjAIBase shyv) return;
+            Spells.ShyvanaKit.RememberHealth(shyv);
             Spells.ShyvanaKit.For(shyv).IsDragon = false;
-            PopCharacterData(shyv, modelId);
+            shyv.Stats.AttackSpeedMultiplier.MaxTotal = null;
+            if (modelId is { } id)
+            {
+                PopCharacterData(shyv, id);
+                foreach (var (hers, _) in Animations) ClearOverrideAnimation(hers, shyv);
+            }
 
             SwapSpell(shyv, 0, nameof(Spells.ShyvanaDoubleAttack));
             SwapSpell(shyv, 1, nameof(Spells.ShyvanaImmolationAura));
@@ -572,22 +554,21 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
-            if (owner is not ObjAIBase shyv) return;
+            // Dying returns her to human.
             if (owner.Stats.IsDead)
             {
-                IncPAR(shyv, -100f, PrimaryAbilityResourceType.Other);
                 SpellBuffRemoveCurrent(owner);
                 return;
             }
-            if (ExecutePeriodically(0.5f, ref lastDrain, false))
+            // The model waits for the new size to reach the clients, or she would flash up as large as the real Dragon.
+            if (modelId != null || owner is not ObjAIBase shyv || shyv.Stats.Size.Total >= 1f) return;
+            if (!sizeSet)
             {
-                // Drains 5 Fury per second
-                IncPAR(shyv, -2.5f, PrimaryAbilityResourceType.Other);
-                if (GetPAR(shyv, PrimaryAbilityResourceType.Other) <= 0.1f)
-                {
-                    SpellBuffRemoveCurrent(owner);
-                }
+                sizeSet = true;
+                return;
             }
+            modelId = PushCharacterData("SRU_Dragon", shyv, false);
+            foreach (var (hers, dragons) in Animations) OverrideAnimation(hers, dragons, shyv);
         }
     }
 }
@@ -597,6 +578,10 @@ namespace CharScripts
     public class CharScriptShyvana : CharScript
     {
         private static readonly float[] TwinBiteRatio = { 0.80f, 0.85f, 0.90f, 0.95f, 1.00f };
+        private static readonly float[] SplashRatio = { 0.60f, 0.80f, 1.00f };
+        private static readonly float[] SplashRadius = { 150f, 175f, 200f };
+        private const int RSlot = 3;
+        private bool clientTold;
 
         public override void OnActivate()
         {
@@ -604,6 +589,65 @@ namespace CharScripts
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
             AddBuff(owner, owner, new Buffs.ShyvanaPassive(), 1, 1, 25000f,
                 BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+
+            SetSpell(owner, Spells.ShyvanaKit.FireballSlot, SpellSlotType.ExtraSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Spells.DragonFireBall2));
+            owner.Spells.Extra[Spells.ShyvanaKit.FireballSlot].PackageHashOverride =
+                GameServerCore.Content.HashFunctions.HashStringNorm("[Character]SRU_Dragon00");
+
+            // She has both forms from the start.
+            if (owner.Spells.R.Level == 0)
+            {
+                IncSpellLevel(owner, RSlot, SpellSlotType.SpellSlots);
+            }
+        }
+
+        // The client's data gives her a Fury bar and an aimed R.
+        public override void OnUpdateActions()
+        {
+            if (clientTold || owner is not Champion champion) return;
+            clientTold = true; // not in OnActivate: nobody is connected yet
+            ApiFunctionManager.PreloadCharacter("SRU_Dragon", 0);
+            champion.SetPARType((byte)PrimaryAbilityResourceType.None);
+            if (ApiHandlers.PlayerManager.GetClientInfoByChampion(champion) is not { ClientId: >= 0 and var client }) return;
+            var send = ApiHandlers.PacketNotifier;
+            var r = champion.Spells.R;
+            // Naming the spell again first: a targeting change alone only shows after the first cast.
+            send.NotifyChangeSlotSpellData(client, champion, RSlot, ChangeSlotSpellDataType.SpellName, newName: r.SpellName);
+            send.NotifyS2C_SetSpellLevel(client, champion.NetId, RSlot, r.Level);
+            send.NotifyChangeSlotSpellData(client, champion, RSlot, ChangeSlotSpellDataType.TargetingType, targetingType: r.TargetingType);
+            send.NotifyChangeSlotSpellData(client, champion, RSlot, ChangeSlotSpellDataType.RangeDisplay, newDisplayRange: 1f);
+            if (r.CurrentCooldown > 0)
+            {
+                send.NotifyCHAR_SetCooldown(champion, RSlot, r.CurrentCooldown, r.Cooldown, client);
+            }
+        }
+
+        // A reconnecting client has none of it.
+        public override void OnReconnect() => clientTold = false;
+
+        // A champion swap: the next champion's R must not keep this range circle.
+        public override void OnDeactivate()
+        {
+            if (clientTold && owner is Champion champion
+                && ApiHandlers.PlayerManager.GetClientInfoByChampion(champion) is { ClientId: >= 0 and var client })
+            {
+                ApiHandlers.PacketNotifier.NotifyChangeSlotSpellData(client, champion, RSlot, ChangeSlotSpellDataType.RangeDisplay, newDisplayRange: 0f);
+            }
+        }
+
+        // Dragon attacks: no on-hit effects and no E mark for the ones around the target.
+        private void Splash(AttackableUnit target)
+        {
+            Spells.ShyvanaKit.DragonFx("SRU_Dragon_BA2_Impact.troy", owner, target, true);
+            int i = Spells.ShyvanaKit.RRank(owner) - 1;
+            float damage = GetTotalAttackDamage(owner) * SplashRatio[i];
+            foreach (AttackableUnit unit in GetUnitsInArea(owner, GetUnitPosition(target), SplashRadius[i], Spells.ShyvanaKit.Enemies, default, true).ToList())
+            {
+                if (unit == target || unit.Stats.IsDead) continue;
+                ApplyDamage(owner, unit, damage, DamageType.DAMAGE_TYPE_PHYSICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, owner);
+                Spells.ShyvanaKit.DragonFx("SRU_Dragon_BA2_tar.troy", owner, unit, false);
+            }
         }
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
@@ -613,8 +657,7 @@ namespace CharScripts
 
             var st = Spells.ShyvanaKit.For(owner);
 
-            // Passive: +2 Fury per AA
-            Spells.ShyvanaKit.GrantFury(owner, 2f);
+            if (st.IsDragon) Splash(target);
 
             // E mark: 2% max HP magic on-hit
             Spells.ShyvanaKit.ProcFlameBreathOnHit(owner, target);
@@ -641,8 +684,7 @@ namespace CharScripts
                     1, 0, 0, false, false, owner);
                 SpellEffectCreate(out _, out _, "Shyvana_Base_doubleAttack_tar.troy", default, owner.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default, true, false, false, false, false);
 
-                // Second strike also procs E mark and Fury
-                Spells.ShyvanaKit.GrantFury(owner, 2f);
+                // Second strike also procs E mark
                 Spells.ShyvanaKit.ProcFlameBreathOnHit(owner, target);
 
                 // Dragon Form: cleave all enemies in front
@@ -653,7 +695,7 @@ namespace CharScripts
                     forward.Y = 0f;
                     forward = forward.LengthSquared() > 0.001f ? Vector3.Normalize(forward) : owner.Direction;
                     float totalCleave = GetTotalAttackDamage(owner) + bonusHit;
-                    foreach (AttackableUnit unit in GetUnitsInArea(owner, pos, 325f, Spells.ShyvanaKit.Enemies, default, true).ToList())
+                    foreach (AttackableUnit unit in GetUnitsInArea(owner, pos, Math.Max(325f, owner.Stats.Range.Total), Spells.ShyvanaKit.Enemies, default, true).ToList())
                     {
                         if (unit == target || unit.Stats.IsDead) continue;
                         Vector3 toU = GetUnitPosition(unit) - pos;

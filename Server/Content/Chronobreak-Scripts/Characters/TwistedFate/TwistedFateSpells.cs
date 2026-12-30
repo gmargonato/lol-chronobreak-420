@@ -5,7 +5,7 @@
 //                 Red: 30/45/60/75/90 + 100% AD + 50% AP AoE & 30-50% 2.5s slow;
 //                 Gold: 15/22.5/30/37.5/45 + 100% AD + 50% AP & 1/1.25/1.5/1.75/2s stun)
 // E: Stacked Deck (+10/15/20/25/30% AS; every 4th AA deals 55/80/105/130/155 + 50% AP bonus magic damage)
-// R: Destiny (reveal all enemy champions 6/8/10s, 60s CD) + Gate (1.5s channel, 5500 range teleport)
+// R: Destiny (reveal all enemy champions 6/8/10s, 60s CD) + Gate (1.5s channel, global teleport [CUSTOM])
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -189,6 +189,15 @@ namespace Spells
                 BuffAddType.REPLACE_EXISTING, BuffType.SLOW, 0, true, false, false);
         }
 
+        // R is global [CUSTOM]. The client's own data still says 5500, and it draws that circle on the minimap.
+        public static void ShowGlobalRange(ObjAIBase tf)
+        {
+            if (tf is Champion player)
+            {
+                ApiFunctionManager.SetClientCastRange(player, 3, 25000);
+            }
+        }
+
         public static void RestoreDestinySlot(ObjAIBase tf)
         {
             var st = For(tf);
@@ -196,6 +205,7 @@ namespace Spells
             if (tf.Spells.R.SpellName != nameof(Destiny))
             {
                 SetSpell(tf, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Destiny));
+                ShowGlobalRange(tf);
             }
             // Destiny's cooldown runs from its cast, not from the slot going back to it.
             float baseCd = tf.Spells.R.Cooldown;
@@ -420,6 +430,7 @@ namespace Spells
             }
 
             SetSpell(owner, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, nameof(Gate));
+            TwistedFateKit.ShowGlobalRange(owner);
             SetSlotSpellCooldownTimeVer2(0.5f, 3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner, false);
         }
     }
@@ -429,7 +440,6 @@ namespace Spells
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         private const float ChannelTime = 1.5f;
-        private const float MaxRange = 5500f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -448,9 +458,6 @@ namespace Spells
 
             Vector3 start = GetUnitPosition(owner);
             Vector3 targetPos = GetCastSpellTargetPos(spell);
-            Vector3 offset = targetPos - start;
-            offset.Y = 0f;
-            if (offset.Length() > MaxRange) targetPos = start + Vector3.Normalize(offset) * MaxRange;
             targetPos = GetNearestPassablePosition(owner, targetPos);
             targetPos.Y = start.Y;
             FaceDirection(owner, targetPos);
@@ -551,6 +558,7 @@ namespace Buffs
         }
     }
 
+    // The client shows the chosen card by itself. The TwistedFate_Base_W effects are the shuffle: all three cards.
     public abstract class CardPreAttackBase : BuffScript
     {
         public override void OnLaunchAttack(AttackableUnit target)
@@ -580,7 +588,6 @@ namespace Buffs
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "TwistedFate_Base_W_BlueCard.troy" },
             BuffName = "BlueCardPreAttack",
             BuffTextureName = "Cardmaster_blue.dds",
         };
@@ -590,7 +597,6 @@ namespace Buffs
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "TwistedFate_Base_W_RedCard.troy" },
             BuffName = "RedCardPreAttack",
             BuffTextureName = "Cardmaster_red.dds",
         };
@@ -600,7 +606,6 @@ namespace Buffs
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "TwistedFate_Base_W_GoldCard.troy" },
             BuffName = "GoldCardPreAttack",
             BuffTextureName = "Cardmaster_gold.dds",
         };
@@ -792,6 +797,29 @@ namespace CharScripts
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
         }
+
+        private bool rangeShown;
+
+        public override void OnLevelUpSpell(int slot)
+        {
+            if (slot == 3) Spells.TwistedFateKit.ShowGlobalRange(owner);
+        }
+
+        // Stacked Deck is a passive. Learning it unlocks the slot, so it is locked again.
+        public override void OnUpdateActions()
+        {
+            if (!rangeShown && GetGameTime() >= 1f)
+            {
+                rangeShown = true;
+                Spells.TwistedFateKit.ShowGlobalRange(owner);
+            }
+            if (!owner.Spells.E.Sealed)
+            {
+                SealSpellSlot(2, SpellSlotType.SpellSlots, owner, true, SpellbookType.SPELLBOOK_CHAMPION);
+            }
+        }
+
+        public override void OnDeactivate() => SealSpellSlot(2, SpellSlotType.SpellSlots, owner, false, SpellbookType.SPELLBOOK_CHAMPION);
 
         public override void OnUpdateStats()
         {

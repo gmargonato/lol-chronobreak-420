@@ -462,7 +462,6 @@ namespace Buffs
     {
         private readonly AttackableUnit dashTarget;
         private readonly int rank;
-        private float lastTime;
         private bool arrived;
         private EffectEmitter? travelFx;
 
@@ -474,7 +473,6 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            lastTime = GetGameTime();
             SetTargetable(owner, false);
             SetGhosted(owner, true);
             Lock();
@@ -482,6 +480,13 @@ namespace Buffs
             PlayAnimation("Spell2c_BASE", 1f, owner, true, true, true);
             SpellEffectCreate(out travelFx, out _, "Maokai_Base_W_mis.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+
+            // Follow dash crosses walls and turrets smoothly without snapping back on intermediate ticks.
+            if (dashTarget != null && !IsDead(dashTarget))
+            {
+                FaceTarget();
+                MoveToUnit(owner, dashTarget, 1300f, 0f, ForceMovementOrdersType.CANCEL_ORDER, 0f, 2000f, 0f, 0f);
+            }
         }
 
         public override void OnUpdateStats()
@@ -497,41 +502,97 @@ namespace Buffs
             SetCanCast(owner, false);
         }
 
+        private void FaceTarget()
+        {
+            if (dashTarget == null)
+            {
+                return;
+            }
+            Vector3 delta = dashTarget.Position3D - owner.Position3D;
+            delta.Y = 0;
+            if (delta.LengthSquared() > 0.01f)
+            {
+                owner.FaceDirection(Vector3.Normalize(delta));
+            }
+        }
+
         public override void OnUpdateActions()
+        {
+            if (arrived || dashTarget == null || IsDead(dashTarget) || IsDead(owner))
+            {
+                StopMoveBlock(owner);
+                SpellBuffRemoveCurrent(owner);
+                return;
+            }
+
+            FaceTarget();
+
+            float reach = owner.PathfindingRadius + dashTarget.PathfindingRadius + 30f;
+            Vector3 delta = dashTarget.Position3D - owner.Position3D;
+            delta.Y = 0;
+            if (delta.Length() <= reach)
+            {
+                CompleteArrival();
+            }
+            else if (owner.MovementParameters == null)
+            {
+                // Dash ended without reaching the target (e.g. max follow distance exceeded).
+                SpellBuffRemoveCurrent(owner);
+            }
+        }
+
+        public override void OnMoveSuccess()
         {
             if (arrived || dashTarget == null || IsDead(dashTarget) || IsDead(owner))
             {
                 SpellBuffRemoveCurrent(owner);
                 return;
             }
-            float now = GetGameTime();
-            float dt = System.Math.Max(0f, now - lastTime);
-            lastTime = now;
-
+            float reach = owner.PathfindingRadius + dashTarget.PathfindingRadius + 60f;
             Vector3 delta = dashTarget.Position3D - owner.Position3D;
             delta.Y = 0;
-            float dist = delta.Length();
-            float step = 1300f * dt;
-            if (dist <= step + 80f)
+            if (delta.Length() <= reach)
             {
-                arrived = true;
-                TeleportToPosition(owner, dashTarget.Position3D);
-                OnArrive();
+                CompleteArrival();
+            }
+            else
+            {
                 SpellBuffRemoveCurrent(owner);
+            }
+        }
+
+        public override void OnMoveEnd()
+        {
+            if (!arrived)
+            {
+                SpellBuffRemoveCurrent(owner);
+            }
+        }
+
+        private void CompleteArrival()
+        {
+            if (arrived)
+            {
                 return;
             }
-            // He is moved by teleports, which never turn him.
-            owner.FaceDirection(Vector3.Normalize(delta));
-            Vector3 nextPos = owner.Position3D + Vector3.Normalize(delta) * step;
-            TeleportToPosition(owner, nextPos);
+            arrived = true;
+            TeleportToPosition(owner, dashTarget.Position3D);
+            OnArrive();
+            SpellBuffRemoveCurrent(owner);
         }
 
         public override void OnDeactivate(bool expired)
         {
             if (travelFx != null) SpellEffectRemove(travelFx);
+            StopMoveBlock(owner);
+            // If aborted or expired while crossing terrain/turret, exit to the nearest walkable spot.
+            if (!arrived && !IsDead(owner))
+            {
+                TeleportToPosition(owner, owner.Position3D);
+            }
             SetTargetable(owner, true);
             SetGhosted(owner, false);
-            UnlockAnimation(owner, false);
+            owner.StopAnimation("Spell2c_BASE", false, false, true);
             if (arrived && !IsDead(owner))
             {
                 PlayAnimation("Spell2b", 0.25f, owner, false, true, false);
@@ -540,7 +601,7 @@ namespace Buffs
 
         private void OnArrive()
         {
-            if (owner is not ObjAIBase maokai || IsDead(dashTarget))
+            if (owner is not ObjAIBase maokai || !ApiFunctionManager.IsValidEnemyTarget(maokai, dashTarget))
             {
                 return;
             }

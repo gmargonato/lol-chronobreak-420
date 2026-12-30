@@ -214,6 +214,16 @@ namespace Chronobreak.GameServer.API
         }
 
         /// <summary>
+        /// Tells the player's client a new cast range for one of their spells: how far it aims and the circle it draws.
+        /// The client goes back to its own data when the slot changes spell.
+        /// </summary>
+        public static void SetClientCastRange(Champion champion, int slot, float range)
+        {
+            Game.PacketNotifier.NotifyChangeSlotSpellData(champion.ClientId, champion, slot, ChangeSlotSpellDataType.Range, newRange: range);
+            Game.PacketNotifier.NotifyChangeSlotSpellData(champion.ClientId, champion, slot, ChangeSlotSpellDataType.RangeDisplay, newDisplayRange: range);
+        }
+
+        /// <summary>
         /// Whether source may hit target as an enemy unit: alive, on another team (neutral monsters included),
         /// targetable by source's team, and neither a structure nor a ward unless allowed. Vision is not checked.
         /// </summary>
@@ -726,6 +736,12 @@ namespace Chronobreak.GameServer.API
         {
             unit.SpendPAR(ammount);
         }
+
+        /// <summary>
+        /// Sets a unit's health without it counting as damage or a heal, for a script that changes its maximum health.
+        /// </summary>
+        public static void SetHealth(AttackableUnit unit, float amount) =>
+            unit.Stats.CurrentHealth = Math.Clamp(amount, 1f, unit.Stats.HealthPoints.Total);
 
         /// <summary>
         /// Makes connected clients load a character's assets, for a script that shows another champion's effects.

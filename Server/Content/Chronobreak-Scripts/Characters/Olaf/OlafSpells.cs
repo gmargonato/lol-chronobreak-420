@@ -641,22 +641,34 @@ namespace Buffs
             BuffTextureName = "Olaf_ViciousStrikes.dds",
         };
 
+        public override void OnActivate()
+        {
+            // Life steal, spell vamp and natural regen are raised through stats in OnUpdateStats (AttackableUnit runs
+            // OnHeal after applying AddHealthType.RGEN, and natural regen bypasses TakeHeal entirely).
+            Chronobreak.GameServer.API.ApiEventManager.OnHeal.AddListener(this, owner, heal =>
+            {
+                if (heal.HealType != GameServerCore.Enums.AddHealthType.RGEN && heal.HealAmount > 0f)
+                {
+                    heal.HealAmount *= 1f + HealBonus();
+                }
+            });
+        }
+
         public override void OnUpdateStats()
         {
             IncPercentAttackSpeedMod(owner, asBonus);
             IncPercentLifeStealMod(owner, lifeSteal);
+            float healBonus = HealBonus();
+            IncPercentHPRegenMod(owner, healBonus);
+            owner.Stats.LifeSteal.IncPercentMultiplicativeBonus(healBonus);
+            owner.Stats.SpellVamp.IncPercentMultiplicativeBonus(healBonus);
         }
 
-        public override float OnHeal(float health)
+        private float HealBonus()
         {
-            if (health <= 0f)
-            {
-                return health;
-            }
             float maxHp = GetMaxHealth(owner);
             float missingPct = maxHp > 0f ? Math.Clamp(1f - owner.Stats.CurrentHealth / maxHp, 0f, 1f) * 100f : 0f;
-            float healBonus = (missingPct / Math.Max(0.1f, missingPerPct)) * 0.01f;
-            return health * (1f + healBonus);
+            return (missingPct / Math.Max(0.1f, missingPerPct)) * 0.01f;
         }
     }
 

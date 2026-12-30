@@ -56,6 +56,7 @@ public class Minions: CAIScript
     // How long a minion stays on a champion after that champion's last hit on an ally (ms).
     private const float CHAMPION_AGGRO_TIME = 3000;
     private float _championAggroEnd;
+    private float _nextCollisionScan;
 
     // The second argument is the minion itself (ObjAIBase.CallForHelp): the one to attack is the attacker.
     public override void OnCallForHelp(ObjAIBase attacker, ObjAIBase victim)
@@ -186,6 +187,12 @@ public class Minions: CAIScript
             return false;
         if (state is AIState.AI_TAUNTED or AIState.AI_FEARED or AIState.AI_FLEEING)
             return true;
+        if (!Me.IsValidTarget(y) || IsTargetIgnored(y))
+            return false;
+        if (y is Champion && Me is LaneMinion minion && !minion.CanChaseChampion(y))
+            return false;
+        if (Me.TargetUnit == y || !LastAutoAttackFinished())
+            return false;
 
         SetStateAndCloseToTarget(AIState.AI_ATTACKMOVE_ATTACKING, y);
         return false;
@@ -197,9 +204,16 @@ public class Minions: CAIScript
             return false;
         if (state is AIState.AI_TAUNTED or AIState.AI_FEARED or AIState.AI_FLEEING) 
             return true;
+        if (state != AIState.AI_ATTACKMOVESTATE || !LastAutoAttackFinished())
+            return false;
+        float now = Game.Time.GameTime;
+        if (now < _nextCollisionScan)
+            return false;
         var target = FindTargetInAcR();
         if (target != null)
             SetStateAndCloseToTarget(AIState.AI_ATTACKMOVE_ATTACKING, target);
+        else
+            _nextCollisionScan = now + 250f;
         return false;
     }
     public override void OnReachedDestinationForGoingToLastLocation()

@@ -207,7 +207,7 @@ namespace Spells
         }
     }
 
-    // ExtraSpell3
+    // ExtraSpell3 — Empowered Drunken Rage attack (AnimationName=Attack_Passive, CantCancelWhileWindingUp=1)
     public class GragasWAttack : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -216,6 +216,16 @@ namespace Spells
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
         };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile? missileNetworkID, ref HitResult hitResult)
+        {
+            if (target == null || owner is not ObjAIBase gragas)
+            {
+                return;
+            }
+            ApplyDamage(gragas, target, GetBaseAttackDamage(gragas), DamageType.DAMAGE_TYPE_PHYSICAL,
+                DamageSource.DAMAGE_SOURCE_ATTACK, 1, 0, 1, false, false, gragas);
+        }
     }
 
     // E — Body Slam (dash, collides with first enemy, AoE magic dmg + knockback + 1s stun + 3s CD refund)
@@ -616,13 +626,22 @@ namespace Buffs
             SpellEffectCreate(out handsFx, out _, "Gragas_Base_W_Buf_Hands.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 false, false, false, false, false);
+            OverrideAutoAttack(2, SpellSlotType.ExtraSlots, owner, 1, false);
         }
 
-        public override void OnDeactivate(bool expired) => SpellEffectRemove(handsFx);
+        public override void OnDeactivate(bool expired)
+        {
+            RemoveOverrideAutoAttack(owner, false);
+            SpellEffectRemove(handsFx);
+        }
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {
             if (consumed || damageSource != DamageSource.DAMAGE_SOURCE_ATTACK || target == null || owner is not ObjAIBase gragas)
+            {
+                return;
+            }
+            if (hitResult is HitResult.HIT_Dodge or HitResult.HIT_Miss)
             {
                 return;
             }
