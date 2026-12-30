@@ -365,11 +365,13 @@ public partial class GenericBot : BehaviourTree
             if (_combat.PickChampionTarget(enemiesNear) is { } victim && _reactions.Ready(victim, now))
             {
                 float margin = Estimate(victim).Margin;
-                _actions.Offer(new(BotAction.Combat, Math.Clamp(0.6f + margin * 0.4f, 0.4f, 0.98f), "favorable fight", victim,
+                // A fight worth keeping is worth more than the next camp; only a fight yet to start competes with it.
+                float least = victim == _combat.Engaged ? 0.62f : 0.4f;
+                _actions.Offer(new(BotAction.Combat, Math.Clamp(0.6f + margin * 0.4f, least, 0.98f), "favorable fight", victim,
                     BucketOverride: margin >= 0.4f ? ActionBucket.Committed : ActionBucket.Opportunity));
             }
             if (Owner.BotRole == BotRole.Jungle)
-                _actions.Offer(new(BotAction.Jungle, 0.58f, "clear or evaluate camps", Point: _jungle.CurrentCamp?.Position, BucketOverride: ActionBucket.Opportunity));
+                _actions.Offer(new(BotAction.Jungle, _jungle.Waiting ? 0.45f : 0.58f, "clear or evaluate camps", Point: _jungle.CurrentCamp?.Position, BucketOverride: ActionBucket.Opportunity));
             else
             {
                 _teamPlay.ProposeHelp(now);

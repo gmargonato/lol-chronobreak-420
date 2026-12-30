@@ -258,6 +258,9 @@ namespace Spells
     // R again while the ghost follows: order it to move or attack.
     public class MordekaiserCotGGuide : SpellScript
     {
+        // Bots: an order deals no damage of its own.
+        public override float? BotDamage(AttackableUnit target) => 0f;
+
         private float botNextOrder;
 
         public override bool? BotWantsCast(AttackableUnit target)

@@ -58,6 +58,8 @@ public partial class GenericBot
         internal enum JungleChoice { None, Farm, Wait, Recall, Gank, Invade }
         internal JungleChoice Choice { get; private set; } = JungleChoice.None;
         internal NeutralMinionCamp? ChoiceCamp { get; private set; }
+        /// <summary>No camp is up: it only walks to where the next one will be.</summary>
+        internal bool Waiting => Choice == JungleChoice.Wait;
         internal string ChoiceKey { get; private set; } = "";
         private float _nextEvaluate;
         private float _nextGankInterruptCheck;

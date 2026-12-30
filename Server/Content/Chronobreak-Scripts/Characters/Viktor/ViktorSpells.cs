@@ -421,6 +421,9 @@ namespace Spells
     // ExtraSpell8 — ViktorChaosStormGuide. Redirects the active Chaos Storm singularity.
     public class ViktorChaosStormGuide : SpellScript
     {
+        // Bots: an order deals no damage of its own.
+        public override float? BotDamage(AttackableUnit target) => 0f;
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,

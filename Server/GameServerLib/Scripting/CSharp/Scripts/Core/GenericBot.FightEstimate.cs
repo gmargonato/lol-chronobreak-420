@@ -288,7 +288,7 @@ public partial class GenericBot
         for (int slot = 0; slot < 4; slot++)
             if (Owner.Spells[slot] is { State: SpellState.READY, Level: > 0 } s && Harms(s) && s.ManaCost <= Math.Max(Owner.Stats.CurrentMana, 0f))
                 reach = Math.Max(reach, Math.Min(SpellReach(s), 1000f));
-        return gap <= reach + 250f;
+        return gap <= reach + 250f || _combat.CanFlashToFinish(target);
     }
 
     /// <summary>
@@ -306,7 +306,8 @@ public partial class GenericBot
             bool turret = EnemyTurretCovering(e.Position) is { } t && !DiveWorks(e, t, fight, now, out _);
             if (turret) continue;
             // One of several going down is no reason to die to the rest, unless the kill is almost done.
-            if (fight.Finishes && fight.Kill <= 4f && (fight.Margin > -0.05f || fight.Kill <= 1.5f && fight.Die >= fight.Kill + 1.5f))
+            // The estimate walks there; a Flash that puts it within one combo does not.
+            if (fight.Finishes && (fight.Kill <= 4f || _combat.CanFlashToFinish(e)) && (fight.Margin > -0.05f || fight.Kill <= 1.5f && fight.Die >= fight.Kill + 1.5f))
             {
                 target = e;
                 why = "finish the kill";

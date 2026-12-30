@@ -207,6 +207,9 @@ namespace Spells
     // R recast while the clone lives: order it to move or attack.
     public class HallucinateGuide : SpellScript
     {
+        // Bots: an order deals no damage of its own.
+        public override float? BotDamage(AttackableUnit target) => 0f;
+
         // Bots: the clone already fights on its own.
         public override bool? BotWantsCast(AttackableUnit target) => false;
 

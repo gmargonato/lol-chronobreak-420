@@ -101,6 +101,9 @@ namespace Spells
     // Command: Tibbers (R recast while Tibbers is alive, Annie.ini ExtraSpell1=InfernalGuardianGuide).
     public class InfernalGuardianGuide : SpellScript
     {
+        // Bots: an order deals no damage of its own.
+        public override float? BotDamage(AttackableUnit target) => 0f;
+
         // Bots: redirect Tibbers now and then. He keeps attacking on his own in between.
         private float botNextOrder;
         public override bool? BotWantsCast(AttackableUnit target)

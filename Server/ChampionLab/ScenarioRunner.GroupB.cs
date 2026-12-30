@@ -17,19 +17,23 @@ internal static partial class ScenarioRunner
     // S10: Gap-closer safety (Aatrox Q)
     // Variant A: Low HP or enemy under turret -> never leaps blindly into death.
     // Variant B: Healthy Aatrox vs open-field valid target -> casts AatroxQ cleanly.
-    private static (bool, string) RunS10(string content)
+    private static (bool, string) RunS10(string content, char part)
     {
         // Variant A: Aatrox at 22% HP near enemy under enemy turret -> must NOT cast Q.
-        var wA = Boot(content, [
-            new("Aatrox", "BLUE", "TOP", IsBot: true, Level: 6, Pos: new Vector2(2200, 11800), HpRatio: 0.22f),
-            new("Maokai", "RED", "TOP", IsBot: false, Level: 6, Pos: new Vector2(2500, 12100), HpRatio: 0.80f),
-        ]);
-        var redTop = LaneTurret.GetTurret(TeamId.TEAM_CHAOS, Lane.LANE_L, 3)!;
-        wA.Champ("Maokai").TeleportTo(redTop.Position + new Vector2(-200, 0));
-        wA.Champ("Aatrox").TeleportTo(redTop.Position + new Vector2(-650, 0));
-        wA.StepSeconds(4f);
-        bool leapedDangerously = wA.Casts.Any(c => c.Model == "Aatrox" && c.Slot == 0);
-        Console.WriteLine($"  Variant A (low HP / turret): leapedDangerously={leapedDangerously}");
+        if (part == 'A')
+        {
+            var wA = Boot(content, [
+                new("Aatrox", "BLUE", "TOP", IsBot: true, Level: 6, Pos: new Vector2(2200, 11800), HpRatio: 0.22f),
+                new("Maokai", "RED", "TOP", IsBot: false, Level: 6, Pos: new Vector2(2500, 12100), HpRatio: 0.80f),
+            ]);
+            var redTop = LaneTurret.GetTurret(TeamId.TEAM_CHAOS, Lane.LANE_L, 3)!;
+            wA.Champ("Maokai").TeleportTo(redTop.Position + new Vector2(-200, 0));
+            wA.Champ("Aatrox").TeleportTo(redTop.Position + new Vector2(-650, 0));
+            wA.StepSeconds(4f);
+            bool leapedDangerously = wA.Casts.Any(c => c.Model == "Aatrox" && c.Slot == 0);
+            Console.WriteLine($"  Variant A (low HP / turret): leapedDangerously={leapedDangerously}");
+            return (!leapedDangerously, $"leapedDangerously={leapedDangerously}");
+        }
 
         // Variant B: Healthy Aatrox vs open-field enemy in a real fight -> SHOULD cast AatroxQ.
         var mid = new Vector2(7400, 7400);
@@ -42,24 +46,28 @@ internal static partial class ScenarioRunner
         wB.PrintCasts("Aatrox");
         bool leapedOpen = wB.Casts.Any(c => c.Model == "Aatrox" && c.Slot == 0);
         Console.WriteLine($"  Variant B (open field): leapedOpen={leapedOpen}, aatroxPos=({aatroxB.Position.X:0},{aatroxB.Position.Y:0})");
-        return (!leapedDangerously && leapedOpen, $"leapedDangerously={leapedDangerously}, leapedOpen={leapedOpen}");
+        return (leapedOpen, $"leapedOpen={leapedOpen}");
     }
 
     // S11: Reserve escape (Fizz E)
     // Variant A: Light trade vs full-HP enemy -> holds E (does not spend E in light trade).
     // Variant B: Taking burst from enemy -> uses E as defensive escape-dash OR finishes lethal target.
-    private static (bool, string) RunS11(string content)
+    private static (bool, string) RunS11(string content, char part)
     {
         var mid = new Vector2(7400, 7400);
         // Variant A: Fizz vs healthy full-HP Malphite (light trade) -> should hold E.
-        var wA = Boot(content, [
-            new("Fizz", "BLUE", "MID", IsBot: true, Level: 6, Pos: mid, HpRatio: 1.0f),
-            new("Malphite", "RED", "MID", IsBot: false, Level: 6, Pos: mid + new Vector2(450, 450), HpRatio: 1.0f),
-        ]);
-        wA.StepSeconds(4f);
-        wA.PrintCasts("Fizz");
-        bool wastedEInLightTrade = wA.Casts.Any(c => c.Model == "Fizz" && c.Slot == 2 && c.Reason == "offense");
-        Console.WriteLine($"  Variant A (light trade vs 100% HP): wastedEInLightTrade={wastedEInLightTrade}");
+        if (part == 'A')
+        {
+            var wA = Boot(content, [
+                new("Fizz", "BLUE", "MID", IsBot: true, Level: 6, Pos: mid, HpRatio: 1.0f),
+                new("Malphite", "RED", "MID", IsBot: false, Level: 6, Pos: mid + new Vector2(450, 450), HpRatio: 1.0f),
+            ]);
+            wA.StepSeconds(4f);
+            wA.PrintCasts("Fizz");
+            bool wastedEInLightTrade = wA.Casts.Any(c => c.Model == "Fizz" && c.Slot == 2 && c.Reason == "offense");
+            Console.WriteLine($"  Variant A (light trade vs 100% HP): wastedEInLightTrade={wastedEInLightTrade}");
+            return (!wastedEInLightTrade, $"wastedEInLightTrade={wastedEInLightTrade}");
+        }
 
         // Variant B: Fizz takes sudden heavy burst from Annie -> uses E defensively (escape-dash)!
         var wB = Boot(content, [
@@ -74,40 +82,48 @@ internal static partial class ScenarioRunner
         wB.PrintCasts("Fizz");
         bool usedEDefensively = wB.Casts.Any(c => c.Model == "Fizz" && c.Slot == 2 && c.Reason == "defence");
         Console.WriteLine($"  Variant B (burst defence): usedEDefensively={usedEDefensively}");
-        return (!wastedEInLightTrade && usedEDefensively, $"wastedEInLightTrade={wastedEInLightTrade}, usedEDefensively={usedEDefensively}");
+        return (usedEDefensively, $"usedEDefensively={usedEDefensively}");
     }
 
     // S12: Multi-choice card (Twisted Fate W)
     // Sub-cases: (a) fight -> Gold, (b) multi-minion wave -> Red, (c) low mana -> Blue.
-    private static (bool, string) RunS12(string content)
+    private static (bool, string) RunS12(string content, char part)
     {
         var mid = new Vector2(7400, 7400);
         // (a) Fight -> Gold card
-        var wA = Boot(content, [
-            new("TwistedFate", "BLUE", "MID", IsBot: true, Level: 6, Pos: mid, ManaRatio: 0.90f),
-            new("Lux", "RED", "MID", IsBot: false, Level: 6, Pos: mid + new Vector2(400, 400), HpRatio: 0.65f),
-        ]);
-        var tfA = wA.Champ("TwistedFate");
-        bool gotGold = false;
-        wA.StepSeconds(4f, _ =>
+        if (part == 'A')
         {
-            if (tfA.Spells[1]?.SpellName == "GoldCardLock" || tfA.GetBuffsWithName("GoldCardPreAttack").Count > 0) gotGold = true;
-        });
-        Console.WriteLine($"  (a) Fight: gotGold={gotGold}, W={tfA.Spells[1]?.SpellName}");
+            var wA = Boot(content, [
+                new("TwistedFate", "BLUE", "MID", IsBot: true, Level: 6, Pos: mid, ManaRatio: 0.90f),
+                new("Lux", "RED", "MID", IsBot: false, Level: 6, Pos: mid + new Vector2(400, 400), HpRatio: 0.65f),
+            ]);
+            var tfA = wA.Champ("TwistedFate");
+            bool gotGold = false;
+            wA.StepSeconds(4f, _ =>
+            {
+                if (tfA.Spells[1]?.SpellName == "GoldCardLock" || tfA.GetBuffsWithName("GoldCardPreAttack").Count > 0) gotGold = true;
+            });
+            Console.WriteLine($"  (a) Fight: gotGold={gotGold}, W={tfA.Spells[1]?.SpellName}");
+            return (gotGold, $"Gold={gotGold}");
+        }
 
-        // (b) Multi-minion wave (no enemy champ) -> Red card
-        var wB = Boot(content, [
-            new("TwistedFate", "BLUE", "MID", IsBot: true, Level: 6, Pos: mid, ManaRatio: 0.90f),
-        ]);
-        var tfB = wB.Champ("TwistedFate");
-        wB.SpawnWave(TeamId.TEAM_CHAOS, Lane.LANE_C, mid + new Vector2(300, 300), melee: 3, ranged: 3);
-        bool gotRed = false;
-        // Only a card locked in play counts.
-        wB.StepSeconds(12f, _ =>
+        if (part == 'B')
         {
-            if (tfB.Spells[1]?.SpellName == "RedCardLock" || tfB.GetBuffsWithName("RedCardPreAttack").Count > 0) gotRed = true;
-        });
-        Console.WriteLine($"  (b) Wave clear: gotRed={gotRed}, W={tfB.Spells[1]?.SpellName}");
+            // (b) Multi-minion wave (no enemy champ) -> Red card
+            var wB = Boot(content, [
+                new("TwistedFate", "BLUE", "MID", IsBot: true, Level: 6, Pos: mid, ManaRatio: 0.90f),
+            ]);
+            var tfB = wB.Champ("TwistedFate");
+            wB.SpawnWave(TeamId.TEAM_CHAOS, Lane.LANE_C, mid + new Vector2(300, 300), melee: 3, ranged: 3);
+            bool gotRed = false;
+            // Only a card locked in play counts.
+            wB.StepSeconds(12f, _ =>
+            {
+                if (tfB.Spells[1]?.SpellName == "RedCardLock" || tfB.GetBuffsWithName("RedCardPreAttack").Count > 0) gotRed = true;
+            });
+            Console.WriteLine($"  (b) Wave clear: gotRed={gotRed}, W={tfB.Spells[1]?.SpellName}");
+            return (gotRed, $"Red={gotRed}");
+        }
 
         // (c) Low mana (<30%) -> Blue card
         var wC = Boot(content, [
@@ -122,28 +138,32 @@ internal static partial class ScenarioRunner
         });
         Console.WriteLine($"  (c) Low mana: gotBlue={gotBlue}, W={tfC.Spells[1]?.SpellName}");
 
-        return (gotGold && gotRed && gotBlue, $"Gold={gotGold}, Red={gotRed}, Blue={gotBlue}");
+        return (gotBlue, $"Blue={gotBlue}");
     }
 
     // S13: Two-phase ult (TF R1/R2)
     // (a) Taking burst (no roam) -> R1 NEVER spent as defence.
     // (b) Low-HP side-lane pick opportunity -> casts Destiny (macro) -> casts Gate (macro).
-    private static (bool, string) RunS13(string content)
+    private static (bool, string) RunS13(string content, char part)
     {
         var mid = new Vector2(7400, 7400);
         var botLane = new Vector2(10600, 2600);
         // (a) Burst in mid -> Destiny never cast as defence
-        var wA = Boot(content, [
-            new("TwistedFate", "BLUE", "MID", IsBot: true, Level: 6, Pos: mid),
-            new("Annie", "RED", "MID", IsBot: true, Level: 11, Pos: mid + new Vector2(300, 300)),
-        ]);
-        var tfA = wA.Champ("TwistedFate");
-        var annieA = wA.Champ("Annie");
-        wA.StepSeconds(0.5f);
-        tfA.TakeDamage(annieA, tfA.Stats.HealthPoints.Total * 0.35f, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, false);
-        wA.StepSeconds(3f);
-        bool r1AsDefence = wA.Casts.Any(c => c.Model == "TwistedFate" && c.Slot == 3 && c.Reason == "defence");
-        Console.WriteLine($"  (a) Burst defence: r1AsDefence={r1AsDefence}");
+        if (part == 'A')
+        {
+            var wA = Boot(content, [
+                new("TwistedFate", "BLUE", "MID", IsBot: true, Level: 6, Pos: mid),
+                new("Annie", "RED", "MID", IsBot: true, Level: 11, Pos: mid + new Vector2(300, 300)),
+            ]);
+            var tfA = wA.Champ("TwistedFate");
+            var annieA = wA.Champ("Annie");
+            wA.StepSeconds(0.5f);
+            tfA.TakeDamage(annieA, tfA.Stats.HealthPoints.Total * 0.35f, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, false);
+            wA.StepSeconds(3f);
+            bool r1AsDefence = wA.Casts.Any(c => c.Model == "TwistedFate" && c.Slot == 3 && c.Reason == "defence");
+            Console.WriteLine($"  (a) Burst defence: r1AsDefence={r1AsDefence}");
+            return (!r1AsDefence, $"r1AsDefence={r1AsDefence}");
+        }
 
         // (b) Pick opportunity in bot lane (~4800u away, enemy ADC 35% HP, allied ADC near)
         var wB = Boot(content, [
@@ -159,7 +179,7 @@ internal static partial class ScenarioRunner
         bool castDestiny = wB.Casts.Any(c => c.Model == "TwistedFate" && c.Spell == "Destiny" && c.Reason == "macro");
         bool castGate = wB.Casts.Any(c => c.Model == "TwistedFate" && c.Spell == "Gate" && c.Reason == "macro");
         Console.WriteLine($"  (b) Roam pick: castDestiny={castDestiny}, castGate={castGate}, distToBot={startDistToBot:0}->{endDistToBot:0}");
-        return (!r1AsDefence && castDestiny && castGate, $"r1AsDefence={r1AsDefence}, destiny={castDestiny}, gate={castGate}, dist={startDistToBot:0}->{endDistToBot:0}");
+        return (castDestiny && castGate, $"destiny={castDestiny}, gate={castGate}, dist={startDistToBot:0}->{endDistToBot:0}");
     }
 
     // S14: Positive regression (Lee Sin) -- Q1->Q2 rate, skirmish survival & damage.

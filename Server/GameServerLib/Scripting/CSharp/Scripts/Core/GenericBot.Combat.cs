@@ -29,10 +29,16 @@ public partial class GenericBot
 
         #region Fighting
 
+        private Champion? _engaged;
+        private float _engagedAt;
+
+        /// <summary>Whoever it fought a moment ago. The attack target alone will not do: every cast clears it.</summary>
+        internal Champion? Engaged => _engaged is { Stats.IsDead: false } && GameSeconds - _engagedAt < 1f ? _engaged : null;
+
         internal Champion? PickChampionTarget(List<Champion> enemiesNear)
         {
             // Whoever it already fights is kept down to a lower margin than a fight it has yet to start.
-            Champion? sticky = bot.Owner.TargetUnit as Champion;
+            Champion? sticky = bot.Owner.TargetUnit as Champion ?? Engaged;
             float maxChase = bot.Owner.GetTotalAttackRange() + bot.Style.ChaseReach + 350f;
             foreach (var target in enemiesNear
                 .Select(c => (Champ: c, Score: bot.ScoreTargetUnified(c, sticky, maxChase, bot.EnemyTurretCovering(c.Position) is { } t && !bot.TurretIsTanked(t))))
@@ -57,6 +63,8 @@ public partial class GenericBot
         {
             bot._mode = Mode.Fight;
             bot.NoteFight(target, GameSeconds);
+            _engaged = target;
+            _engagedAt = GameSeconds;
 
             // Mid-channel: keep channelling (or cancel) instead of issuing any other order.
             if (TickChannel())
@@ -489,7 +497,8 @@ public partial class GenericBot
                     continue; // these are cast in the normal fight loop already
                 }
                 var ally = BestAllyForBuff(SpellReach(spell));
-                if (ally is null || Hints(spell)?.BotWantsCast(ally) == false)
+                if (ally is null || Hints(spell)?.BotWantsCast(ally) == false
+                    || SafeIntent(spell).HasFlag(BotIntent.Shield) && !Threatened(ally))
                 {
                     continue;
                 }
@@ -522,6 +531,10 @@ public partial class GenericBot
         }
 
         /// <summary>The nearby ally most worth buffing: one fighting, else the lowest-health one, else self.</summary>
+        /// <summary>Somebody is hitting this unit or about to: a shield put up before that has run out when it is needed.</summary>
+        private bool Threatened(AttackableUnit ally) => TestUnitUnderAttack(ally)
+            || bot.EnemyChampions(1200f).Any(e => e.TargetUnit == ally || ally == bot.Owner && IsCastingAtUs(e));
+
         private AttackableUnit? BestAllyForBuff(float range)
         {
             var allies = bot.Units(bot.Owner.Position, Math.Max(range, 300), enemies: false).OfType<Champion>().ToList();
@@ -804,9 +817,24 @@ public partial class GenericBot
         /// <summary>
         /// Flash forward for a kill that is just out of reach, or to land the ultimate that opens a clearly won team fight.
         /// </summary>
+        /// <summary>A target out of reach that Flash puts within reach of enough damage to die.</summary>
+        internal bool CanFlashToFinish(Champion target) => FlashSpotFor(target, out bool finish,
+            3f * Math.Max(0f, bot.Owner.Stats.MoveSpeed.Total - target.Stats.MoveSpeed.Total)) is not null && finish;
+
         private bool TryFlashFor(Champion target)
         {
-            if (!bot.SummonerReady("SummonerFlash") || HealthRatio(bot.Owner) < 0.25f) return false;
+            if (FlashSpotFor(target, out bool finish) is not { } landing || !FlashTo(landing, finish ? "finish" : "engage")) return false;
+            // The path from before the Flash leads back to where it was going.
+            bot.SetUnitAIAttackTarget(target);
+            bot.IssueAttackOrder();
+            return true;
+        }
+
+        /// <param name="gain">Ground a chase may still win before the Flash; 0 to flash now.</param>
+        private Vector2? FlashSpotFor(Champion target, out bool finish, float gain = 0f)
+        {
+            finish = false;
+            if (!bot.SummonerReady("SummonerFlash") || HealthRatio(bot.Owner) < 0.25f) return null;
             float gap = Vector2.Distance(target.Position, bot.Owner.Position) - target.CollisionRadius - bot.Owner.CollisionRadius;
             var fight = bot.Estimate(target);
             float reach = bot.Owner.GetTotalAttackRange();
@@ -816,21 +844,26 @@ public partial class GenericBot
             {
                 if (bot.Owner.Spells[slot] is not { Level: > 0 } s || !TestCanCastSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot) || !Harms(s)) continue;
                 float r = SpellReach(s);
-                if (gap <= r) return false; // no need
-                now += AbilityDamage(bot.Owner, s, slot, target);
+                float damage = AbilityDamage(bot.Owner, s, slot, target);
+                if (damage <= 0f && !SafeIntent(s).HasFlag(BotIntent.HardCC)) continue; // the order to a pet, a second press: nothing that lands
+                if (gap <= r) return null; // no need
+                // 400 of Flash, less what they run until we act again.
+                if (gap <= r + 400f - 0.4f * target.Stats.MoveSpeed.Total + gain) now += damage;
                 if (slot == 3 && gap <= r + 350f && (SafeIntent(s) & (BotIntent.HardCC | BotIntent.Engage)) == (BotIntent.HardCC | BotIntent.Engage)) opener = true;
             }
-            if (gap <= reach + 60f || gap > reach + 420f) return false;
-            bool running = target.TargetUnit != bot.Owner && target.Stats.MoveSpeed.Total >= bot.Owner.Stats.MoveSpeed.Total - 20f;
-            bool finish = running && now * 0.9f >= target.Stats.CurrentHealth && fight.Margin > 0f;
+            if (gap <= reach + 60f || gap > reach + 420f + gain) return null;
+            // Running, and not caught on foot within two seconds.
+            bool running = target.TargetUnit != bot.Owner
+                && gap - reach > 2f * (bot.Owner.Stats.MoveSpeed.Total - target.Stats.MoveSpeed.Total);
+            finish = running && now * 0.9f >= target.Stats.CurrentHealth && fight.Margin > 0f;
             bool start = opener && fight.Margin >= 0.35f && fight.Confidence >= 0.8f
                 && bot.Units(bot.Owner.Position, 1000f, enemies: false).OfType<Champion>().Count() >= 2
                 && bot.Units(target.Position, 450f, enemies: true).OfType<Champion>().Count() >= 2;
-            if (!finish && !start) return false;
+            if (!finish && !start) return null;
             var landing = bot.Owner.Position + Vector2.Normalize(target.Position - bot.Owner.Position) * 400f;
             if (!Game.Map.NavigationGrid.IsWalkable(landing, bot.Owner.PathfindingRadius)
-                || bot.InEnemyTurretRange(landing, 50f) && !(finish && bot.EnemyTurretCovering(target.Position) is { } t && bot.DiveWorks(target, t, fight, GameSeconds, out _))) return false;
-            return FlashTo(landing, finish ? "finish" : "engage");
+                || bot.InEnemyTurretRange(landing, 50f) && !(finish && bot.EnemyTurretCovering(target.Position) is { } t && bot.DiveWorks(target, t, fight, GameSeconds, out _))) return null;
+            return landing;
         }
 
         internal bool FlashTo(Vector2 where, string reason)

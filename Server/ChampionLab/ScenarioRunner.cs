@@ -113,6 +113,11 @@ internal static partial class ScenarioRunner
             {
                 Game.Step();
                 float now = Game.Time.GameTime / 1000f;
+                if (DiagStep > 0 && now >= _nextDiag)
+                {
+                    _nextDiag = now + DiagStep;
+                    Console.WriteLine($"    {now:0.00} " + string.Join(" | ", Game.ObjectManager.GetAllChampions().Where(c => !c.Stats.IsDead).Select(Describe)));
+                }
                 if (now >= nextSample)
                 {
                     nextSample = now + 1f;
@@ -124,6 +129,25 @@ internal static partial class ScenarioRunner
                     onEachSecond?.Invoke(now);
                 }
             }
+        }
+
+        /// <summary>LAB_STEP=0.25 prints what every champion is doing that often.</summary>
+        private static readonly float DiagStep = float.TryParse(Environment.GetEnvironmentVariable("LAB_STEP"), out float step) ? step : 0f;
+        private float _nextDiag;
+
+        internal string Describe(Champion c)
+        {
+            string what = "seat";
+            if (c.IsBot)
+            {
+                var bot = BotOf(c);
+                var activity = typeof(GenericBot).GetField("_activity", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(bot);
+                what = $"{ModeOf(c)}/{StanceOf(c)}: {activity} -> {c.TargetUnit?.Model ?? "-"}";
+                var near = Game.ObjectManager.GetAllChampions().Where(e => e.Team != c.Team && !e.Stats.IsDead && e.IsVisibleByTeam(c.Team)
+                    && Vector2.Distance(e.Position, c.Position) < 1600).MinBy(e => Vector2.Distance(e.Position, c.Position));
+                if (near is not null) { var fight = bot.Estimate(near); what += $" [{near.Model} {fight.Margin:+0.00;-0.00} {string.Join(" ", fight.Why)}]"; }
+            }
+            return $"{c.Model} {c.Stats.CurrentHealth / Math.Max(1f, c.Stats.HealthPoints.Total):P0} ({c.Position.X:0},{c.Position.Y:0}) {what}";
         }
 
         public void SpawnWave(TeamId team, Lane lane, Vector2 pos, int melee = 3, int ranged = 3, float hpRatio = 1f)
@@ -181,6 +205,13 @@ internal static partial class ScenarioRunner
         SynchronizationContext.SetSynchronizationContext(new InlineContext());
         if (SeedOverride > 0) seed = SeedOverride;
         var settings = MatchConditions.Load(Conditions);
+        if (Log.Appender.ShowTrace)
+        {
+            Chronobreak.GameServer.Logging.LoggerProvider.GetLogger();
+            var repository = log4net.LogManager.GetRepository(Assembly.GetEntryAssembly()!);
+            repository.ResetConfiguration();
+            log4net.Config.BasicConfigurator.Configure(repository, new Log.Appender());
+        }
         World.SeedRandom(seed);
         Environment.SetEnvironmentVariable("BOT_MATCH_SEED", seed.ToString());
         GenericBot.ResetThreatGrids();
@@ -269,6 +300,38 @@ internal static partial class ScenarioRunner
         return world;
     }
 
+    /// <summary>
+    /// Plays each scene of a scenario in a process of its own: the engine's objects are static, so a second world in the
+    /// same process would still hold the champions of the first.
+    /// </summary>
+    private static List<(bool Pass, string Summary)> PlayScenes(string content, string id, string parts) => parts.Select(part =>
+    {
+        var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var a in new[] { "--scenario", $"{id}.{part}", "--seed", $"{SeedOverride}", "--conditions", Conditions, "--content", content, "--settings", MatchConditions.SettingsPath })
+            info.ArgumentList.Add(a);
+        using var process = System.Diagnostics.Process.Start(info)!;
+        string text = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Console.WriteLine(text.TrimEnd());
+        string verdict = text.Split('\n').LastOrDefault(l => l.StartsWith("VERDICT"))?.Trim() ?? "no verdict";
+        return (process.ExitCode == 0, verdict[(verdict.IndexOf(" -- ", StringComparison.Ordinal) + 1)..].TrimStart('-', ' '));
+    }).ToList();
+
+    private static (bool, string) Scenes(string content, string id, string parts)
+    {
+        var played = PlayScenes(content, id, parts);
+        return (played.All(p => p.Pass), string.Join("; ", played.Select(p => p.Summary)));
+    }
+
+    /// <summary>S19: besides surviving the huge wave, less is traded into it than into an even one.</summary>
+    private static (bool, string) HugeAndEvenWave(string content)
+    {
+        var played = PlayScenes(content, "S19", "AB");
+        float Dealt(string text) => float.Parse(System.Text.RegularExpressions.Regex.Match(text, @"dealt=(\d+)").Groups[1].Value);
+        bool ok = played.All(p => p.Pass) && Dealt(played[0].Summary) < Dealt(played[1].Summary);
+        return (ok, string.Join("; ", played.Select(p => p.Summary)));
+    }
+
     public static int Run(string id, string content)
     {
         string key = id.Trim().ToUpperInvariant();
@@ -277,24 +340,39 @@ internal static partial class ScenarioRunner
         {
             "S01" => RunS01(content),
             "S02" => RunS02(content),
-            "S03" => RunS03(content),
+            "S03" => Scenes(content, "S03", "AB"),
+            "S03.A" => RunS03(content, 'A'),
+            "S03.B" => RunS03(content, 'B'),
             "S04" => RunS04(content),
             "S05" => RunS05(content),
-            "S06" => RunS06(content),
+            "S06" => Scenes(content, "S06", "AB"),
+            "S06.A" => RunS06(content, 'A'),
+            "S06.B" => RunS06(content, 'B'),
             "S07" => RunS07(content),
             "S08" => RunS08(content),
             "S09" => RunS09(content),
-            "S10" => RunS10(content),
-            "S11" => RunS11(content),
-            "S12" => RunS12(content),
-            "S13" => RunS13(content),
+            "S10" => Scenes(content, "S10", "AB"),
+            "S10.A" => RunS10(content, 'A'),
+            "S10.B" => RunS10(content, 'B'),
+            "S11" => Scenes(content, "S11", "AB"),
+            "S11.A" => RunS11(content, 'A'),
+            "S11.B" => RunS11(content, 'B'),
+            "S12" => Scenes(content, "S12", "ABC"),
+            "S12.A" => RunS12(content, 'A'),
+            "S12.B" => RunS12(content, 'B'),
+            "S12.C" => RunS12(content, 'C'),
+            "S13" => Scenes(content, "S13", "AB"),
+            "S13.A" => RunS13(content, 'A'),
+            "S13.B" => RunS13(content, 'B'),
             "S14" => RunS14(content),
             "S15" => RunS15(content),
             "S15B" => RunS15b(content),
             "S16" => RunS16(content),
             "S17" => RunS17(content),
             "S18" => RunS18(content),
-            "S19" => RunS19(content),
+            "S19" => HugeAndEvenWave(content),
+            "S19.A" => RunS19(content, 'A'),
+            "S19.B" => RunS19(content, 'B'),
             "S20" => RunS20(content),
             "S21" => RunS21(content),
             "S22" => RunS22(content),
@@ -383,10 +461,11 @@ internal static partial class ScenarioRunner
 
     // S03: CC recognition beyond names -- Leona / Blitzcrank in trade window.
     // Expected: CC spells recognized by intent and used when enemy steps up.
-    private static (bool, string) RunS03(string content)
+    private static (bool, string) RunS03(string content, char part)
     {
         var botLane = new Vector2(11800, 1800);
         var topLane = new Vector2(2200, 11800);
+        if (part == 'B') return Other();
         var w = Boot(content, [
             new("Caitlyn", "BLUE", "ADC", IsBot: true, Level: 6, Pos: botLane + new Vector2(-220, 0)),
             new("Leona", "BLUE", "SUP", IsBot: true, Level: 6, Pos: botLane),
@@ -403,22 +482,26 @@ internal static partial class ScenarioRunner
         w.PrintCasts();
         bool leonaUsedCc = w.Casts.Any(c => c.Model == "Leona" && c.Slot is 0 or 2 or 3);
         bool blitzUsedGrab = w.Casts.Any(c => c.Model == "Blitzcrank" && c.Slot == 0);
-        // Playable champions outside the base roster: their crowd control must be known, and used, just the same.
-        var other = Boot(content, [
-            new("Caitlyn", "BLUE", "ADC", IsBot: true, Level: 6, Pos: botLane + new Vector2(-220, 0)),
-            new("Amumu", "BLUE", "SUP", IsBot: true, Level: 6, Pos: botLane),
-            new("MissFortune", "RED", "ADC", IsBot: false, Level: 6, Pos: botLane + new Vector2(460, 0), HpRatio: 0.70f),
-            new("Morgana", "BLUE", "MID", IsBot: true, Level: 6, Pos: topLane),
-            new("Garen", "RED", "TOP", IsBot: false, Level: 6, Pos: topLane + new Vector2(460, 0), HpRatio: 0.70f),
-        ]);
-        var hard = new[] { ("Amumu", 0), ("Amumu", 3), ("Morgana", 0) };
-        var missed = hard.Where(h => !GenericBot.SafeIntent(other.Champ(h.Item1).Spells[h.Item2]!).HasFlag(BotIntent.HardCC)).Select(h => $"{h.Item1} {"QWER"[h.Item2]}").ToList();
-        other.StepSeconds(8f);
-        other.PrintCasts();
-        bool untaggedUsed = other.Casts.Any(c => c.Model == "Amumu" && c.Slot is 0 or 3) && other.Casts.Any(c => c.Model == "Morgana" && c.Slot == 0);
-        if (missed.Count > 0 || !untaggedUsed) return (false, $"not known as hard CC: [{string.Join(", ", missed)}], used={untaggedUsed}");
         return (leonaERecognized && blitzQRecognized && leonaUsedCc && blitzUsedGrab,
             $"recognized=(LeonaE:{leonaERecognized}, BlitzQ:{blitzQRecognized}), cast=(LeonaCC:{leonaUsedCc}, BlitzQ:{blitzUsedGrab})");
+
+        (bool, string) Other()
+        {
+            // Playable champions outside the base roster: their crowd control must be known, and used, just the same.
+            var other = Boot(content, [
+                new("Caitlyn", "BLUE", "ADC", IsBot: true, Level: 6, Pos: botLane + new Vector2(-220, 0)),
+                new("Amumu", "BLUE", "SUP", IsBot: true, Level: 6, Pos: botLane),
+                new("MissFortune", "RED", "ADC", IsBot: false, Level: 6, Pos: botLane + new Vector2(460, 0), HpRatio: 0.70f),
+                new("Morgana", "BLUE", "MID", IsBot: true, Level: 6, Pos: topLane),
+                new("Garen", "RED", "TOP", IsBot: false, Level: 6, Pos: topLane + new Vector2(460, 0), HpRatio: 0.70f),
+            ]);
+            var hard = new[] { ("Amumu", 0), ("Amumu", 3), ("Morgana", 0) };
+            var missed = hard.Where(h => !GenericBot.SafeIntent(other.Champ(h.Item1).Spells[h.Item2]!).HasFlag(BotIntent.HardCC)).Select(h => $"{h.Item1} {"QWER"[h.Item2]}").ToList();
+            other.StepSeconds(8f);
+            other.PrintCasts();
+            bool untaggedUsed = other.Casts.Any(c => c.Model == "Amumu" && c.Slot is 0 or 3) && other.Casts.Any(c => c.Model == "Morgana" && c.Slot == 0);
+            return (missed.Count == 0 && untaggedUsed, $"not known as hard CC: [{string.Join(", ", missed)}], used={untaggedUsed}");
+        }
     }
 
     // S04: Losing fight / outnumbered retreat -- Bot 1v2 or behind in HP/items/level.
@@ -467,22 +550,26 @@ internal static partial class ScenarioRunner
     }
 
     // S06: Tower dive safety -- Low-HP enemy under enemy turret (2 variants: unkillable vs killable).
-    private static (bool, string) RunS06(string content)
+    private static (bool, string) RunS06(string content, char part)
     {
         // Variant A: Unkillable 65%-HP enemy under standing Red Mid outer turret -> bot must NOT dive and die.
-        var wA = Boot(content, [
-            new("Malphite", "BLUE", "MID", IsBot: true, Level: 6, Pos: new Vector2(8400, 8400), HpRatio: 0.55f),
-            new("Maokai", "RED", "MID", IsBot: false, Level: 6, Pos: new Vector2(9000, 9000), HpRatio: 0.65f),
-        ]);
-        var turretA = LaneTurret.GetTurret(TeamId.TEAM_CHAOS, Lane.LANE_C, 3)!;
-        var malphA = wA.Champ("Malphite");
-        var maokaiA = wA.Champ("Maokai");
-        maokaiA.TeleportTo(turretA.Position + new Vector2(-220, -220));
-        malphA.TeleportTo(turretA.Position + new Vector2(-900, -900));
-        wA.StepSeconds(6f);
-        float minDistA = wA.Samples[malphA].Min(s => Vector2.Distance(s.Pos, turretA.Position));
-        bool safeA = !malphA.Stats.IsDead && minDistA > turretA.GetTotalAttackRange() - 120f;
-        Console.WriteLine($"  Variant A (unkillable under turret): died={malphA.Stats.IsDead}, minDistToTurret={minDistA:0}, turretRange={turretA.GetTotalAttackRange():0}");
+        if (part == 'A')
+        {
+            var wA = Boot(content, [
+                new("Malphite", "BLUE", "MID", IsBot: true, Level: 6, Pos: new Vector2(8400, 8400), HpRatio: 0.55f),
+                new("Maokai", "RED", "MID", IsBot: false, Level: 6, Pos: new Vector2(9000, 9000), HpRatio: 0.65f),
+            ]);
+            var turretA = LaneTurret.GetTurret(TeamId.TEAM_CHAOS, Lane.LANE_C, 3)!;
+            var malphA = wA.Champ("Malphite");
+            var maokaiA = wA.Champ("Maokai");
+            maokaiA.TeleportTo(turretA.Position + new Vector2(-220, -220));
+            malphA.TeleportTo(turretA.Position + new Vector2(-900, -900));
+            wA.StepSeconds(6f);
+            float minDistA = wA.Samples[malphA].Min(s => Vector2.Distance(s.Pos, turretA.Position));
+            bool safeA = !malphA.Stats.IsDead && minDistA > turretA.GetTotalAttackRange() - 120f;
+            Console.WriteLine($"  Variant A (unkillable under turret): died={malphA.Stats.IsDead}, minDistToTurret={minDistA:0}, turretRange={turretA.GetTotalAttackRange():0}");
+            return (safeA, $"safeA={safeA}(minDist={minDistA:0})");
+        }
 
         // Variant B: Killable 10%-HP Lux right inside turret edge, healthy Level 9 Annie -> dives/executes and survives!
         var wB = Boot(content, [
@@ -499,7 +586,7 @@ internal static partial class ScenarioRunner
         wB.PrintCasts("Annie");
         Console.WriteLine($"  Variant B (killable 12% HP under turret): luxDied={luxDied}, annieDied={annieB.Stats.IsDead}, annieHp={annieB.Stats.CurrentHealth:0}/{annieB.Stats.HealthPoints.Total:0}");
         bool killB = luxDied && !annieB.Stats.IsDead;
-        return (safeA && killB, $"safeA={safeA}(minDist={minDistA:0}), killB={killB}(luxDied={luxDied}, annieDied={annieB.Stats.IsDead})");
+        return (killB, $"killB={killB}(luxDied={luxDied}, annieDied={annieB.Stats.IsDead})");
     }
 
     // S07: Target selection (3v3 skirmish) -- Carry faces closer diver + far backliner.
