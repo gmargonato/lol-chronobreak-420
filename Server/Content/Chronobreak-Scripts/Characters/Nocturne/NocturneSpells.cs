@@ -257,6 +257,8 @@ namespace Spells
 
             AddBuff(owner, owner, new Buffs.NocturneParanoia(cooldown), 1, 1, 4f,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            AddBuff(owner, owner, new Buffs.NocturneParanoiaParticle(), 1, 1, 4f,
+                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
     }
 
@@ -454,7 +456,8 @@ namespace Buffs
         private float lastTick;
         private float leash;
         private bool broken;
-        private EffectEmitter beam;
+        // Everything the tether shows: a beam from each hand, and the marks on the victim.
+        private readonly List<EffectEmitter> effects = new();
 
         public NocturneUnspeakableHorror(float tickDamage = 12.5f, float fearDuration = 1f)
         {
@@ -464,7 +467,6 @@ namespace Buffs
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "NocturneUnspeakableHorror_tar.troy" },
             BuffName = "NocturneUnspeakableHorror",
             BuffTextureName = "Nocturne_UnspeakableHorror.dds",
         };
@@ -474,10 +476,19 @@ namespace Buffs
             lastTick = GetTime();
             // 465 range leash, or a little past where the tether was taken when cast from the edge of its range.
             leash = Math.Max(465f, DistanceBetweenObjects(attacker, owner) + 40f);
-            SpellEffectCreate(out beam, out _, "NocturneUnspeakableHorror_beam.troy", default, GetTeamID_CS(attacker), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, default, false, attacker, default, default, owner, default, default, false);
+            Show("NocturneUnspeakableHorror_beam.troy", attacker, "L_hand", "spine");
+            Show("NocturneUnspeakableHorror_beam.troy", attacker, "R_hand", "spine");
+            Show("NocturneUnspeakableHorror_tar.troy", owner, "head", "");
+            Show("NocturneUnspeakableHorror_counter.troy", owner, "", "");
             ApplyDamage(attacker, owner, tickDamage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_PERIODIC,
                 1, 0, 0, false, false, attacker);
+        }
+
+        private void Show(string effect, AttackableUnit from, string fromBone, string toBone)
+        {
+            SpellEffectCreate(out var shown, out _, effect, default, GetTeamID_CS(attacker), 10, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, from, fromBone, default, owner, toBone, default, false);
+            effects.Add(shown);
         }
 
         public override void OnUpdateActions()
@@ -500,7 +511,7 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
-            if (beam != null) SpellEffectRemove(beam);
+            effects.ForEach(SpellEffectRemove);
             if (expired && !broken && attacker != null && !attacker.Stats.IsDead && !owner.Stats.IsDead)
             {
                 BreakSpellShields(owner);
@@ -514,7 +525,8 @@ namespace Buffs
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "NocturneUnspeakableHorror_fear.troy" },
+            AutoBuffActivateEffect = new[] { "NocturneUnspeakableHorror_fear.troy", "Global_Fear.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "root", "head" },
             BuffName = "NocturneUnspeakableHorrorFear",
             BuffTextureName = "Nocturne_UnspeakableHorror.dds",
             PopupMessage = new[] { "game_floatingtext_Feared" },
@@ -541,7 +553,6 @@ namespace Buffs
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "NocturneParanoiaFoe.troy" },
             BuffName = "NocturneParanoiaTarget",
             BuffTextureName = "Nocturne_Paranoia.dds",
         };
@@ -549,6 +560,86 @@ namespace Buffs
         public override void OnActivate() => SetNearSight(owner, true);
         public override void OnUpdateStats() => SetNearSight(owner, true);
         public override void OnDeactivate(bool expired) => SetNearSight(owner, false);
+    }
+
+    /// <summary>
+    /// What everybody sees and hears of Paranoia for its 4 seconds, also after the dash: the dark screen, the
+    /// sounds of each side, and for Nocturne the blades over the enemies in reach.
+    /// </summary>
+    public class NocturneParanoiaParticle : BuffScript
+    {
+        private readonly List<EffectEmitter> loops = new();
+        private readonly Dictionary<Champion, EffectEmitter> blades = new();
+
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            PersistsThroughDeath = true,
+            NonDispellable = true,
+        };
+
+        public override void OnActivate()
+        {
+            TeamId team = GetTeamID_CS(owner);
+            string side = team == TeamId.TEAM_ORDER ? "Order" : "Chaos";
+            FadeInColorFadeEffect(0, 0, 75, 1, 0.3f, team);
+            FadeInColorFadeEffect(75, 0, 0, 1, 0.3f, GetEnemyTeam(team));
+            foreach (Champion champion in GetChampions(TeamId.TEAM_UNKNOWN, default, true))
+            {
+                string who = GetTeamID_CS(champion) == team ? "Friend" : "Foe";
+                Hear(champion, $"NocturneParanoiaStart{side}{who}.troy");
+                loops.Add(Hear(champion, $"NocturneParanoia{who}.troy"));
+            }
+            ShowBlades();
+        }
+
+        /// <summary>A sound only this champion's player hears.</summary>
+        private EffectEmitter Hear(Champion champion, string effect)
+        {
+            SpellEffectCreate(out var sound, out _, effect, default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN,
+                default, champion, true, champion, "root", default, champion, default, default, false, default, default, false);
+            return sound;
+        }
+
+        private void ShowBlades()
+        {
+            var r = ((ObjAIBase)owner).Spells.R;
+            float reach = r.Data.Effect2Amount[Math.Clamp(r.Level, 1, 3)];
+            foreach (Champion enemy in GetChampions(GetEnemyTeam(GetTeamID_CS(owner)), default, true))
+            {
+                bool inReach = !enemy.Stats.IsDead && DistanceBetweenObjects(owner, enemy) <= reach;
+                if (inReach && !blades.ContainsKey(enemy))
+                {
+                    SpellEffectCreate(out var blade, out _, "NocturneParanoiaTargeting.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                        TeamId.TEAM_UNKNOWN, default, owner, true, enemy, default, default, enemy, default, default,
+                        false, default, default, false);
+                    blades[enemy] = blade;
+                }
+                else if (!inReach && blades.Remove(enemy, out var blade))
+                {
+                    SpellEffectRemove(blade);
+                }
+            }
+        }
+
+        public override void OnUpdateActions() => ShowBlades();
+
+        public override void OnDeactivate(bool expired)
+        {
+            FadeOutColorFadeEffect(1, TeamId.TEAM_UNKNOWN);
+            loops.ForEach(SpellEffectRemove);
+            foreach (var blade in blades.Values)
+            {
+                SpellEffectRemove(blade);
+            }
+            // Another Nocturne may still hold the dark.
+            foreach (Champion other in GetChampions(TeamId.TEAM_UNKNOWN, nameof(NocturneParanoiaParticle), true))
+            {
+                if (other != owner)
+                {
+                    FadeInColorFadeEffect(75, 0, 0, 1, 0.3f, GetEnemyTeam(GetTeamID_CS(other)));
+                }
+            }
+        }
     }
 
     public class NocturneParanoia : BuffScript
@@ -560,7 +651,6 @@ namespace Buffs
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "NocturneParanoiaFriend.troy" },
             BuffName = "NocturneParanoia",
             BuffTextureName = "Nocturne_Paranoia.dds",
         };

@@ -195,7 +195,6 @@ namespace Buffs
     public class RapidFire : BuffScript
     {
         private readonly float bonusAs;
-        private EffectEmitter? fx;
 
         public RapidFire(float bonusAs = 0.3f)
         {
@@ -204,23 +203,10 @@ namespace Buffs
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
+            // The client shows RapidFire_buf on her weapon by itself.
             BuffName = "RapidFire",
             BuffTextureName = "Tristana_RapidFire.dds",
         };
-
-        public override void OnActivate()
-        {
-            SpellEffectCreate(out fx, out _, "RapidFire_buf.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
-        }
-
-        public override void OnDeactivate(bool expired)
-        {
-            if (fx != null)
-            {
-                SpellEffectRemove(fx);
-            }
-        }
 
         public override void OnUpdateStats()
         {
@@ -246,20 +232,41 @@ namespace Buffs
             BuffTextureName = "Tristana_RocketJump.dds",
         };
 
-        public override void OnMoveSuccess() => Land();
+        // The jump replaces the pose of the cast.
+        public override void OnActivate() => owner.PlayAnimation("Spell2", 0, speedScale: 1, flags: AnimationFlags.Lock);
 
-        public override void OnMoveEnd() => Land();
+        // The landing waits for OnDeactivate: effects created before it end together with this buff.
+        public override void OnDeactivate(bool expired)
+        {
+            owner.StopAnimation("Spell2", fade: true);
+            if (landed)
+            {
+                Land();
+            }
+        }
+
+        public override void OnMoveSuccess() => EndJump();
+
+        public override void OnMoveEnd() => EndJump();
+
+        private void EndJump()
+        {
+            if (!landed)
+            {
+                landed = true;
+                SpellBuffRemoveCurrent(owner);
+            }
+        }
 
         private void Land()
         {
-            if (landed || owner is not ObjAIBase tristana)
+            if (owner is not ObjAIBase tristana)
             {
                 return;
             }
-            landed = true;
 
             SpellEffectCreate(out _, out _, "tristana_rocketJump_land.troy", default, GetTeamID_CS(tristana), 270, 0,
-                TeamId.TEAM_UNKNOWN, default, tristana, false, tristana, default, default, tristana, default, default, true, false, false, false, false);
+                TeamId.TEAM_UNKNOWN, default, tristana, false, default, default, tristana.Position3D, default, default, tristana.Position3D, true, false, false, false, false);
 
             foreach (AttackableUnit unit in GetUnitsInArea(tristana, tristana.Position3D, 270f, Spells.TristanaKit.Enemies, default, true))
             {
@@ -274,8 +281,6 @@ namespace Buffs
                 SpellEffectCreate(out _, out _, "tristana_rocketJump_unit_tar.troy", default, GetTeamID_CS(tristana), 10, 0,
                     TeamId.TEAM_UNKNOWN, default, tristana, false, unit, default, default, unit, default, default, true, false, false, false, false);
             }
-
-            SpellBuffRemoveCurrent(owner);
         }
     }
 
@@ -338,6 +343,8 @@ namespace Buffs
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
+            AutoBuffActivateAttachBoneName = new[] { "head" },
+            AutoBuffActivateEffect = new[] { "ExplosiveShot_buf.troy" },
             BuffName = "Internal_50MS",
             BuffTextureName = "Tristana_ExplosiveShot.dds",
         };

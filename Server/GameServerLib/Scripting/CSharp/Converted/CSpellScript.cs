@@ -63,6 +63,10 @@ public class CSpellScript : CInstance, ISpellScript, IBotSpellHints
     {
         return true;
     }
+    public virtual bool ShouldConsumeAmmo()
+    {
+        return true;
+    }
     public virtual void SelfExecute() { }
     public virtual void TargetExecute(AttackableUnit target, SpellMissile? missileNetworkID,
         ref HitResult hitResult)
@@ -80,7 +84,7 @@ public class CSpellScript : CInstance, ISpellScript, IBotSpellHints
     public virtual void ChannelingUpdateActions() { }
     public virtual void UpdateTooltip(int spellSlot) { }
 
-    public void OnActivate()
+    public virtual void OnActivate()
     {
     }
 

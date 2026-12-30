@@ -18,23 +18,10 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
-        public override bool CanCast() => VelkozPackage.WCharges(owner) >= 1 && GetCanCast(owner);
+        public override bool CanCast() => GetCanCast(owner);
 
         public override void SelfExecute()
         {
-            if (VelkozPackage.WCharges(owner) < 1)
-            {
-                return;
-            }
-
-            SpellBuffRemove(owner, nameof(Buffs.VelkozW), owner, 0);
-            if (VelkozPackage.WCharges(owner) < VelkozPackage.WMaxAmmo
-                && GetBuffCountFromAll(owner, nameof(Buffs.VelkozWRecharge)) == 0)
-            {
-                AddBuff(owner, owner, new Buffs.VelkozWRecharge(), 1, 1, VelkozPackage.WRechargeSeconds(owner),
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
-            }
-
             int rank = Math.Clamp(level, 1, 5);
             Vector3 targetPos = GetCastSpellTargetPos(spell);
             Vector3 startPos = owner.Position3D;
@@ -153,49 +140,6 @@ namespace Spells
             SpellEffectCreate(out _, out _, "Velkoz_Base_W_Turret_tar.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, target, false, target, default, default, target, default, default,
                 true, false, false, false, false);
-        }
-    }
-}
-
-namespace Buffs
-{
-    public class VelkozW : BuffScript
-    {
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            BuffName = "VelkozW",
-            BuffTextureName = "Velkoz_W.dds",
-            PersistsThroughDeath = true,
-            NonDispellable = true,
-        };
-    }
-
-    public class VelkozWRecharge : BuffScript
-    {
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            BuffName = "VelkozWRecharge",
-            BuffTextureName = "Velkoz_W.dds",
-            PersistsThroughDeath = true,
-            NonDispellable = true,
-        };
-
-        public override void OnDeactivate(bool expired)
-        {
-            if (!expired || owner is not ObjAIBase velkoz)
-            {
-                return;
-            }
-            if (VelkozPackage.WCharges(velkoz) < VelkozPackage.WMaxAmmo)
-            {
-                AddBuff(velkoz, velkoz, new VelkozW(), VelkozPackage.WMaxAmmo, 1, 25000,
-                    BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            }
-            if (VelkozPackage.WCharges(velkoz) < VelkozPackage.WMaxAmmo)
-            {
-                AddBuff(velkoz, velkoz, new VelkozWRecharge(), 1, 1, VelkozPackage.WRechargeSeconds(velkoz),
-                    BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, true);
-            }
         }
     }
 }

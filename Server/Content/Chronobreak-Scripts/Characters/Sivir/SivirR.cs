@@ -9,7 +9,7 @@
 //    bonus is a passive tied to Sivir's W buff being active, not a flat buff slapped on cast.
 //  - Buffs.OnTheHunt requested "OntheHuntBase_buf.troy" and OnTheHuntAuraBuff requested
 //    "OntheHunt_buf.troy", neither of which exists in ContentCache.json. Real 4.20 particles:
-//    "Sivir_Base_R_Boost.troy" (self) / "Sivir_Base_R_Allyboost.troy" (allies).
+//    "Sivir_base_R_buf.troy" (self) / "Sivir_Base_R_alliesbuf.troy" (allies).
 // ExecutePeriodically/GetUnitsInArea live in the "Converted" Functions_CS helper, which
 // Chronobreak-Scripts' Globals.cs doesn't statically import (unlike CBProject-Converted's).
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
@@ -39,7 +39,7 @@ namespace Spells
             float duration = data.Effect3Amount[rank];
             float initialBurstDuration = data.Effect5Amount[rank];
 
-            AddBuff(attacker, attacker, new Buffs.OnTheHunt(initialMoveSpeed, finalMoveSpeed, initialBurstDuration), 1, 1,
+            AddBuff(attacker, attacker, new Buffs.SivirR(initialMoveSpeed, finalMoveSpeed, initialBurstDuration), 1, 1,
                 duration, BuffAddType.REPLACE_EXISTING, BuffType.HASTE, 0, true, false, false);
         }
     }
@@ -47,16 +47,17 @@ namespace Spells
 
 namespace Buffs
 {
+    // Both named as the client's own buffs, which gives them the icon with the timer.
     // Self buff: decaying Move Speed, refreshed onto nearby allies each second.
-    public class OnTheHunt : BuffScript
+    public class SivirR : BuffScript
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateAttachBoneName = new[] { "root" },
-            // Was "OntheHuntBase_buf.troy" (doesn't exist); real 4.20 particle below.
-            AutoBuffActivateEffect = new[] { "Sivir_Base_R_Boost.troy" },
+            // As in SivirR.lua. Sivir_Base_R_Boost is a trail that fades after 4 of the 8 seconds.
+            AutoBuffActivateAttachBoneName = new[] { "C_Buffbone_Glb_Layout_Loc" },
+            AutoBuffActivateEffect = new[] { "Sivir_base_R_buf.troy" },
             BuffName = "On The Hunt",
-            BuffTextureName = "Sivir_Deadeye.dds",
+            BuffTextureName = "Sivir_R.dds",
         };
 
         private readonly float initialMoveSpeed;
@@ -65,7 +66,7 @@ namespace Buffs
         private float lastTimeExecuted;
         private float burstEndTime;
 
-        public OnTheHunt(float initialMoveSpeed = 0, float finalMoveSpeed = 0, float decayTime = 1)
+        public SivirR(float initialMoveSpeed = 0, float finalMoveSpeed = 0, float decayTime = 1)
         {
             this.initialMoveSpeed = initialMoveSpeed;
             this.finalMoveSpeed = finalMoveSpeed;
@@ -98,11 +99,11 @@ namespace Buffs
 
         private void RefreshAllies()
         {
-            float duration = GetBuffRemainingDuration(owner, nameof(OnTheHunt));
+            float duration = GetBuffRemainingDuration(owner, nameof(SivirR));
             foreach (AttackableUnit unit in GetUnitsInArea((ObjAIBase)owner, owner.Position3D, 1000,
                 SpellDataFlags.AffectFriends | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.NotAffectSelf, default, true))
             {
-                AddBuff(attacker, unit, new OnTheHuntAuraBuff(initialMoveSpeed, finalMoveSpeed, burstEndTime), 1, 1,
+                AddBuff(attacker, unit, new SivirRAuraBuff(initialMoveSpeed, finalMoveSpeed, burstEndTime), 1, 1,
                     duration, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
         }
@@ -110,22 +111,21 @@ namespace Buffs
 
     // Ally-side copy of the same decaying Move Speed bonus (no Attack Speed component in 4.20;
     // the Attack Speed half of the tooltip is Sivir's own passive, see SivirOnTheHuntPassive).
-    public class OnTheHuntAuraBuff : BuffScript
+    public class SivirRAuraBuff : BuffScript
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             AutoBuffActivateAttachBoneName = new[] { "root" },
-            // Was "OntheHunt_buf.troy" (doesn't exist); real 4.20 particle below.
-            AutoBuffActivateEffect = new[] { "Sivir_Base_R_Allyboost.troy" },
+            AutoBuffActivateEffect = new[] { "Sivir_Base_R_alliesbuf.troy" },
             BuffName = "On The Hunt",
-            BuffTextureName = "Sivir_Deadeye.dds",
+            BuffTextureName = "Sivir_R.dds",
         };
 
         private readonly float initialMoveSpeed;
         private readonly float finalMoveSpeed;
         private readonly float burstEndTime;
 
-        public OnTheHuntAuraBuff(float initialMoveSpeed = 0, float finalMoveSpeed = 0, float burstEndTime = 0)
+        public SivirRAuraBuff(float initialMoveSpeed = 0, float finalMoveSpeed = 0, float burstEndTime = 0)
         {
             this.initialMoveSpeed = initialMoveSpeed;
             this.finalMoveSpeed = finalMoveSpeed;

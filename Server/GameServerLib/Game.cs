@@ -110,6 +110,7 @@ namespace Chronobreak.GameServer
         {
             _logger.Info("Creating GameServer Instance...");
             Config = config;
+            GameServerLib.GameObjects.NeutralCampManager.Reset();
             Scripting.CSharp.BotMatch.Begin();
             MinionStuckTrace.Begin();
             Scripting.CSharp.BotAimTrace.Begin();
@@ -239,7 +240,7 @@ namespace Chronobreak.GameServer
                 double lastSleepDuration = lastMapDurationWatch.Elapsed.TotalMilliseconds;
                 lastMapDurationWatch.Restart();
 
-                Time.Update((float)lastSleepDuration);
+                Time.Update((float)Math.Min(lastSleepDuration, 100.0));
 
                 switch (StateHandler.State)
                 {

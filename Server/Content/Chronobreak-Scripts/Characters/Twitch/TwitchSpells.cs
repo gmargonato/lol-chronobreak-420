@@ -328,7 +328,9 @@ namespace Buffs
     // Deadly Venom DoT (up to 6 stacks, 6s duration, 2/3/4/5/6 true damage per stack per second).
     public class DeadlyVenom : BuffScript
     {
-        private EffectEmitter? fx;
+        // Each stack is a buff of its own: it shows the counter for its number until a newer stack replaces it.
+        private int shownStacks;
+        private EffectEmitter? counter;
         private float lastTick;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -339,20 +341,29 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            SpellEffectCreate(out fx, out _, "Twitch_Venom_Debuff_buf.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
+            shownStacks = Math.Clamp(GetBuffCountFromCaster(owner, attacker, nameof(DeadlyVenom)), 1, 6);
+            string kind = owner is Champion ? "" : "minion_";
+            SpellEffectCreate(out counter, out _, $"twitch_poison_counter_{kind}0{shownStacks}.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, attacker, false, owner, default, default, owner, default, default, false, false, false, false, false);
         }
 
-        public override void OnDeactivate(bool expired)
+        public override void OnDeactivate(bool expired) => HideCounter();
+
+        private void HideCounter()
         {
-            if (fx != null)
+            if (counter != null)
             {
-                SpellEffectRemove(fx);
+                SpellEffectRemove(counter);
+                counter = null;
             }
         }
 
         public override void OnUpdateActions()
         {
+            if (counter != null && GetBuffCountFromCaster(owner, attacker, nameof(DeadlyVenom)) > shownStacks)
+            {
+                HideCounter();
+            }
             if (!ExecutePeriodically(1f, ref lastTick, false))
             {
                 return;
@@ -441,6 +452,7 @@ namespace Buffs
         private readonly float moveSpeedBonus;
         private readonly float attackSpeedBonus;
         private EffectEmitter? fx;
+        private Fade? fade;
 
         public TwitchHideInShadows(float moveSpeedBonus = 0.2f, float attackSpeedBonus = 0.3f)
         {
@@ -457,6 +469,7 @@ namespace Buffs
         public override void OnActivate()
         {
             SetStealthed(owner, true);
+            fade = PushCharacterFade(owner, 0.2f, 0);
             SpellEffectCreate(out fx, out _, "Twitch_Base_Q_Invisible.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
         }
@@ -464,6 +477,10 @@ namespace Buffs
         public override void OnDeactivate(bool expired)
         {
             SetStealthed(owner, false);
+            if (fade != null)
+            {
+                PopCharacterFade(owner, fade);
+            }
             if (fx != null)
             {
                 SpellEffectRemove(fx);
@@ -501,7 +518,6 @@ namespace Buffs
     public class TwitchAmbushBuff : BuffScript
     {
         private readonly float attackSpeedBonus;
-        private EffectEmitter? fx;
 
         public TwitchAmbushBuff(float attackSpeedBonus = 0.3f)
         {
@@ -510,23 +526,11 @@ namespace Buffs
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
+            AutoBuffActivateAttachBoneName = new[] { "R_Hand", "L_Hand" },
+            AutoBuffActivateEffect = new[] { "Twitch_Base_Q_Buff_Hands.troy", "Twitch_Base_Q_Buff_Hands.troy" },
             BuffName = "TwitchAmbushBuff",
             BuffTextureName = "Twitch_Q.dds",
         };
-
-        public override void OnActivate()
-        {
-            SpellEffectCreate(out fx, out _, "Twitch_Base_Q_Buff_Hands.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
-        }
-
-        public override void OnDeactivate(bool expired)
-        {
-            if (fx != null)
-            {
-                SpellEffectRemove(fx);
-            }
-        }
 
         public override void OnUpdateStats()
         {

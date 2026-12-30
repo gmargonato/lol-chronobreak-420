@@ -329,9 +329,9 @@ public static class Functions_CS
         }
     }
 
-    public static bool IsDead(AttackableUnit u)
+    public static bool IsDead(AttackableUnit? u)
     {
-        return u.Stats.IsDead;
+        return u == null || u.Stats.IsDead;
     }
 
     #region GetCastInfo

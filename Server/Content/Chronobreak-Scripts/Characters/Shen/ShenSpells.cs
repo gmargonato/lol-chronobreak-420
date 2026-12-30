@@ -38,9 +38,6 @@ namespace Spells
             float markDur = data.Effect4Amount[rank] > 0 ? data.Effect4Amount[rank] : 5f;
             float hotDur = data.Effect5Amount[rank] > 0 ? data.Effect5Amount[rank] : 3f;
 
-            SpellEffectCreate(out _, out _, "shen_vorpalStar_mis.troy", default, GetTeamID_CS(owner), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, target, default, default,
-                true, false, false, false, false);
             SpellEffectCreate(out _, out _, "shen_vorpalStar_tar.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, target, default, default, target, default, default,
                 true, false, false, false, false);
@@ -444,9 +441,15 @@ namespace Buffs
             SpellEffectCreate(out trailFx, out _, "shen_shadowDash_mis.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 false, false, false, false, false);
+            owner.PlayAnimation("Dash", 0, speedScale: 1, flags: AnimationFlags.Lock);
         }
 
-        public override void OnDeactivate(bool expired) => trailFx?.SetToRemove();
+        public override void OnDeactivate(bool expired)
+        {
+            trailFx?.SetToRemove();
+            owner.StopAnimation("Dash", fade: true);
+        }
+
         public override void OnMoveEnd() => SpellBuffRemoveCurrent(owner);
 
         public override void OnUpdateActions()

@@ -25,7 +25,6 @@ namespace VelKoz
     public static class VelkozPackage
     {
         public const float ResearchDuration = 7.0f;
-        public const int WMaxAmmo = 2;
         public const SpellDataFlags Enemies =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
 
@@ -58,17 +57,6 @@ namespace VelKoz
 
             AddBuff(velkoz, target, new Buffs.VelkozResearchStack(), 3, 1, ResearchDuration,
                 BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_DEHANCER, 0, true, false, false);
-        }
-
-        public static int WCharges(AttackableUnit unit) =>
-            GetBuffCountFromAll(unit, nameof(Buffs.VelkozW));
-
-        public static float WRechargeSeconds(ObjAIBase velkoz)
-        {
-            int rank = Math.Clamp(GetSlotSpellLevel(velkoz, 1, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
-            float baseTime = 19f - rank; // 18 / 17 / 16 / 15 / 14s
-            float seconds = baseTime * (1f + GetPercentCooldownMod(velkoz));
-            return Math.Max(0.5f, seconds);
         }
 
         public static VelkozQState BeginQ(ObjAIBase velkoz, int rank, Vector3 startPos, Vector3 direction)

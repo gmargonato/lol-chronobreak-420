@@ -142,7 +142,7 @@ public static class VisionService
 
 
         //TODO: Force everyone to use HasFlag?
-        if (tested.Team.HasFlag(observer.Team) && !nearSighted)
+        if (tested.Team == observer.Team && !nearSighted)
         {
             return true;
         }
@@ -208,15 +208,6 @@ public static class VisionService
         var shields = new ShieldValues();
 
         var charStackDataList = new List<CharacterStackData>();
-        var charStackData = new CharacterStackData
-        {
-            SkinID = 0,
-            OverrideSpells = false,
-            ModelOnly = false,
-            ReplaceCharacterPackage = false,
-            ID = 0
-        };
-
         var buffCountList = new List<KeyValuePair<byte, int>>();
 
         if (o is AttackableUnit a)
@@ -242,11 +233,20 @@ public static class VisionService
                 shields = null;
             }
 
-            charStackData.SkinName = a.Model;
-
             if (a is ObjAIBase obj)
             {
-                charStackData.SkinID = (uint)obj.SkinID;
+                // The client drops all forms of a unit that leaves its sight.
+                foreach (string form in obj.ActiveForms)
+                {
+                    charStackDataList.Add(new CharacterStackData
+                    {
+                        SkinName = form,
+                        SkinID = (uint)obj.SkinID,
+                        ModelOnly = true,
+                        ID = (uint)charStackDataList.Count
+                    });
+                }
+
                 if (obj.ItemInventory != null)
                 {
                     foreach (var item in obj.ItemInventory.GetItems(true, true))
@@ -275,12 +275,9 @@ public static class VisionService
             // TODO: if (a.IsDashing), requires SpeedParams, add it to AttackableUnit so it can be accessed outside of initialization
         }
 
-        //TODO: Looks like it's not being used
-        //charStackDataList.Add(charStackData);
-
         MovementData md;
 
-        if (o is AttackableUnit u && u.Waypoints.Count > 1)
+        if (o is AttackableUnit u && (u.MovementParameters != null || !u.IsPathEnded()))
         {
             md = PacketExtensions.CreateMovementDataWithSpeedIfPossible(u, Game.Map.NavigationGrid,
                 useTeleportID: true);

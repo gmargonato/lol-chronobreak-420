@@ -18,6 +18,11 @@ public class NeutralMinion : Minion
     public NeutralMinionCamp Camp { get; private set; }
     public string SpawnAnimation { get; private set; }
     public float SpawnTime { get; private set; }
+    private float _spawnAnimationEndTime;
+    private bool _restoreTargetableOnSpawnEnd;
+    private bool _restoreInvulnerableOnSpawnEnd;
+
+    public bool IsSpawning => _spawnAnimationEndTime > 0f && Game.Time.GameTime < _spawnAnimationEndTime;
 
     public NeutralMinion
     (
@@ -65,7 +70,51 @@ public class NeutralMinion : Minion
     {
         SpawnTime = Game.Time.GameTime;
         base.OnAdded();
+        if (Camp is { SpawnDuration: > 0f })
+        {
+            _spawnAnimationEndTime = SpawnTime + Camp.SpawnDuration * 1000f;
+            if (IsTargetable)
+            {
+                _restoreTargetableOnSpawnEnd = true;
+                SetStatus(StatusFlags.Targetable, false);
+            }
+            if (!IsInvulnerable)
+            {
+                _restoreInvulnerableOnSpawnEnd = true;
+                SetStatus(StatusFlags.Invulnerable, true);
+            }
+        }
         Game.PacketNotifier.NotifyS2C_ActivateMinionCamp(Camp);
+    }
+
+    internal override void Update()
+    {
+        if (_spawnAnimationEndTime > 0f && Game.Time.GameTime >= _spawnAnimationEndTime)
+        {
+            EndSpawnAnimationLock();
+        }
+        base.Update();
+    }
+
+    private void EndSpawnAnimationLock()
+    {
+        _spawnAnimationEndTime = 0f;
+        if (Stats.IsDead)
+        {
+            _restoreTargetableOnSpawnEnd = false;
+            _restoreInvulnerableOnSpawnEnd = false;
+            return;
+        }
+        if (_restoreTargetableOnSpawnEnd)
+        {
+            _restoreTargetableOnSpawnEnd = false;
+            SetStatus(StatusFlags.Targetable, true);
+        }
+        if (_restoreInvulnerableOnSpawnEnd)
+        {
+            _restoreInvulnerableOnSpawnEnd = false;
+            SetStatus(StatusFlags.Invulnerable, false);
+        }
     }
 
     public override void Die(DeathData data)
@@ -78,6 +127,16 @@ public class NeutralMinion : Minion
 
     public override void TakeDamage(DamageData damageData, IEventSource sourceScript = null)
     {
+        if (IsSpawning)
+        {
+            if (damageData.DamageSource is not DamageSource.DAMAGE_SOURCE_INTERNALRAW)
+            {
+                return;
+            }
+            base.TakeDamage(damageData, sourceScript);
+            return;
+        }
+
         if (damageData.Attacker is ObjAIBase attacker)
         {
             foreach (var campMinion in Camp.Minions)
@@ -102,8 +161,9 @@ public class NeutralMinion : Minion
     {
         //TODO: There is a small period during auto attacks where you can't set waypoints, this is a hack for jungle monsters, so they don't moonwalk
         //Ideally, it would be implemented in ObjAiBase
+        //The Scuttle Crab has no auto attack at all and may always walk.
         return base.CanChangeWaypoints()
-               && AutoAttackSpell?.State is SpellState.READY or SpellState.COOLDOWN;
+               && (AutoAttackSpell is null || AutoAttackSpell.State is SpellState.READY or SpellState.COOLDOWN);
     }
 
     internal void SetLevel(int level, bool setFullHealth = true)

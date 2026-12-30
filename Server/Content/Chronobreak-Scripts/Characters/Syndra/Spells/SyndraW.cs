@@ -119,10 +119,14 @@ namespace Spells
             state.IsSphere = isSphere;
             state.Rank = rank;
             state.Active = true;
+            bool maxCast = rank >= 5;
 
             AddBuff(owner, picked, new Buffs.SyndraWHeld(owner, isSphere), 1, 1, HoldDuration,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
 
+            SpellEffectCreate(out _, out _, maxCast ? "Syndra_Base_W_Lv5_cas.troy" : "Syndra_Base_W_cas.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
+                true, false, false, false, false);
             SpellEffectCreate(out _, out _, "syndra_base_w_pull.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, picked, false, picked, default, default, picked, default, default,
                 true, false, false, false, false);
@@ -261,7 +265,7 @@ namespace Buffs
     {
         private readonly ObjAIBase syndra;
         private readonly bool isSphere;
-        private EffectEmitter? holdFx;
+        private readonly List<EffectEmitter> holdFx = new();
 
         public SyndraWHeld(ObjAIBase syndra = null!, bool isSphere = false)
         {
@@ -285,9 +289,18 @@ namespace Buffs
                 SetTargetable(owner, false);
                 SetInvulnerable(owner, true);
             }
-            SpellEffectCreate(out holdFx, out _, "Syndra_Base_W_heldTarget_buf_01.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
+            string look = SyndraPackage.IsWMaxRank(syndra) ? "Syndra_Base_W_Lv5" : "Syndra_Base_W";
+            Show($"{look}_heldTarget_buf_01.troy", owner, "");
+            Show($"{look}_heldTarget_buf_02.troy", owner, "");
+            Show($"{look}_tether.troy", syndra, "L_hand");
+        }
+
+        private void Show(string effect, AttackableUnit from, string bone)
+        {
+            SpellEffectCreate(out var shown, out _, effect, default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, from, bone, default, owner, default, default,
                 false, false, false, false, false);
+            holdFx.Add(shown);
         }
 
         public override void OnUpdateActions()
@@ -320,11 +333,8 @@ namespace Buffs
                 SetTargetable(owner, true);
                 SetInvulnerable(owner, false);
             }
-            if (holdFx is not null)
-            {
-                SpellEffectRemove(holdFx);
-                holdFx = null;
-            }
+            holdFx.ForEach(SpellEffectRemove);
+            holdFx.Clear();
             // The hold ran out or the held unit died: give Syndra her W back.
             if (syndra is not null && SyndraPackage.GetWState(syndra).HeldUnit == owner)
             {

@@ -514,7 +514,7 @@ namespace Chronobreak.GameServer.Content.Navigation
         public NavigationGridCell GetCell(short x, short y)
         {
             long index = y * CellCountX + x;
-            if (x < 0 || x > CellCountX || y < 0 || y > CellCountY || index >= Cells.Length)
+            if (x < 0 || x >= CellCountX || y < 0 || y >= CellCountY || index >= Cells.Length)
             {
                 return null;
             }
@@ -1048,6 +1048,10 @@ namespace Chronobreak.GameServer.Content.Navigation
                     return true;
                 }
                 int y = cell.Locator.Y - minY;
+                if (y < 0 || y >= countY)
+                {
+                    continue;
+                }
                 if (xRanges[y, 2] == 0)
                 {
                     xRanges[y, 0] = cell.Locator.X;
@@ -1103,14 +1107,15 @@ namespace Chronobreak.GameServer.Content.Navigation
                 return false;
             }
 
-            //TODO: THIS IS A HORRIBLE BAND-AID FIX. THE SERVER CURRENTLY HAS ISSUES WITH BUSH BORDERS
-            //FIND OUT WHY
-            NavigationGridCell[] cellInRadius = GetAllCellsInRange(a.Position, 25).ToArray();
-            if (cellInRadius.Any(x => x.HasFlag(NavigationGridCellFlags.HAS_GRASS)))
+            // Only smooth bush borders when the observer is actually inside a bush; otherwise an observer
+            // standing just outside a brush could see into or through it.
+            if (checkVision && IsBush(a.Position))
             {
+                NavigationGridCell[] cellInRadius = GetAllCellsInRange(a.Position, 25).ToArray();
                 foreach (var cell in cellInRadius)
                 {
-                    if (!CastRay(TranslateFromNavGrid(cell.GetCenter()), b.Position, !checkVision, checkVision))
+                    if (cell.HasFlag(NavigationGridCellFlags.HAS_GRASS)
+                        && !CastRay(TranslateFromNavGrid(cell.GetCenter()), b.Position, false, true))
                     {
                         return false;
                     }
@@ -1127,20 +1132,32 @@ namespace Chronobreak.GameServer.Content.Navigation
         /// <returns>Vector2 position which can be pathed on.</returns>
         public Vector2 GetClosestTerrainExit(Vector2 location, float distanceThreshold = 0)
         {
-            double angle = Math.PI / 4;
-
-            // x = r * cos(angle)
-            // y = r * sin(angle)
-            // r = distance from center
-            // Draws spirals until it finds a walkable spot
-            for (int r = 1; !IsWalkable(location, distanceThreshold); r++)
+            if (IsWalkable(location, distanceThreshold))
             {
-                location.X += r * (float)Math.Cos(angle);
-                location.Y += r * (float)Math.Sin(angle);
-                angle += Math.PI / 4;
+                return location;
             }
 
-            return location;
+            Vector2 origin = location;
+            const double angleStep = Math.PI / 4;
+
+            // Fine rings near edges (10..200 units), then coarser rings (250..2000 units) to cap checks.
+            for (float r = 10f; r <= 2000f; r += r < 200f ? 10f : 50f)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    double angle = i * angleStep;
+                    Vector2 candidate = new(
+                        origin.X + r * (float)Math.Cos(angle),
+                        origin.Y + r * (float)Math.Sin(angle)
+                    );
+                    if (IsWalkable(candidate, distanceThreshold))
+                    {
+                        return candidate;
+                    }
+                }
+            }
+
+            return origin;
         }
 
         /// <summary>

@@ -1,4 +1,5 @@
-﻿using LeaguePackets.Game.Events;
+﻿using GameServerCore.Enums;
+using LeaguePackets.Game.Events;
 using Chronobreak.GameServer.GameObjects.AttackableUnits;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using Chronobreak.GameServer.Logging;
@@ -121,6 +122,32 @@ namespace Chronobreak.GameServer.API
                 OtherNetID = data.Unit.NetId
             };
             Game.PacketNotifier.NotifyS2C_OnEventWorld(killDragon, data.Killer);
+        }
+
+        public static void NotifyTeamDragonBuffCount(TeamId team, uint count)
+        {
+            Game.PacketNotifier.NotifyS2C_TeamUpdateDragonBuffCount(team, count);
+        }
+
+        public static int GetTeamDragonKills(TeamId team)
+        {
+            return GameServerLib.GameObjects.NeutralCampManager.GetTeamDragonKills(team);
+        }
+
+        public static int RecordTeamDragonKill(TeamId team, AttackableUnit? killer = null)
+        {
+            if (killer is Champion killerChamp)
+            {
+                killerChamp.ChampionStats.DragonKills++;
+            }
+            else if (killer is Minion { Owner: Champion petOwner })
+            {
+                petOwner.ChampionStats.DragonKills++;
+            }
+
+            int count = GameServerLib.GameObjects.NeutralCampManager.IncrementTeamDragonKills(team);
+            Game.PacketNotifier.NotifyS2C_TeamUpdateDragonBuffCount(team, (uint)count);
+            return count;
         }
 
         public static void AnnounceKillWorm(DeathData data)

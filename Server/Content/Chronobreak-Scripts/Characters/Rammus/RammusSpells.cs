@@ -166,10 +166,7 @@ namespace Buffs
         public override void OnDeactivate(bool expired)
         {
             SetCanAttack(owner, true);
-            if (modelId != 0)
-            {
-                PopCharacterData(owner, modelId);
-            }
+            PopCharacterData(owner, modelId);
             SpellEffectCreate(out _, out _, "PowerBallStop.troy", default, GetTeamID_CS(owner), 10, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, true, false, false, false, false);
             float cooldown = owner is ObjAIBase rammus
                 ? rammus.Spells.Q.Data.Cooldown[System.Math.Clamp(rank, 1, 5)]
@@ -348,10 +345,7 @@ namespace Buffs
         public override void OnDeactivate(bool expired)
         {
             var rammus = (ObjAIBase)owner;
-            if (modelId != 0)
-            {
-                PopCharacterData(owner, modelId);
-            }
+            PopCharacterData(owner, modelId);
             SpellEffectCreate(out _, out _, "DBC_out.troy", default, TeamId.TEAM_UNKNOWN, 0, 0, TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default, false, false, false, false, false);
             particle?.SetToRemove();
             // Swap back first: the cancel spell in the slot has no cooldown of its own.

@@ -118,6 +118,7 @@ public class ObjAIBase : AttackableUnit
 
     private bool _hasDelayedCastOrder = false;
     private bool _hasDelayedMovementOrder = false;
+    private float _nextEscapeAttempt;
 
     private (OrderType OrderType, AttackableUnit TargetUnit, Vector2 TargetPosition, List<Vector2> Waypoints) _delayedMovementOrder;
     private (OrderType OrderType, AttackableUnit TargetUnit, Vector2 TargetPosition, byte SpellSlot) _delayedCastOrder;
@@ -126,8 +127,9 @@ public class ObjAIBase : AttackableUnit
     public SpellInventory Spells { get; }
 
     private record CharacterData(int id, string skin);
-    //TODO: _lastSeenCharData and Sync
     private List<CharacterData> _characterData = [];
+    /// <summary>Models put on top of the unit's own one (forms), oldest first.</summary>
+    internal IEnumerable<string> ActiveForms => _characterData.Select(cd => cd.skin);
 
     private bool _previousCanAttack = true;
 
@@ -1112,13 +1114,17 @@ public class ObjAIBase : AttackableUnit
         base.LateUpdate();
 
         // Stop targeting an untargetable unit.
-        if (TargetUnit != null && !TargetUnit.Status.HasFlag(StatusFlags.Targetable))
+        if (TargetUnit != null && !TargetUnit.Status.HasFlag(StatusFlags.Targetable) && !TargetUnit.CharData.IsUseable)
         {
-            if (TargetUnit.CharData.IsUseable)
-            {
-                return;
-            }
             Untarget(TargetUnit);
+        }
+        if (_castingSpell != null && _castingSpell.IsVisibleSpell
+            && !_castingSpell.Data.Flags.HasFlag(SpellDataFlags.AffectUntargetable)
+            && _castingSpell.CurrentCastInfo?.Target?.Unit is { } castTarget
+            && castTarget != this && !castTarget.CharData.IsUseable
+            && (!castTarget.Status.HasFlag(StatusFlags.Targetable) || !castTarget.GetIsTargetableToTeam(Team)))
+        {
+            _castingSpell.RemoveTarget(castTarget);
         }
     }
 
@@ -1545,6 +1551,22 @@ public class ObjAIBase : AttackableUnit
         if (waypoints == null || waypoints[0] != Position)
         {
             waypoints = Game.Map.NavigationGrid.GetPath(Position, targetPosition, PathfindingRadius);
+            if (waypoints == null && this is LaneMinion && Position != targetPosition)
+            {
+                _logger.Debug($"LaneMinion {Name} ({NetId}) failed to path from {Position} to {targetPosition}");
+                float now = Game.Time.GameTime;
+                var grid = Game.Map.NavigationGrid;
+                if (now >= _nextEscapeAttempt
+                    && (!grid.IsWalkable(Position, PathfindingRadius) || !grid.CanLeave(Position, PathfindingRadius)))
+                {
+                    _nextEscapeAttempt = now + 500f;
+                    if (grid.FindOpenSpot(Position, PathfindingRadius, grid.CellSize * 6f, false) is Vector2 open
+                        && Vector2.DistanceSquared(Position, open) > 1f)
+                    {
+                        waypoints = [Position, open];
+                    }
+                }
+            }
         }
 
         if (orderType == OrderType.AttackMove)

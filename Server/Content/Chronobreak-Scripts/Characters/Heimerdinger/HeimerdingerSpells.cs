@@ -281,20 +281,23 @@ namespace Spells
             NotSingleTargetSpell = true,
         };
 
-        // Without a turret kit the key does nothing, unless UPGRADE!!! supplies the Apex Turret.
-        public override bool CanCast() =>
-            GetBuffCountFromCaster(owner, owner, nameof(Buffs.HeimerdingerR)) > 0
-            || Buffs.HeimerdingerQAmmo.HasKit(owner.NetId);
+        public override void OnActivate()
+        {
+            spell.ConfigureAmmo(
+                maxAmmoByRank: [0, 1, 1, 2, 2, 3, 3],
+                rechargeTimeByRank: [0f, 24f, 23f, 22f, 21f, 20f, 20f],
+                resyncClientCooldown: true);
+        }
+
+        public override bool ShouldConsumeAmmo() =>
+            GetBuffCountFromCaster(owner, owner, nameof(Buffs.HeimerdingerR)) <= 0;
+
+        public override bool CanCast() => true;
 
         public override void SelfExecute()
         {
             int rank = System.Math.Clamp(level, 1, 5);
             bool upgraded = HeimerdingerKit.ConsumeUpgrade(owner, out int rRank);
-
-            if (!upgraded && !Buffs.HeimerdingerQAmmo.TryConsumeKit(owner.NetId))
-            {
-                return;
-            }
 
             Vector3 targetPos = GetCastSpellTargetPos(spell);
             float range = upgraded ? 450f : 350f;
@@ -577,12 +580,6 @@ namespace Buffs
             {
                 return;
             }
-            int qRank = GetSlotSpellLevel(heimer, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (qRank > 0 && GetBuffCountFromCaster(heimer, heimer, nameof(HeimerdingerQAmmo)) == 0)
-            {
-                AddBuff(heimer, heimer, new HeimerdingerQAmmo(), 1, 1, 25000f,
-                    BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
-            }
 
             float now = GetGameTime();
             if (now - lastPulse < 0.5f)
@@ -626,98 +623,6 @@ namespace Buffs
         public override void OnUpdateStats()
         {
             IncFlatHPRegenMod(owner, hpRegenPerSec);
-        }
-    }
-
-    // 3-charge Turret Kit ammo system for H-28G Evolution Turret.
-    public class HeimerdingerQAmmo : BuffScript
-    {
-        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
-        {
-            BuffName = "HeimerdingerQAmmo",
-            BuffTextureName = "Heimerdinger_Q1.dds",
-            NonDispellable = true,
-            PersistsThroughDeath = true,
-        };
-
-        private static readonly Dictionary<uint, HeimerdingerQAmmo> Instances = new();
-
-        static HeimerdingerQAmmo()
-        {
-            ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
-        }
-        private int kits = 1;
-        private float lastRecharge;
-
-        public static bool HasKit(uint netId)
-        {
-            return Instances.TryGetValue(netId, out var inst) && inst.kits > 0;
-        }
-
-        public static bool TryConsumeKit(uint netId)
-        {
-            return Instances.TryGetValue(netId, out var inst) && inst.ConsumeKit();
-        }
-
-        public override void OnActivate()
-        {
-            Instances[owner.NetId] = this;
-            kits = GetMaxKits();
-            lastRecharge = GetGameTime();
-        }
-
-        public override void OnDeactivate(bool expired)
-        {
-            Instances.Remove(owner.NetId);
-        }
-
-        private int GetMaxKits()
-        {
-            if (owner is not ObjAIBase heimer)
-            {
-                return 1;
-            }
-            int rank = System.Math.Clamp(GetSlotSpellLevel(heimer, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
-            int max = (int)heimer.Spells.Q.Data.Effect3Amount[rank];
-            return System.Math.Clamp(max > 0 ? max : 3, 1, 3);
-        }
-
-        public bool ConsumeKit()
-        {
-            if (kits <= 0)
-            {
-                return false;
-            }
-            if (kits >= GetMaxKits())
-            {
-                lastRecharge = GetGameTime();
-            }
-            kits--;
-            return true;
-        }
-
-        public override void OnUpdateActions()
-        {
-            if (owner is not ObjAIBase heimer)
-            {
-                return;
-            }
-            int maxKits = GetMaxKits();
-            if (kits >= maxKits)
-            {
-                lastRecharge = GetGameTime();
-                return;
-            }
-            int rank = System.Math.Clamp(GetSlotSpellLevel(heimer, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
-            float baseRecharge = 25f - rank; // 24 / 23 / 22 / 21 / 20s
-            float cdr = System.Math.Clamp(-GetPercentCooldownMod(heimer), 0f, 0.4f);
-            float rechargeTime = baseRecharge * (1f - cdr);
-            float now = GetGameTime();
-            if (now - lastRecharge >= rechargeTime)
-            {
-                lastRecharge = now;
-                kits = System.Math.Min(maxKits, kits + 1);
-            }
         }
     }
 
@@ -976,10 +881,14 @@ namespace Buffs
             if (owner is not ObjAIBase heimer) return;
             SpellEffectCreate(out _, out _, "Heimerdinger_Base_R_Cast.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, heimer, false, heimer, default, default, heimer, default, default, true, false, false, false, false);
-            // Make Q, W, and E free while UPGRADE!!! is active.
+            // Make Q, W, and E free while UPGRADE!!! is active, and unlock Q even if out of turret kits.
             SetPARCostInc(heimer, 0, SpellSlotType.SpellSlots, -100f, PrimaryAbilityResourceType.MANA);
             SetPARCostInc(heimer, 1, SpellSlotType.SpellSlots, -120f, PrimaryAbilityResourceType.MANA);
             SetPARCostInc(heimer, 2, SpellSlotType.SpellSlots, -100f, PrimaryAbilityResourceType.MANA);
+            if (heimer.Spells.Q.CurrentAmmo == 0 && heimer.Spells.Q.CurrentCooldown > 0f)
+            {
+                heimer.Spells.Q.SetCooldown(0f);
+            }
         }
 
         public override void OnDeactivate(bool expired)
@@ -989,6 +898,12 @@ namespace Buffs
             SetPARCostInc(heimer, 0, SpellSlotType.SpellSlots, 0f, PrimaryAbilityResourceType.MANA);
             SetPARCostInc(heimer, 1, SpellSlotType.SpellSlots, 0f, PrimaryAbilityResourceType.MANA);
             SetPARCostInc(heimer, 2, SpellSlotType.SpellSlots, 0f, PrimaryAbilityResourceType.MANA);
+
+            if (heimer.Spells.Q.Level > 0 && heimer.Spells.Q.CurrentAmmo == 0
+                && heimer.Spells.Q.CurrentAmmoCooldown > heimer.Spells.Q.CurrentCooldown)
+            {
+                heimer.Spells.Q.SetCooldown(heimer.Spells.Q.CurrentAmmoCooldown);
+            }
 
             if (ConsumedBySpell)
             {

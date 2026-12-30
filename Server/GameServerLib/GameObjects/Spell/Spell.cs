@@ -30,7 +30,8 @@ namespace Chronobreak.GameServer.GameObjects.SpellNS;
 // An instant attack animation can release a distinct targeted projectile at windup completion.
 public interface IBasicAttackProjectile
 {
-    Spell SelectProjectile(AttackableUnit target, HitResult result);
+    /// <returns>The projectile, or null to hit at once.</returns>
+    Spell? SelectProjectile(AttackableUnit target, HitResult result);
 }
 
 public partial class Spell : IEventSource
@@ -43,10 +44,25 @@ public partial class Spell : IEventSource
     public IEventSource? ParentScript => null;
     public SpellData Data { get; private set; }
     public SpellData SpellData => Data;
+    /// <summary>Character package where clients look up this spell's effects, when it is not the caster's own.</summary>
+    public uint? PackageHashOverride;
     public ObjAIBase Caster { get; private set; }
+
+    private bool _ammoConfigured;
+    private int[]? _maxAmmoOverride;
+    private float[]? _ammoRechargeOverride;
+    private int[]? _ammoUsedOverride;
+    private float? _betweenCastCooldownOverride;
+    private int? _initialAmmoOverride;
+    private bool _resyncClientCooldown;
+    private float _clientCooldownResyncTimer;
+    private bool _hasAmmoBeenInitialized;
 
     public int CurrentAmmo { get; private set; }
     public float CurrentAmmoCooldown { get; private set; }
+    public float CurrentAmmoCooldownTotal { get; private set; }
+    public bool UsesAmmo => _ammoConfigured || Data.MaxAmmo > 1 || Data.AmmoRechargeTime.Any(t => t > 0);
+    public int MaxAmmo => _maxAmmoOverride != null ? GetByLevel(_maxAmmoOverride, Level) : Data.MaxAmmo;
     public float CurrentCastTime => (State == SpellState.CASTING) ? (Game.Time.GameTime - StateStartTime) * 0.001f : 0;
     public float CurrentChannelDuration => (State == SpellState.CHANNELING) ? (Game.Time.GameTime - StateStartTime) * 0.001f : 0;
     public float CurrentCooldown;
@@ -79,13 +95,19 @@ public partial class Spell : IEventSource
     }
 
     private static float GetByLevel(float[] arr, int level) => arr[Math.Clamp(level, 0, arr.Length - 1)];
+    private static int GetByLevel(int[] arr, int level) => arr[Math.Clamp(level, 0, arr.Length - 1)];
 
     public int Level { get; private set; }
     public int LevelMinusOne => Math.Max(0, Level - 1);
     public void LevelUp(int by = 1) => SetLevel(Level + by);
     public void SetLevel(int to)
     {
+        int oldLevel = Level;
         Level = to;
+        if (UsesAmmo && (oldLevel != to || !_hasAmmoBeenInitialized))
+        {
+            OnAmmoLevelChanged(oldLevel, to);
+        }
     }
 
     public bool IsVisibleSpell => Slot <= (int)SpellSlotType.BluePillSlot; // Spells that are displayed in the HUD
@@ -99,7 +121,176 @@ public partial class Spell : IEventSource
         or >= (int)SpellSlotType.ExtraSlots and < (int)SpellSlotType.RespawnSpellSlot or (int)SpellSlotType.PassiveSpellSlot);
     public bool IsSummonerSpell => Slot >= (int)SpellSlotType.SummonerSpellSlots && Slot < (int)SpellSlotType.SummonerSpellSlots + 2;
 
-    public int AmmoCost { get; private set; }
+    public int AmmoCost => UsesAmmo ? Math.Max(0, GetByLevel(_ammoUsedOverride ?? Data.AmmoUsed, Level)) : 0;
+    public void ConfigureAmmo(
+        int[]? maxAmmoByRank = null,
+        float[]? rechargeTimeByRank = null,
+        int[]? ammoUsedByRank = null,
+        float? betweenCastCooldown = null,
+        int? initialAmmo = null,
+        bool resyncClientCooldown = false)
+    {
+        _ammoConfigured = true;
+        _maxAmmoOverride = maxAmmoByRank;
+        _ammoRechargeOverride = rechargeTimeByRank != null
+            ? (IsChampionAbility ? rechargeTimeByRank.Select(t => MathF.Min(t, MaxAbilityCooldown)).ToArray() : rechargeTimeByRank)
+            : null;
+        _ammoUsedOverride = ammoUsedByRank;
+        _betweenCastCooldownOverride = betweenCastCooldown;
+        _initialAmmoOverride = initialAmmo;
+        _resyncClientCooldown = resyncClientCooldown;
+
+        if (Level > 0)
+        {
+            _hasAmmoBeenInitialized = false;
+            OnAmmoLevelChanged(0, Level);
+        }
+    }
+
+    private void OnAmmoLevelChanged(int oldLevel, int newLevel)
+    {
+        if (newLevel <= 0)
+        {
+            CurrentAmmo = 0;
+            CurrentAmmoCooldown = 0f;
+            CurrentAmmoCooldownTotal = 0f;
+            _hasAmmoBeenInitialized = false;
+            return;
+        }
+
+        int max = MaxAmmo;
+        if (oldLevel <= 0 || !_hasAmmoBeenInitialized)
+        {
+            _hasAmmoBeenInitialized = true;
+            CurrentAmmo = Math.Clamp(_initialAmmoOverride ?? max, 0, max);
+            if (CurrentAmmo < max)
+            {
+                StartAmmoRecharge(newLevel);
+            }
+            else
+            {
+                CurrentAmmoCooldown = 0f;
+                CurrentAmmoCooldownTotal = 0f;
+            }
+        }
+        else
+        {
+            CurrentAmmo = Math.Clamp(CurrentAmmo, 0, max);
+            if (CurrentAmmo < max)
+            {
+                float newTotal = GetAmmoCooldown(newLevel);
+                if (CurrentAmmoCooldown <= 0f)
+                {
+                    StartAmmoRecharge(newLevel);
+                }
+                else if (newTotal > 0f && CurrentAmmoCooldown > newTotal)
+                {
+                    CurrentAmmoCooldown = newTotal;
+                    CurrentAmmoCooldownTotal = newTotal;
+                }
+            }
+            else
+            {
+                CurrentAmmoCooldown = 0f;
+                CurrentAmmoCooldownTotal = 0f;
+            }
+        }
+        SendAmmoUpdate();
+    }
+
+    private void StartAmmoRecharge(int level)
+    {
+        float recharge = GetAmmoCooldown(level);
+        if (recharge <= 0f || !Game.Config.GameFeatures.HasFlag(FeatureFlags.EnableCooldowns))
+        {
+            CurrentAmmo = MaxAmmo;
+            CurrentAmmoCooldown = 0f;
+            CurrentAmmoCooldownTotal = 0f;
+            return;
+        }
+        CurrentAmmoCooldownTotal = recharge;
+        CurrentAmmoCooldown = recharge;
+    }
+
+    public int SpendAmmo(int amount)
+    {
+        if (!UsesAmmo || amount <= 0)
+        {
+            return 0;
+        }
+        int spent = Math.Min(CurrentAmmo, amount);
+        if (spent <= 0)
+        {
+            return 0;
+        }
+        CurrentAmmo -= spent;
+        if (CurrentAmmo < MaxAmmo && CurrentAmmoCooldown <= 0f)
+        {
+            StartAmmoRecharge(Level);
+        }
+        SendAmmoUpdate();
+        return spent;
+    }
+
+    public void AddAmmo(int amount)
+    {
+        if (!UsesAmmo || amount <= 0 || Level <= 0)
+        {
+            return;
+        }
+        int max = MaxAmmo;
+        int before = CurrentAmmo;
+        CurrentAmmo = Math.Min(max, CurrentAmmo + amount);
+        if (CurrentAmmo >= max)
+        {
+            CurrentAmmoCooldown = 0f;
+            CurrentAmmoCooldownTotal = 0f;
+        }
+        if (before < AmmoCost && CurrentAmmo >= AmmoCost && CurrentCooldown > GetBetweenCastCooldown(Level))
+        {
+            CurrentCooldown = 0f;
+            State = SpellState.READY;
+            if (IsVisibleSpell && ClientId != -1)
+            {
+                Game.PacketNotifier.NotifyCHAR_SetCooldown(Caster, Slot, 0f, 0f, ClientId);
+            }
+        }
+        if (CurrentAmmo != before)
+        {
+            SendAmmoUpdate();
+        }
+    }
+
+    public void SendAmmoUpdate()
+    {
+        if (UsesAmmo && Level > 0 && IsVisibleSpell && ClientId != -1 && !Data.AmmoCountHiddenInUI)
+        {
+            Game.PacketNotifier.NotifyS2C_AmmoUpdate(this);
+        }
+    }
+
+    private float GetBetweenCastCooldown(int level)
+    {
+        if (!Game.Config.GameFeatures.HasFlag(FeatureFlags.EnableCooldowns))
+        {
+            return 0.01f;
+        }
+        if (_betweenCastCooldownOverride.HasValue)
+        {
+            return _betweenCastCooldownOverride.Value;
+        }
+        return GetCooldownBase(level);
+    }
+
+    private float GetCooldownBase(int level)
+    {
+        var cd = GetByLevel(Data.Cooldown, level);
+        if (Script.MetaData.CooldownIsAffectedByCDR)
+            cd *= 1 - Caster.Stats.CooldownReduction.Total;
+        if (IsChampionAbility)
+            cd = MathF.Min(cd, MaxAbilityCooldown);
+        return cd;
+    }
     public float ManaCost => GetManaCost(Level);
     public float ManaCostBase => GetByLevel(Data.ManaCost, Level);
     public float ManaCostIncrease { get; set; }
@@ -140,18 +331,34 @@ public partial class Spell : IEventSource
     {
         if (Game.Config.GameFeatures.HasFlag(FeatureFlags.EnableCooldowns))
         {
-            var cd = GetByLevel(Data.Cooldown, level);
-            if (Script.MetaData.CooldownIsAffectedByCDR)
-                cd *= 1 - Caster.Stats.CooldownReduction.Total;
-            if (IsChampionAbility)
-                cd = MathF.Min(cd, MaxAbilityCooldown);
-            return cd;
+            if (UsesAmmo && MaxAmmo == 1)
+            {
+                return GetAmmoCooldown(level);
+            }
+            return GetCooldownBase(level);
         }
         return 0.01f; //HACK: Due to Riot sending double spell cast packets for some items
     }
 
     public float AmmoCooldown => GetAmmoCooldown(Level);
-    public float GetAmmoCooldown(int level) => GetByLevel(Data.AmmoRechargeTime, level);
+    public float GetAmmoCooldown(int level)
+    {
+        float[] table = _ammoRechargeOverride ?? Data.AmmoRechargeTime;
+        float cd = GetByLevel(table, level);
+        if (cd <= 0f)
+        {
+            return 0f;
+        }
+        if (Script.MetaData.CooldownIsAffectedByCDR)
+        {
+            cd *= 1f - Caster.Stats.CooldownReduction.Total;
+        }
+        if (IsChampionAbility)
+        {
+            cd = MathF.Min(cd, MaxAbilityCooldown);
+        }
+        return cd;
+    }
 
     public SpellState State
     {
@@ -401,6 +608,7 @@ public partial class Spell : IEventSource
         bool noChannel = instantCast || channelDuration <= 0;
         instantCast |= noCast && noChannel; //TODO: Verify
 
+        bool consumesAmmo = !isAutoAttackOrOverride && UsesAmmo && AmmoCost > 0 && TryCatch(() => Script.ShouldConsumeAmmo(), true);
         Spell? castedOrChanneled = Caster.CastSpell ?? Caster.ChannelSpell;
         if
         (
@@ -411,7 +619,7 @@ public partial class Spell : IEventSource
             ) &&
             Enabled &&
             TryCatch(() => Script.CanCast(), true) &&
-            (isAutoAttackOrOverride || (Caster.Stats.CurrentMana >= manaCost && CurrentAmmo >= AmmoCost)) &&
+            (isAutoAttackOrOverride || (Caster.Stats.CurrentMana >= manaCost && (!consumesAmmo || CurrentAmmo >= AmmoCost))) &&
             CanCancelCurrentState(overrideCoolDownCheck) &&
             (instantCast || (castedOrChanneled?.CanCancelCurrentState(true) ?? true))
         )
@@ -475,7 +683,18 @@ public partial class Spell : IEventSource
 
         return false;
 
-        bool CanCast(bool ignoreRooted = false)
+        bool TargetIsTargetable()
+        {
+            if (target == null || target == Caster || targetingType != TargetingType.Target
+                || fireWithoutCasting || (!IsVisibleSpell && !isAutoAttackOrOverride)
+                || flags.HasFlag(SpellDataFlags.AffectUntargetable))
+            {
+                return true;
+            }
+            return target.Status.HasFlag(StatusFlags.Targetable) && target.GetIsTargetableToTeam(Caster.Team);
+        }
+
+        bool CanCast(bool ignoreRooted = false, bool checkTargetable = true)
         {
             var Status = Caster.Status;
             // Silence stops champion spells and items (but not cleanses), and of the summoner spells only Teleport.
@@ -512,6 +731,7 @@ public partial class Spell : IEventSource
             (
                 // A dead caster can still be its own target (Revive); IsDisabledWhileDead is checked below.
                 (target == null || !target.Stats.IsDead || target == Caster) &&
+                (!checkTargetable || TargetIsTargetable()) &&
                 HasRequiredTags() &&
                 (ignoreRooted || !rooted || !Data.CantCastWhileRooted) &&
                 (!suppressed || Data.CannotBeSuppressed) &&
@@ -577,7 +797,19 @@ public partial class Spell : IEventSource
             bool isCrit = isAutoAttackOrOverride && Caster.IsNextAutoCrit; //TODO:
 
             Caster.Stats.CurrentMana -= ManaCost;
-            CurrentAmmo -= AmmoCost;
+            int spentAmmo = consumesAmmo ? SpendAmmo(AmmoCost) : 0;
+            if (UsesAmmo && !isAutoAttackOrOverride)
+            {
+                if (consumesAmmo && CurrentAmmo < AmmoCost)
+                {
+                    float waitForAmmo = MathF.Max(0f, CurrentAmmoCooldown);
+                    cooldown = MaxAmmo > 1 ? MathF.Max(GetBetweenCastCooldown(level), waitForAmmo) : waitForAmmo;
+                }
+                else
+                {
+                    cooldown = GetBetweenCastCooldown(level);
+                }
+            }
 
             bool noMissile = _castType == CastType.CAST_Instant ||
                 // Protection from Riots
@@ -605,7 +837,7 @@ public partial class Spell : IEventSource
             }
 
             SpellMissile? missile = null;
-            CastInfo castInfo = CreateCastInfo(isAutoAttackOrOverride, missile: null, targets);
+            CastInfo castInfo = CreateCastInfo(isAutoAttackOrOverride, missile: null, targets, spentAmmo: spentAmmo);
             if (!noMissile)
             {
                 missile = CreateSpellMissile(castInfo);
@@ -714,7 +946,7 @@ public partial class Spell : IEventSource
                 //     or OrderType.AttackTerrainSustained;
 
                 //TODO: Perhaps the following checks should not be performed here
-                if (!CanCast(ignoreRooted: true))
+                if (!CanCast(ignoreRooted: true, checkTargetable: false))
                     return CSS.Unknown;
                 else if ((moving && !Data.CanMoveWhileChanneling) || Caster.MovementParameters != null)
                     return CSS.Move;
@@ -791,10 +1023,29 @@ public partial class Spell : IEventSource
                 if (!noCooldown)
                 {
                     float adjustedCooldown = TryCatch(() => Script.AdjustCooldown(), float.NaN);
-                    cooldown = !float.IsNaN(adjustedCooldown) ? adjustedCooldown : cooldown;
+                    if (!float.IsNaN(adjustedCooldown))
+                    {
+                        cooldown = adjustedCooldown;
+                    }
+                    else if (UsesAmmo && !isAutoAttackOrOverride)
+                    {
+                        if (consumesAmmo && CurrentAmmo < AmmoCost)
+                        {
+                            float waitForAmmo = MathF.Max(0f, CurrentAmmoCooldown);
+                            cooldown = MaxAmmo > 1 ? MathF.Max(GetBetweenCastCooldown(level), waitForAmmo) : waitForAmmo;
+                        }
+                        else
+                        {
+                            cooldown = GetBetweenCastCooldown(level);
+                        }
+                    }
                     ///Console.WriteLine($"{Slot} AdjustCooldown");
 
                     PutOnCooldown(cooldown);
+                }
+                else if (!execute && spentAmmo > 0)
+                {
+                    AddAmmo(spentAmmo);
                 }
                 // Cast completed
 
@@ -839,12 +1090,11 @@ public partial class Spell : IEventSource
             targetsHit = 0;
 
             if (IsAutoAttack && missile == null && Script is IBasicAttackProjectile selector &&
-                targets.Count == 1)
+                targets.Count == 1 && selector.SelectProjectile(targets[0].Unit, targets[0].HitResult) is { } shot)
             {
                 // Keep a single attack order, attack roll and hit. The projectile owns impact.
                 // It is not the auto-attack missile: a second swing (Draven's other axe) or an
                 // attack-stop would otherwise make the client delete the one still in flight.
-                var shot = selector.SelectProjectile(targets[0].Unit, targets[0].HitResult);
                 var info = CreateCastInfo(false, null, targets, shot);
                 var projectile = new SpellTargetMissile(shot, info, flags);
                 info.Missile = projectile;
@@ -875,7 +1125,8 @@ public partial class Spell : IEventSource
             bool isAutoAttackOrOverride,
             SpellMissile? missile,
             List<CastTarget> targets,
-            Spell? projectile = null
+            Spell? projectile = null,
+            int spentAmmo = 0
         )
         {
             return new CastInfo()
@@ -906,8 +1157,8 @@ public partial class Spell : IEventSource
 
                 ManaCost = manaCost,
                 SpellCastLaunchPosition = castPos,
-                AmmoUsed = IsItem ? (Caster.ItemInventory.GetItem((byte)(Slot - (int)SpellSlotType.InventorySlots))?.ItemData.Consumed ?? true ? 1 : 0) : AmmoCost,
-                AmmoRechargeTime = CurrentAmmoCooldown,
+                AmmoUsed = IsItem ? (Caster.ItemInventory.GetItem((byte)(Slot - (int)SpellSlotType.InventorySlots))?.ItemData.Consumed ?? true ? 1 : 0) : spentAmmo,
+                AmmoRechargeTime = UsesAmmo && CurrentAmmo < MaxAmmo ? CurrentAmmoCooldown : 0f,
             };
         }
 
@@ -1001,7 +1252,7 @@ public partial class Spell : IEventSource
             }
             else if (targetingType == TargetingType.Target)
             {
-                return [target!];
+                return TargetIsTargetable() ? [target!] : [];
             }
             else if (targetingType == TargetingType.Area)
             {
@@ -1057,8 +1308,13 @@ public partial class Spell : IEventSource
         State = CurrentCooldown > 0 ? SpellState.COOLDOWN : SpellState.READY;
         if (IsVisibleSpell && ClientId != -1)
         {
-            float total = CurrentCooldown > 0 ? MathF.Max(CurrentCooldown, Cooldown) : 0;
+            float baseCd = UsesAmmo ? GetBetweenCastCooldown(Level) : Cooldown;
+            float total = CurrentCooldown > 0 ? MathF.Max(CurrentCooldown, baseCd) : 0;
             Game.PacketNotifier.NotifyCHAR_SetCooldown(Caster, Slot, CurrentCooldown, total, ClientId);
+            if (_resyncClientCooldown)
+            {
+                _clientCooldownResyncTimer = 0.15f;
+            }
         }
     }
 
@@ -1160,10 +1416,69 @@ public partial class Spell : IEventSource
     Vector2 _prevCasterPosition;
     public void Update()
     {
-        CurrentCooldown = MathF.Max(CurrentCooldown - Game.Time.DeltaTimeSeconds, 0);
+        float dt = Game.Time.DeltaTimeSeconds;
+        CurrentCooldown = MathF.Max(CurrentCooldown - dt, 0);
         if (CurrentCooldown is 0 && State is SpellState.COOLDOWN)
         {
             State = SpellState.READY;
+        }
+        if (UsesAmmo && Level > 0)
+        {
+            if (!Game.Config.GameFeatures.HasFlag(FeatureFlags.EnableCooldowns))
+            {
+                if (CurrentAmmo < MaxAmmo)
+                {
+                    CurrentAmmo = MaxAmmo;
+                    CurrentAmmoCooldown = 0f;
+                    CurrentAmmoCooldownTotal = 0f;
+                    SendAmmoUpdate();
+                }
+            }
+            else if (CurrentAmmo < MaxAmmo && State is not (SpellState.CASTING or SpellState.CHANNELING))
+            {
+                if (CurrentAmmoCooldown <= 0f)
+                {
+                    StartAmmoRecharge(Level);
+                    SendAmmoUpdate();
+                }
+                else
+                {
+                    CurrentAmmoCooldown = MathF.Max(0f, CurrentAmmoCooldown - dt);
+                    if (CurrentAmmoCooldown <= 0f)
+                    {
+                        CurrentAmmo = Math.Min(MaxAmmo, CurrentAmmo + 1);
+                        if (CurrentAmmo < MaxAmmo)
+                        {
+                            StartAmmoRecharge(Level);
+                        }
+                        else
+                        {
+                            CurrentAmmoCooldownTotal = 0f;
+                        }
+                        if (CurrentAmmo >= AmmoCost && CurrentCooldown > GetBetweenCastCooldown(Level))
+                        {
+                            CurrentCooldown = 0f;
+                            State = SpellState.READY;
+                            if (IsVisibleSpell && ClientId != -1)
+                            {
+                                Game.PacketNotifier.NotifyCHAR_SetCooldown(Caster, Slot, 0f, 0f, ClientId);
+                            }
+                        }
+                        SendAmmoUpdate();
+                    }
+                }
+            }
+        }
+        if (_clientCooldownResyncTimer > 0f)
+        {
+            _clientCooldownResyncTimer -= dt;
+            if (_clientCooldownResyncTimer <= 0f && IsVisibleSpell && ClientId != -1)
+            {
+                float baseCd = UsesAmmo ? GetBetweenCastCooldown(Level) : Cooldown;
+                float total = CurrentCooldown > 0 ? MathF.Max(CurrentCooldown, baseCd) : 0f;
+                Game.PacketNotifier.NotifyCHAR_SetCooldown(Caster, Slot, CurrentCooldown, total, ClientId);
+                SendAmmoUpdate();
+            }
         }
         _prevCasterPosition = _currCasterPosition;
         _currCasterPosition = Caster.Position;

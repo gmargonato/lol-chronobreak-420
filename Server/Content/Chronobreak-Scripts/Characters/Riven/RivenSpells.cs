@@ -565,11 +565,22 @@ namespace Buffs
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateAttachBoneName = new[] { "", "weapon" },
+            AutoBuffActivateAttachBoneName = new[] { "", "BUFFBONE_GLB_WEAPON_2" },
             AutoBuffActivateEffect = new[] { "Riven_Base_R_Buff.troy", "Riven_Base_R_Sword.troy" },
             BuffName = "RivenFengShuiEngine",
             BuffTextureName = "Riven_BladeoftheExile.dds",
         };
+
+        // The whole sword needs its own animations: they hold it by another bone.
+        private static readonly string[] Animations =
+        {
+            "Attack1", "Attack2", "Attack3", "Crit", "Idle1", "Run", "Spell1a", "Spell1b", "Spell1c", "Spell2", "Spell3",
+        };
+
+        public override void OnActivate()
+        {
+            foreach (string name in Animations) OverrideAnimation(name, name + "_ult", owner);
+        }
 
         public override void OnUpdateStats()
         {
@@ -579,6 +590,7 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
+            foreach (string name in Animations) ClearOverrideAnimation(name, owner);
             if (owner is ObjAIBase riven)
             {
                 var st = Spells.RivenKit.For(riven);

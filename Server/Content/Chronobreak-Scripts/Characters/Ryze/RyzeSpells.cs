@@ -53,21 +53,12 @@ namespace Spells
         }
     }
 
-    // E — Spell Flux. Bounces come from ChainMissileParameters and BounceRadius.
+    // E — Spell Flux. Bounces between enemies and Ryze: each hit fires SpellFluxMissile at the next unit.
     public class SpellFlux : SpellScript
     {
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
-            ChainMissileParameters = new()
-            {
-                CanHitCaster = true,
-                CanHitEnemies = true,
-                CanHitFriends = false,
-                CanHitSameTarget = true,
-                CanHitSameTargetConsecutively = false,
-                MaximumHits = 5,
-            },
             TriggersSpellCasts = true,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
@@ -75,19 +66,36 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (target == owner || target.Team == owner.Team)
+            RyzeKit.FluxHit(owner, target, new HashSet<AttackableUnit>(), 1);
+        }
+    }
+
+    public class SpellFluxMissile : SpellScript
+    {
+        internal HashSet<AttackableUnit> Visited = new();
+        internal int Hits;
+        /// <summary>Stands in for Ryze: a missile at its own caster is never shown.</summary>
+        internal Minion? RyzeMark;
+
+        public override SpellScriptMetadata MetaData { get; } = new()
+        {
+            // The flags of the data only allow Ryze himself.
+            OverrideFlags = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectFriends | SpellDataFlags.AffectNeutral
+                | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectUntargetable,
+            TriggersSpellCasts = false,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            if (RyzeMark is { } mark && target == mark)
             {
-                return;
+                RyzeMark = null;
+                mark.Die(CreateDeathData(false, 0, mark, mark, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 0));
+                target = owner;
             }
-            int rank = System.Math.Clamp(GetSlotSpellLevel(owner, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
-            var data = owner.Spells.E.Data;
-            float shred = -data.Effect2Amount[rank];
-            AddBuff(attacker, target, new Buffs.SpellFlux(shred), 1, 1, 5f,
-                BuffAddType.REPLACE_EXISTING, BuffType.SHRED, 0, true, false, false);
-            float damage = RyzeKit.SpellDamage(data, rank, owner);
-            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                1, 0, 0, false, false, attacker);
-            RyzeKit.DesperateSplash(owner, attacker, target, damage);
+            RyzeKit.FluxHit(owner, target, Visited, Hits + 1);
         }
     }
 
@@ -131,34 +139,6 @@ namespace Spells
         }
     }
 
-    // ExtraSpell2 — Spell Flux bounce missile slot.
-    public class SpellFluxMissile : SpellScript
-    {
-        public override SpellScriptMetadata MetaData { get; } = new()
-        {
-            TriggersSpellCasts = false,
-            IsDamagingSpell = true,
-            NotSingleTargetSpell = false,
-        };
-
-        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
-        {
-            if (target == null || target == owner || target.Team == owner.Team)
-            {
-                return;
-            }
-            int rank = System.Math.Clamp(GetSlotSpellLevel(owner, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
-            var data = owner.Spells.E.Data;
-            float shred = -data.Effect2Amount[rank];
-            AddBuff(attacker, target, new Buffs.SpellFlux(shred), 1, 1, 5f,
-                BuffAddType.REPLACE_EXISTING, BuffType.SHRED, 0, true, false, false);
-            float damage = RyzeKit.SpellDamage(data, rank, owner);
-            ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
-                1, 0, 0, false, false, attacker);
-            RyzeKit.DesperateSplash(owner, attacker, target, damage);
-        }
-    }
-
     internal static class RyzeKit
     {
         public static float SpellDamage(SpellData data, int rank, ObjAIBase ryze)
@@ -168,12 +148,67 @@ namespace Spells
                 + GetMaxPAR(ryze, PrimaryAbilityResourceType.MANA) * data.Effect3Amount[rank] / 100f;
         }
 
+        private const int FluxHits = 5;
+
+        /// <summary>One hit of Spell Flux, then the bounce to the next unit: a new enemy, else Ryze, else an enemy again.</summary>
+        public static void FluxHit(ObjAIBase ryze, AttackableUnit target, HashSet<AttackableUnit> visited, int hits)
+        {
+            if (target != ryze)
+            {
+                int rank = System.Math.Clamp(GetSlotSpellLevel(ryze, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
+                var data = ryze.Spells.E.Data;
+                BreakSpellShields(target);
+                AddBuff(ryze, target, new Buffs.SpellFlux(-data.Effect2Amount[rank]), 1, 1, 5f,
+                    BuffAddType.REPLACE_EXISTING, BuffType.SHRED, 0, true, false, false);
+                float damage = SpellDamage(data, rank, ryze);
+                ApplyDamage(ryze, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
+                    1, 0, 0, false, false, ryze);
+                SpellEffectCreate(out _, out _, "SpellFlux_tar2.troy", default, ryze.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, ryze,
+                    false, target, default, default, target, default, default, true, false, false, false, false);
+                DesperateSplash(ryze, ryze, target, damage);
+            }
+            visited.Add(target);
+            if (hits >= FluxHits)
+            {
+                return;
+            }
+            const SpellDataFlags enemies = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
+            float radius = ryze.Spells.E.Data.BounceRadius;
+            var near = GetClosestUnitsInArea(ryze, target.Position3D, radius, enemies, int.MaxValue, default, true).Where(u => u != target && !IsDead(u)).ToList();
+            AttackableUnit? next = near.FirstOrDefault(u => !visited.Contains(u));
+            if (next == null && target != ryze && !IsDead(ryze) && Vector2.Distance(ryze.Position, target.Position) <= radius)
+            {
+                next = ryze;
+            }
+            next ??= near.FirstOrDefault();
+            if (next == null)
+            {
+                return;
+            }
+            var bounce = ryze.Spells[(int)SpellSlotType.ExtraSlots + 1];
+            if (bounce.Script is SpellFluxMissile script)
+            {
+                script.Visited = visited;
+                script.Hits = hits;
+                if (next == ryze)
+                {
+                    script.RyzeMark = ApiFunctionManager.AddMinion(ryze, "TestCubeRender10Vision", "k", ryze.Position, ryze.Team,
+                        ignoreCollision: true, targetable: false);
+                    SetNoRender(script.RyzeMark, true);
+                    next = script.RyzeMark;
+                }
+                SpellCast(ryze, next, next.Position3D, next.Position3D, 1, SpellSlotType.ExtraSlots, 1, true, true, false, false, false, true, target.Position3D);
+            }
+        }
+
         public static void DesperateSplash(ObjAIBase ryze, ObjAIBase caster, AttackableUnit primary, float damage)
         {
             if (GetBuffCountFromCaster(ryze, ryze, nameof(Buffs.DesperatePower)) <= 0)
             {
                 return;
             }
+            SpellEffectCreate(out _, out _, "DesperatePower_aoe.troy", default, ryze.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, ryze,
+                false, primary, default, default, primary, default, default, true, false, false, false, false);
             var flags = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
             foreach (var unit in GetUnitsInArea(ryze, primary.Position3D, 300f, flags, default, true))
             {
@@ -287,7 +322,9 @@ namespace Buffs
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            AutoBuffActivateEffect = new[] { "ManaLeach_tar2.troy" },
+            // Lightning on both hands; without a bone it hides at his feet.
+            AutoBuffActivateEffect = new[] { "ManaLeach_tar2.troy", "ManaLeach_tar2.troy" },
+            AutoBuffActivateAttachBoneName = new[] { "R_BUFFBONE_GLB_HAND_LOC", "L_BUFFBONE_GLB_HAND_LOC" },
             BuffName = "DesperatePower",
             BuffTextureName = "Ryze_DesperatePower.dds",
             NonDispellable = true,

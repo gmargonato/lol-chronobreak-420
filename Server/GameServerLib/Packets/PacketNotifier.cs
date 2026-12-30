@@ -137,7 +137,7 @@ namespace PacketDefinitions420
                 UniqueName = monster.Name,
                 Name = monster.Name,
                 SkinName = monster.Model,
-                FaceDirectionPosition = monster.Direction,
+                FaceDirectionPosition = monster.GetPosition3D() + monster.Direction * 100f, // a point, not a direction
                 DamageBonus = monster.DamageBonus,
                 HealthBonus = monster.HealthBonus,
                 InitialLevel = monster.MinionLevel,
@@ -238,7 +238,7 @@ namespace PacketDefinitions420
                 CasterNetID = ci.Caster.NetId,
 
                 SpellChainOwnerNetID = ci.SpellChainOwner.NetId,
-                PackageHash = ci.Caster.GetObjHash(),
+                PackageHash = ci.Spell.PackageHashOverride ?? ci.Caster.GetObjHash(),
                 MissileNetID = ci.Missile?.NetId ?? 0,
 
                 Targets = ci.Targets.Select(
@@ -327,7 +327,7 @@ namespace PacketDefinitions420
                 Speed = speed,
                 Delay = delay
             };
-            _packetHandlerManager.BroadcastPacket(misPacket, Channel.CHL_S2C);
+            VisionService.BroadCastVisionPacket(m, misPacket);
         }
 
         public void NotifyS2C_ChangeMissileTarget(SpellMissile m, Vector3 pos)
@@ -337,7 +337,7 @@ namespace PacketDefinitions420
                 SenderNetID = m.NetId,
                 TargetPosition = pos,
             };
-            _packetHandlerManager.BroadcastPacket(misPacket, Channel.CHL_S2C);
+            VisionService.BroadCastVisionPacket(m, misPacket);
         }
 
         public void NotifySpawnLevelProp(LevelProp levelProp, int userId, TeamId team)
@@ -432,7 +432,7 @@ namespace PacketDefinitions420
                 SenderNetID = owner.NetId,
                 AIState = (uint)state
             };
-            _packetHandlerManager.BroadcastPacket(targetPacket, Channel.CHL_S2C);
+            VisionService.BroadCastVisionPacket(owner, targetPacket);
         }
 
         /// <summary>
@@ -953,7 +953,7 @@ namespace PacketDefinitions420
                 LerpTime = turnTime
             };
 
-            _packetHandlerManager.BroadcastPacket(facePacket, Channel.CHL_S2C);
+            VisionService.BroadCastVisionPacket(obj, facePacket);
         }
 
         public void NotifyFXEnterTeamVisibility(uint particleNetId, uint senderNetId, TeamId team, int userId)
@@ -1143,6 +1143,7 @@ namespace PacketDefinitions420
             }
 
             NotifyLeaveLocalVisibilityClient(o, team, userId);
+            NotifyOnLeaveTeamVisibility(o, team, userId);
         }
 
         /// <summary>
@@ -1917,23 +1918,19 @@ namespace PacketDefinitions420
 
         public void NotifyS2C_AmmoUpdate(Spell spell)
         {
-            if (spell.Caster is Champion ch)
+            if (spell.Caster is Champion ch && spell.UsesAmmo && !spell.Data.AmmoCountHiddenInUI)
             {
+                bool recharging = spell.CurrentAmmo < spell.MaxAmmo && spell.CurrentAmmoCooldown > 0f;
                 var packet = new S2C_AmmoUpdate
                 {
-                    IsSummonerSpell = spell.SpellName.StartsWith("Summoner"),
+                    IsSummonerSpell = spell.IsSummonerSpell,
                     SpellSlot = spell.Slot,
                     CurrentAmmo = spell.CurrentAmmo,
-                    // TODO: Implement this. Example spell which uses it is Syndra R.
-                    MaxAmmo = -1,
+                    MaxAmmo = spell.MaxAmmo,
+                    AmmoRecharge = recharging ? spell.CurrentAmmoCooldown : 0f,
+                    AmmoRechargeTotalTime = recharging ? spell.CurrentAmmoCooldownTotal : 0f,
                     SenderNetID = spell.Caster.NetId
                 };
-
-                if (spell.CurrentAmmo < spell.SpellData.MaxAmmo)
-                {
-                    packet.AmmoRecharge = spell.CurrentAmmoCooldown;
-                    packet.AmmoRechargeTotalTime = spell.AmmoCooldown;
-                }
 
                 _packetHandlerManager.SendPacket(ch.ClientId, packet, Channel.CHL_S2C);
             }
@@ -2268,6 +2265,23 @@ namespace PacketDefinitions420
             _packetHandlerManager.BroadcastPacket(packet, Channel.CHL_S2C);
         }
 
+        public void NotifyS2C_TeamUpdateDragonBuffCount(TeamId team, uint count)
+        {
+            if (team is not (TeamId.TEAM_ORDER or TeamId.TEAM_CHAOS))
+            {
+                return;
+            }
+
+            var packet = new S2C_TeamUpdateDragonBuffCount
+            {
+                TeamIsOrder = team == TeamId.TEAM_ORDER,
+                Unknown2 = 0,
+                Count = count
+            };
+
+            _packetHandlerManager.BroadcastPacket(packet, Channel.CHL_S2C);
+        }
+
         /// <summary>
         /// Sends a packet to either all players with vision of the specified GameObject or a specified user.
         /// The packet contains details of which team lost visibility of the GameObject and should only be used after it is first initialized into vision (NotifyEnterVisibility).
@@ -2289,8 +2303,7 @@ namespace PacketDefinitions420
 
             if (userId < 0)
             {
-                // TODO: Verify if we should use BroadcastPacketTeam instead.
-                _packetHandlerManager.BroadcastPacket(leaveTeamVis, Channel.CHL_S2C);
+                _packetHandlerManager.BroadcastPacketTeam(team, leaveTeamVis, Channel.CHL_S2C);
             }
             else
             {
@@ -2311,7 +2324,7 @@ namespace PacketDefinitions420
                 Pause = pause
             };
 
-            _packetHandlerManager.BroadcastPacket(animPacket, Channel.CHL_S2C);
+            VisionService.BroadCastVisionPacket(obj, animPacket);
         }
 
         /// <summary>
@@ -2426,7 +2439,7 @@ namespace PacketDefinitions420
                 AnimationOverrides = u.AnimationStates
             };
 
-            _packetHandlerManager.BroadcastPacket(setAnimPacket, Channel.CHL_S2C);
+            VisionService.BroadCastVisionPacket(u, setAnimPacket);
         }
 
         public void NotifyS2C_SetGreyscaleEnabledWhenDead(ClientInfo client, bool enabled)
@@ -3196,6 +3209,7 @@ namespace PacketDefinitions420
         /// </summary>
         public void NotifyWaypointGroup()
         {
+            int syncId = Environment.TickCount;
             foreach (var kv in _heldMovementData)
             {
                 int userId = kv.Key;
@@ -3203,13 +3217,18 @@ namespace PacketDefinitions420
 
                 if (list.Count > 0)
                 {
+                    foreach (var data in list)
+                    {
+                        data.SyncID = syncId;
+                    }
+
                     var packet = new WaypointGroup
                     {
-                        SyncID = Environment.TickCount,
+                        SyncID = syncId,
                         Movements = list
                     };
 
-                    _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_LOW_PRIORITY);
+                    _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_S2C);
 
                     list.Clear();
                 }

@@ -471,18 +471,18 @@ public partial class GenericBot
             return DistanceFromLane(Lane.LANE_L) <= DistanceFromLane(Lane.LANE_R) ? Lane.LANE_L : Lane.LANE_R;
         }
 
-        /// <summary>Seconds until a camp is (expected to be) up again: from when we saw it cleared, else the camp's own timer.</summary>
+        /// <summary>Seconds until a camp is (expected to be) up again: the later of our own clear and the camp's own timer,
+        /// which also knows about kills by others.</summary>
         internal float SecondsUntilUp(NeutralMinionCamp camp, float now)
         {
             if (JungleCamps.IsUp(camp))
             {
                 return 0f;
             }
-            if (_campClearedAt.TryGetValue(camp.CampIndex, out float clearedAt))
-            {
-                return Math.Max(0f, clearedAt + JungleCamps.RespawnSeconds(camp) - now);
-            }
-            return JungleCamps.FirstSpawnIn(camp, now);
+            float timer = JungleCamps.SpawnsIn(camp, now);
+            return _campClearedAt.TryGetValue(camp.CampIndex, out float clearedAt)
+                ? Math.Max(timer, clearedAt + JungleCamps.RespawnSeconds(camp) - now)
+                : timer;
         }
 
         private void MarkCleared(NeutralMinionCamp camp, float now)

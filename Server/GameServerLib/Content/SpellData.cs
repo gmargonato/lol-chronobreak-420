@@ -17,7 +17,7 @@ namespace Chronobreak.GameServer.Content
         //AISpeed
         public string AlternateName { get; set; } = "";
         public bool AlwaysSnapFacing { get; set; }
-        //AmmoCountHiddenInUI
+        public bool AmmoCountHiddenInUI { get; set; }
         public float[] AmmoRechargeTime { get; set; } = { 0, 0, 0, 0, 0, 0, 0 };
         public int[] AmmoUsed { get; set; } = { 1, 1, 1, 1, 1, 1, 1 };
         public string AnimationLeadOutName { get; set; } = "";
@@ -65,12 +65,14 @@ namespace Chronobreak.GameServer.Content
         /// <summary>This data, or a copy with shorter cooldowns: the loaded instance is shared and stays as it is.</summary>
         internal SpellData WithCooldownCap(float seconds)
         {
-            if (Cooldown.All(cooldown => cooldown <= seconds))
+            if (Cooldown.All(cooldown => cooldown <= seconds)
+                && AmmoRechargeTime.All(time => time <= seconds))
             {
                 return this;
             }
             var copy = (SpellData)MemberwiseClone();
             copy.Cooldown = Cooldown.Select(cooldown => Math.Min(cooldown, seconds)).ToArray();
+            copy.AmmoRechargeTime = AmmoRechargeTime.Select(time => Math.Min(time, seconds)).ToArray();
             return copy;
         }
         //CursorChangesInGrass
@@ -247,20 +249,22 @@ namespace Chronobreak.GameServer.Content
             //AISpeed
             AlternateName = file.GetValue("SpellData", "AlternateName", name);
             AlwaysSnapFacing = file.GetValue("SpellData", "AlwaysSnapFacing", AlwaysSnapFacing);
-            //AmmoCountHiddenInUI
-            float lastValidTime = 0;
-            for (var i = 1; i <= 6 + 1; i++)
+            AmmoCountHiddenInUI = file.GetValue("SpellData", "AmmoCountHiddenInUI", AmmoCountHiddenInUI);
+            // 1-indexed to match Cooldown / ManaCost / CastRange (index 0 = base value).
+            AmmoRechargeTime[0] = file.GetValue("SpellData", "AmmoRechargeTime", AmmoRechargeTime[0]);
+            float lastValidTime = AmmoRechargeTime[0];
+            for (var i = 1; i <= 6; i++)
             {
                 float time = file.GetValue("SpellData", $"AmmoRechargeTime{i}", 0f);
 
                 if (time > 0)
                 {
-                    AmmoRechargeTime[i - 1] = time;
+                    AmmoRechargeTime[i] = time;
                     lastValidTime = time;
                 }
                 else
                 {
-                    AmmoRechargeTime[i - 1] = lastValidTime;
+                    AmmoRechargeTime[i] = lastValidTime;
                 }
             }
             AmmoUsed = file.GetMultiInt("SpellData", "AmmoUsed", 6, AmmoUsed[0]);

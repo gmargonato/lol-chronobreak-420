@@ -42,7 +42,7 @@ namespace Spells
             float totalHeal = baseHeal + ap * apRatio + fury * (healPerFury + ap * apPerFury);
             IncHealth(owner, totalHeal, owner);
 
-            SpellEffectCreate(out _, out _, "Tryndamere_Base_BloodLust_Flame.troy", default, GetTeamID_CS(owner), 10, 0,
+            SpellEffectCreate(out _, out _, "Tryndamere_Heal.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 true, false, false, false, false);
         }
@@ -170,7 +170,7 @@ namespace Spells
             float dur = data.Effect3Amount[rank] > 0 ? data.Effect3Amount[rank] : 5f;
 
             IncPAR(owner, furyGain, PrimaryAbilityResourceType.Battlefury);
-            AddBuff(owner, owner, new Buffs.UndyingRageBuff(minHp), 1, 1, dur,
+            AddBuff(owner, owner, new Buffs.UndyingRage(minHp), 1, 1, dur,
                 BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
     }
@@ -183,6 +183,7 @@ namespace Buffs
     {
         private float lastCombatTime;
         private float lastDecayTime;
+        private EffectEmitter? flame;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -196,6 +197,24 @@ namespace Buffs
         {
             lastCombatTime = GetGameTime();
             lastDecayTime = GetGameTime();
+        }
+
+        public override void OnDeactivate(bool expired) => ShowFlame(false);
+
+        // The red sparks: there as long as he has Fury. They burn until they are removed.
+        private void ShowFlame(bool show)
+        {
+            if (show && flame == null)
+            {
+                SpellEffectCreate(out flame, out _, "Tryndamere_Base_BloodLust_Flame.troy", default, GetTeamID_CS(owner), 10, 0,
+                    TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
+                    false, false, false, false, false);
+            }
+            else if (!show && flame != null)
+            {
+                SpellEffectRemove(flame);
+                flame = null;
+            }
         }
 
         public override void OnUpdateStats()
@@ -221,6 +240,7 @@ namespace Buffs
 
         public override void OnUpdateActions()
         {
+            ShowFlame(!IsDead(owner) && GetPAR(owner, PrimaryAbilityResourceType.Battlefury) >= 3f);
             if (IsDead(owner)) return;
             float now = GetGameTime();
             // Decay 5 Fury per second after 8 seconds out of combat
@@ -291,24 +311,16 @@ namespace Buffs
     public class MockingShoutSlow : BuffScript
     {
         private readonly float slowPct;
-        private EffectEmitter? chickenFx;
 
         public MockingShoutSlow(float slowPct = 0.30f) => this.slowPct = slowPct;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
+            // The client shows the chicken and the slow of this buff by itself.
             BuffName = "MockingShoutSlow",
             BuffTextureName = "Tryndamere_W.dds",
         };
 
-        public override void OnActivate()
-        {
-            SpellEffectCreate(out chickenFx, out _, "Chicken_buf.troy", default, GetTeamID_CS(attacker), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
-                false, false, false, false, false);
-        }
-
-        public override void OnDeactivate(bool expired) => chickenFx?.SetToRemove();
         public override void OnUpdateStats() => IncPercentMovementSpeedMod(owner, -slowPct);
     }
 
@@ -333,12 +345,19 @@ namespace Buffs
 
         public override void OnActivate()
         {
-            SpellEffectCreate(out fx, out _, "DarkChampion_attack_trail.troy", default, GetTeamID_CS(owner), 10, 0,
+            SpellEffectCreate(out fx, out _, "Slash.troy", default, GetTeamID_CS(owner), 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 false, false, false, false, false);
+            // The dash replaces the spin of the cast with his run.
+            owner.PlayAnimation("Spell3", 0, speedScale: 1, flags: AnimationFlags.Lock);
         }
 
-        public override void OnDeactivate(bool expired) => fx?.SetToRemove();
+        public override void OnDeactivate(bool expired)
+        {
+            fx?.SetToRemove();
+            owner.StopAnimation("Spell3", fade: true);
+        }
+
         public override void OnMoveEnd() => SpellBuffRemoveCurrent(owner);
 
         public override void OnUpdateActions()
@@ -359,36 +378,25 @@ namespace Buffs
         }
     }
 
-    public class UndyingRageBuff : BuffScript
+    // Named as the client's own buff, which gives it the icon with the timer.
+    public class UndyingRage : BuffScript
     {
         private readonly float minHp;
-        private EffectEmitter? bufFx;
-        private EffectEmitter? glowFx;
+        private float lastShown = float.MinValue;
 
-        public UndyingRageBuff(float minHp = 1f) => this.minHp = Math.Max(1f, minHp);
+        public UndyingRage(float minHp = 1f) => this.minHp = Math.Max(1f, minHp);
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
+            AutoBuffActivateAttachBoneName = new[] { "C_BUFFBONE_GLB_LAYOUT_LOC", "L_BUFFBONE_GLB_FOOT_LOC", "R_BUFFBONE_GLB_FOOT_LOC" },
+            AutoBuffActivateEffect = new[] { "UndyingRage_buf.troy", "UndyingRage_glow.troy", "UndyingRage_glow.troy" },
             BuffName = "UndyingRage",
             BuffTextureName = "Tryndamere_R.dds",
             NonDispellable = true,
         };
 
-        public override void OnActivate()
-        {
-            SpellEffectCreate(out bufFx, out _, "UndyingRage_buf.troy", default, GetTeamID_CS(owner), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
-                false, false, false, false, false);
-            SpellEffectCreate(out glowFx, out _, "UndyingRage_glow.troy", default, GetTeamID_CS(owner), 10, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
-                false, false, false, false, false);
-        }
-
-        public override void OnDeactivate(bool expired)
-        {
-            bufFx?.SetToRemove();
-            glowFx?.SetToRemove();
-        }
+        public override void OnActivate() => OverrideAnimation("Run", "Run2", owner);
+        public override void OnDeactivate(bool expired) => ClearOverrideAnimation("Run", owner);
 
         public override void OnPreDamage(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource)
         {
@@ -396,6 +404,11 @@ namespace Buffs
             if (hp - damageAmount < minHp)
             {
                 damageAmount = Math.Max(0f, hp - minHp);
+                if (GetGameTime() - lastShown >= 1f)
+                {
+                    lastShown = GetGameTime();
+                    ApiHandlers.PacketNotifier.NotifyDisplayFloatingText(new FloatingTextData(owner, "Can't die!", FloatTextType.Invulnerable, 1073741833));
+                }
             }
         }
     }

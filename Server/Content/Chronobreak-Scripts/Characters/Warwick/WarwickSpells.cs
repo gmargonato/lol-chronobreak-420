@@ -86,12 +86,9 @@ namespace Spells
         }
     }
 
-    // E — Blood Scent (Toggle)
+    // E — Blood Scent. Custom: a passive (see Buffs.BloodScent), its slot stays sealed.
     public class BloodScent : SpellScript
     {
-        public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.BloodScent)), 1600f, Free: true);
-        public override bool BotKeepUp => !HasBuff(owner, nameof(Buffs.BloodScent));
-
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,
@@ -100,28 +97,67 @@ namespace Spells
             IsDamagingSpell = false,
             NotSingleTargetSpell = true,
         };
+    }
 
-        public override void SelfExecute()
+    // R — Infinite Duress (blink + ExtraSpell1 InfiniteDuressChannel for 1.8s suppression channel,
+    // 5 on-hit strikes, 30% lifesteal, and the Spell4 -> Spell4_Loop -> Spell4_Winddown animation sequence)
+    public class InfiniteDuress : SpellScript
+    {
+        public override SpellScriptMetadata MetaData { get; } = new()
         {
-            if (HasBuff(owner, nameof(Buffs.BloodScent)))
+            CastingBreaksStealth = true,
+            // Effectively instant: the client's InfiniteDuress.inibin is flagged Instacast and the
+            // teleport has to happen before InfiniteDuressChannel starts its animation sequence.
+            CastTime = 0.01f,
+            OverrideFlags = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes,
+            DoesntBreakShields = false,
+            TriggersSpellCasts = true,
+            IsDamagingSpell = true,
+            NotSingleTargetSpell = false,
+        };
+
+        public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
+        {
+            if (target == null || IsDead(target))
             {
-                SpellBuffRemove(owner, nameof(Buffs.BloodScent), owner, 0);
-                SpellBuffRemove(owner, nameof(Buffs.BloodScentSpeed), owner, 0);
+                return;
             }
-            else
+
+            // Blink directly in front of the target champion before casting InfiniteDuressChannel
+            Vector3 ownerPos = GetUnitPosition(owner);
+            Vector3 victimPos = GetUnitPosition(target);
+            Vector3 dir = victimPos - ownerPos;
+            dir.Y = 0;
+            dir = dir.LengthSquared() > 0.001f ? Vector3.Normalize(dir) : Vector3.UnitZ;
+            Vector3 blinkPos = victimPos - dir * 100f;
+            blinkPos.Y = victimPos.Y;
+            if (!IsPathable(blinkPos))
             {
-                AddBuff(owner, owner, new Buffs.BloodScent(),
-                    1, 1, 25000f, BuffAddType.REPLACE_EXISTING, BuffType.AURA, 0, true, false, false);
-                SpellEffectCreate(out _, out _, "Bloodscent_cas.troy", default, GetTeamID_CS(owner), 10, 0,
-                    TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
-                    true, false, false, false, false);
+                blinkPos = victimPos;
             }
-            SetSlotSpellCooldownTime(owner, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots, 0.5f);
+            TeleportToPosition(owner, blinkPos);
+            FaceDirection(owner, victimPos);
+
+            // Brief safety suppression during the channel spell's windup; ChannelingStart refreshes it
+            // for the full duration (and auto-expires cleanly if Warwick is interrupted before then).
+            AddBuff(owner, target, new Buffs.InfiniteDuressSuppression(),
+                1, 1, 0.5f, BuffAddType.REPLACE_EXISTING, BuffType.SUPPRESSION, 0, true, false, false);
+
+            // ExtraSpell1 (slot 0) = InfiniteDuressChannel: no Instacast flag in its client .inibin,
+            // carries Spell4 -> Spell4_Loop -> Spell4_Winddown, and runs after the blink packet.
+            int rank = Math.Clamp(GetSlotSpellLevel(owner, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 3);
+            SpellCast(owner, target, victimPos, victimPos, 0, SpellSlotType.ExtraSlots, rank,
+                overrideCoolDownCheck: true,
+                fireWithoutCasting: false,
+                useAutoAttackSpell: false,
+                forceCastingOrChannelling: true,
+                updateAutoAttackTimer: false,
+                overrideCastPosition: false);
         }
     }
 
-    // R — Infinite Duress (blink + 1.8s suppression channel + 5 on-hit strikes + 30% lifesteal)
-    public class InfiniteDuress : SpellScript
+    // ExtraSpell1 — InfiniteDuressChannel (drives Spell4 -> Spell4_Loop -> Spell4_Winddown and the 1.8s channel)
+    public class InfiniteDuressChannel : SpellScript
     {
         private const float ChannelSeconds = 1.8f;
         private const int DefaultStrikes = 5;
@@ -136,10 +172,10 @@ namespace Spells
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
-            CastingBreaksStealth = true,
+            CastingBreaksStealth = false,
             ChannelDuration = ChannelSeconds,
-            DoesntBreakShields = false,
-            TriggersSpellCasts = true,
+            DoesntBreakShields = true,
+            TriggersSpellCasts = false,
             IsDamagingSpell = true,
             NotSingleTargetSpell = false,
         };
@@ -164,22 +200,9 @@ namespace Spells
             damagePerStrike = totalDamage / Math.Max(1, totalStrikes);
             strikeInterval = duration / Math.Max(1, totalStrikes);
 
-            // Blink directly in front of the target champion
-            Vector3 ownerPos = GetUnitPosition(owner);
-            Vector3 victimPos = GetUnitPosition(victim);
-            Vector3 dir = victimPos - ownerPos;
-            dir.Y = 0;
-            dir = dir.LengthSquared() > 0.001f ? Vector3.Normalize(dir) : Vector3.UnitZ;
-            Vector3 blinkPos = victimPos - dir * 100f;
-            blinkPos.Y = victimPos.Y;
-            if (!IsPathable(blinkPos))
-            {
-                blinkPos = victimPos;
-            }
-            TeleportToPosition(owner, blinkPos);
-            FaceDirection(owner, victimPos);
+            FaceDirection(owner, GetUnitPosition(victim));
 
-            // Apply suppression to victim & 30% lifesteal to Warwick
+            // Refresh suppression for the full channel & grant 30% lifesteal to Warwick
             AddBuff(owner, victim, new Buffs.InfiniteDuressSuppression(),
                 1, 1, duration, BuffAddType.REPLACE_EXISTING, BuffType.SUPPRESSION, 0, true, false, false);
             AddBuff(owner, owner, new Buffs.InfiniteDuressLifesteal(lifestealPct),
@@ -208,7 +231,15 @@ namespace Spells
             }
         }
 
-        public override void ChannelingSuccessStop() => Finish();
+        public override void ChannelingSuccessStop()
+        {
+            // The channel is only updated every half second, which leaves strikes over at its end.
+            while (strikesDone < totalStrikes && victim != null && !IsDead(victim))
+            {
+                ExecuteStrike();
+            }
+            Finish();
+        }
 
         public override void ChannelingCancelStop() => Finish();
 
@@ -228,6 +259,11 @@ namespace Spells
             // Apply magic damage and trigger Eternal Thirst on-hit stack + heal
             ApplyDamage(owner, victim, damagePerStrike, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_ATTACK,
                 1, 0, 0, false, false, owner);
+            // Lethal damage can end the channel synchronously inside Finish(), clearing victim.
+            if (victim == null || IsDead(victim))
+            {
+                return;
+            }
             Buffs.EternalThirst.ApplyOnHit(owner, victim);
         }
 
@@ -242,17 +278,6 @@ namespace Spells
             SpellBuffRemove(owner, nameof(Buffs.InfiniteDuressLifesteal), owner, 0);
             victim = null;
         }
-    }
-
-    // ExtraSpell1 — InfiniteDuressChannel (cleanly stubbed so zero CBProject-Converted fallback is needed)
-    public class InfiniteDuressChannel : SpellScript
-    {
-        public override SpellScriptMetadata MetaData { get; } = new()
-        {
-            TriggersSpellCasts = false,
-            IsDamagingSpell = true,
-            NotSingleTargetSpell = false,
-        };
     }
 }
 
@@ -293,7 +318,7 @@ namespace Buffs
 
         public static void ApplyOnHit(ObjAIBase warwick, AttackableUnit target)
         {
-            if (IsDead(target) || target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding)
+            if (target == null || IsDead(target) || target is BaseTurret || target is Chronobreak.GameServer.GameObjects.AttackableUnits.Buildings.ObjBuilding)
             {
                 return;
             }
@@ -373,9 +398,12 @@ namespace Buffs
         }
     }
 
-    // E — Blood Scent active toggle scanner
+    // E — Blood Scent. Custom: always on. Enemy champions at half health or less are revealed to his team anywhere on
+    // the map (stealth still hides them), and he is faster while he heads towards one of them.
     public class BloodScent : BuffScript
     {
+        private const float HealthThreshold = 0.5f;
+        private const float TowardsCos = 0.35f; // about 70 degrees to each side, as Soraka's passive
         private float lastScan;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -384,57 +412,46 @@ namespace Buffs
             BuffTextureName = "Wolfman_Bloodscent.dds",
             NonDispellable = true,
             PersistsThroughDeath = true,
-            SpellToggleSlot = 3,
         };
 
-        public override void OnActivate()
-        {
-            lastScan = GetGameTime() - 0.5f;
-            ScanTargets();
-        }
+        public override void OnDeactivate(bool expired) => SpellBuffRemove(owner, nameof(BloodScentSpeed), (ObjAIBase)owner, 0);
 
         public override void OnUpdateActions()
         {
-            if (IsDead(owner))
+            if (!ExecutePeriodically(0.1f, ref lastScan, true))
             {
                 return;
             }
-            if (ExecutePeriodically(0.5f, ref lastScan, false))
-            {
-                ScanTargets();
-            }
-        }
-
-        private void ScanTargets()
-        {
             var warwick = (ObjAIBase)owner;
-            int rank = GetSlotSpellLevel(warwick, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
-            if (rank <= 0)
+            int rank = warwick.Spells.E.Level;
+            Vector3 facing = warwick.Direction with { Y = 0 };
+            bool hunting = false;
+            if (rank > 0 && !IsDead(warwick))
             {
-                return;
-            }
-            int clamped = Math.Clamp(rank, 1, 5);
-            var eData = warwick.Spells.E.Data;
-            float range = eData.Effect1Amount[clamped] > 0 ? eData.Effect1Amount[clamped] : (700f + 800f * clamped);
-            float msPct = (eData.Effect2Amount[clamped] > 0 ? eData.Effect2Amount[clamped] : (15f + 5f * clamped)) / 100f;
-
-            bool detectedAny = false;
-            foreach (var enemy in GetUnitsInArea(warwick, GetUnitPosition(warwick), range,
-                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
-            {
-                if (IsDead(enemy) || GetHealthPercent(enemy) >= 0.5f)
+                foreach (var enemy in GetUnitsInArea(warwick, GetUnitPosition(warwick), 25000f,
+                    SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
                 {
-                    continue;
+                    if (IsDead(enemy) || GetHealthPercent(enemy) > HealthThreshold)
+                    {
+                        continue;
+                    }
+                    AddBuff(warwick, enemy, new BloodScentTarget(),
+                        1, 1, 0.5f, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
+                    Vector3 way = (GetUnitPosition(enemy) - GetUnitPosition(warwick)) with { Y = 0 };
+                    hunting |= way.LengthSquared() < 1f || facing.LengthSquared() > 0.001f
+                        && Vector3.Dot(Vector3.Normalize(facing), Vector3.Normalize(way)) >= TowardsCos;
                 }
-                detectedAny = true;
-                AddBuff(warwick, enemy, new BloodScentTarget(),
-                    1, 1, 1.0f, BuffAddType.RENEW_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
             }
 
-            if (detectedAny)
+            bool fast = HasBuff(warwick, nameof(BloodScentSpeed));
+            if (hunting && !fast)
             {
-                AddBuff(warwick, warwick, new BloodScentSpeed(msPct),
-                    1, 1, 1.0f, BuffAddType.REPLACE_EXISTING, BuffType.HASTE, 0, true, false, false);
+                AddBuff(warwick, warwick, new BloodScentSpeed(),
+                    1, 1, 25000f, BuffAddType.REPLACE_EXISTING, BuffType.HASTE, 0, true, false, false);
+            }
+            else if (!hunting && fast)
+            {
+                SpellBuffRemove(warwick, nameof(BloodScentSpeed), warwick, 0);
             }
         }
     }
@@ -453,7 +470,8 @@ namespace Buffs
         public override void OnActivate()
         {
             TeamId casterTeam = GetTeamID_CS(attacker);
-            visionBubble = AddUnitPerceptionBubble(casterTeam, 400f, owner, 1.2f, null, null, false);
+            // For as long as the scent lasts: the buff is renewed, not added again.
+            visionBubble = AddUnitPerceptionBubble(casterTeam, 400f, owner, 25000f, null, owner, false);
             SpellEffectCreate(out scentFx, out _, "Bloodscent_buf.troy", default, casterTeam, 10, 0,
                 TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
                 false, false, false, false, false);
@@ -473,13 +491,7 @@ namespace Buffs
 
     public class BloodScentSpeed : BuffScript
     {
-        private readonly float msPct;
         private EffectEmitter? speedFx;
-
-        public BloodScentSpeed(float msPct = 0.2f)
-        {
-            this.msPct = msPct;
-        }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
@@ -502,7 +514,8 @@ namespace Buffs
 
         public override void OnUpdateStats()
         {
-            IncPercentMovementSpeedMod(owner, msPct);
+            var e = ((ObjAIBase)owner).Spells.E;
+            IncPercentMovementSpeedMod(owner, e.Data.Effect2Amount[Math.Clamp(e.Level, 1, 5)] / 100f);
         }
     }
 
@@ -565,6 +578,54 @@ namespace CharScripts
         {
             AddBuff(owner, owner, new Buffs.EternalThirst(), 1, 1, 25000f,
                 BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);
+            AddBuff(owner, owner, new Buffs.BloodScent(), 1, 1, 25000f,
+                BuffAddType.RENEW_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+        }
+
+        // Custom: Infinite Duress reaches further the faster he is.
+        private const float RangeBase = 700f, RangeMax = 1400f, RangePerSpeed = 2f, SpeedBase = 345f;
+        private float shownRange, lastShown;
+
+        private float DuressRange() =>
+            Math.Clamp(RangeBase + RangePerSpeed * (GetMovementSpeed(owner) - SpeedBase), RangeBase, RangeMax);
+
+        public override void OnUpdateActions()
+        {
+            // Blood Scent is a passive. Learning a rank opens the slot, so close it again.
+            if (!owner.Spells.E.Sealed)
+            {
+                SealSpellSlot(2, SpellSlotType.SpellSlots, owner, true, SpellbookType.SPELLBOOK_CHAMPION);
+            }
+            float range = DuressRange();
+            owner.Spells.R.CastRangeOverride = range;
+            // The client is told when it has changed enough to matter, at most five times a second.
+            if (Math.Abs(range - shownRange) >= 5f && GetGameTime() >= 1f && GetGameTime() - lastShown >= 0.2f)
+            {
+                shownRange = range;
+                lastShown = GetGameTime();
+                ShowRange(range);
+            }
+        }
+
+        public override void OnLevelUpSpell(int slot)
+        {
+            if (slot == 3) shownRange = 0;
+        }
+
+        public override void OnReconnect() => shownRange = 0;
+
+        public override void OnDeactivate()
+        {
+            SealSpellSlot(2, SpellSlotType.SpellSlots, owner, false, SpellbookType.SPELLBOOK_CHAMPION);
+            owner.Spells.R.CastRangeOverride = null;
+        }
+
+        private void ShowRange(float range)
+        {
+            if (owner is Champion champion && ApiHandlers.PlayerManager.GetClientInfoByChampion(champion) is { ClientId: >= 0 })
+            {
+                ApiFunctionManager.SetClientCastRange(champion, 3, range);
+            }
         }
     }
 }

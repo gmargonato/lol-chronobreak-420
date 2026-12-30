@@ -13,6 +13,19 @@ namespace GameServerLib.GameObjects
     {
         private static readonly ILog _logger = LoggerProvider.GetLogger();
         private static readonly Dictionary<int, NeutralMinionCamp> Camps = [];
+        private static readonly Dictionary<TeamId, int> TeamDragonKills = [];
+
+        public static int GetTeamDragonKills(TeamId team)
+        {
+            return TeamDragonKills.TryGetValue(team, out int count) ? count : 0;
+        }
+
+        public static int IncrementTeamDragonKills(TeamId team)
+        {
+            int next = GetTeamDragonKills(team) + 1;
+            TeamDragonKills[team] = next;
+            return next;
+        }
         //NeutralMinionTimers GetNeutralMinionTimers();
         internal static void AddMinionToCamp(int campIndex, Minion minion, Vector3 position, string minionName, TeamId teamSide, AudioVOComponentEvent revealEvent, float spawnDuration)
         {
@@ -28,7 +41,7 @@ namespace GameServerLib.GameObjects
                 camp.RevealEvent = revealEvent;
             }
 
-            camp.SpawnEndTime = Game.Time.GameTime + spawnDuration;
+            camp.SpawnEndTime = Game.Time.GameTime + spawnDuration * 1000f;
 
             if (!camp.Minions.Contains(minion))
             {
@@ -69,6 +82,7 @@ namespace GameServerLib.GameObjects
         internal static void Reset()
         {
             Camps.Clear();
+            TeamDragonKills.Clear();
         }
     }
 }

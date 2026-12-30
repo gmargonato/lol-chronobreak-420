@@ -259,12 +259,7 @@ namespace Spells
         public override void SelfExecute()
         {
             int rank = System.Math.Clamp(level, 1, 3);
-            if (!Buffs.MissileBarrageAmmo.TryConsumeCharge(owner.NetId, out bool isBigOne))
-            {
-                // Refund mana if somehow cast with 0 charges.
-                IncPAR(owner, spell.Data.ManaCost[rank], PrimaryAbilityResourceType.MANA);
-                return;
-            }
+            bool isBigOne = Buffs.MissileBarrageAmmo.NextShotIsBigOne(owner.NetId);
 
             Vector3 targetPos = GetCastSpellTargetPos(spell);
             Vector3 dir = targetPos - owner.Position3D;
@@ -665,7 +660,7 @@ namespace Buffs
         }
     }
 
-    // 7-charge ammo manager for Missile Barrage + Big One counter.
+    // Big One counter and icon switcher for Missile Barrage (ammo itself is engine-managed).
     public class MissileBarrageAmmo : BuffScript
     {
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -682,89 +677,42 @@ namespace Buffs
         {
             Chronobreak.GameServer.API.ApiEventManager.OnAnyChampionSwap += c => Instances.Remove(c.NetId);
         }
-        private int charges = 7;
-        private int shotsFired;
-        private float lastRecharge;
 
-        public static bool TryConsumeCharge(uint netId, out bool isBigOne)
+        private int shotsFired;
+
+        public static bool NextShotIsBigOne(uint netId)
         {
-            isBigOne = false;
-            return Instances.TryGetValue(netId, out var inst) && inst.ConsumeCharge(out isBigOne);
+            return Instances.TryGetValue(netId, out var inst) && inst.AdvanceShot();
         }
 
         public override void OnActivate()
         {
             Instances[owner.NetId] = this;
-            charges = 7;
             shotsFired = 0;
-            lastRecharge = GetGameTime();
-            Show();
+            UpdateIcon();
         }
 
-        public override void OnResurrect() => Show();
+        public override void OnResurrect() => UpdateIcon();
 
         public override void OnDeactivate(bool expired)
         {
             Instances.Remove(owner.NetId);
         }
 
-        public bool ConsumeCharge(out bool isBigOne)
+        private bool AdvanceShot()
         {
-            isBigOne = false;
-            if (charges <= 0)
-            {
-                return false;
-            }
-            if (charges == 7)
-            {
-                lastRecharge = GetGameTime();
-            }
-            charges--;
             shotsFired++;
-            isBigOne = (shotsFired % 3) == 0;
-            Show();
-            return true;
+            bool isBigOne = (shotsFired % 3) == 0;
+            UpdateIcon();
+            return isBigOne;
         }
 
-        public override void OnUpdateActions()
-        {
-            if (owner is not ObjAIBase corki)
-            {
-                return;
-            }
-            if (charges >= 7)
-            {
-                lastRecharge = GetGameTime();
-                return;
-            }
-            float now = GetGameTime();
-            if (now - lastRecharge >= RechargeTime(corki))
-            {
-                lastRecharge = now;
-                charges = System.Math.Min(7, charges + 1);
-                Show();
-            }
-        }
-
-        private static float RechargeTime(ObjAIBase corki)
-        {
-            int rRank = System.Math.Clamp(GetSlotSpellLevel(corki, 3, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 3);
-            float baseRecharge = rRank == 1 ? 12f : rRank == 2 ? 10f : 8f;
-            float cdr = System.Math.Clamp(-GetPercentCooldownMod(corki), 0f, 0.4f);
-            return baseRecharge * (1f - cdr);
-        }
-
-        // The button: the count, the time to the next charge, and the big rocket's icon when the next shot is one.
-        private void Show()
+        private void UpdateIcon()
         {
             if (owner is ObjAIBase corki)
             {
-                float total = charges < 7 ? RechargeTime(corki) : 0f;
-                float left = charges < 7 ? System.Math.Max(0f, total - (GetGameTime() - lastRecharge)) : 0f;
-                ShowSpellCharges(corki, 3, SpellSlotType.SpellSlots, charges, 7, left, total);
-                // Index 1 is InventoryIcon2.
+                // Index 1 is InventoryIcon2 (the Big One icon).
                 SetSlotSpellIcon(3, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, corki, (shotsFired + 1) % 3 == 0 ? 1 : 0);
-                SealSpellSlot(3, SpellSlotType.SpellSlots, corki, charges <= 0, SpellbookType.SPELLBOOK_CHAMPION);
             }
         }
     }

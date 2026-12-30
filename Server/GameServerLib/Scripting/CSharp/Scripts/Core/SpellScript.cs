@@ -60,6 +60,7 @@ namespace Chronobreak.GameServer.Scripting.CSharp
         internal void OnMissileEnd(SpellMissile missile) { }
         internal void OnSpellMissileHitTerrain(SpellMissile missile) { }
         internal bool CanCast() { return true; }
+        internal bool ShouldConsumeAmmo() { return true; }
         internal void SelfExecute() { }
         internal void TargetExecute(AttackableUnit target, SpellMissile? missile, ref HitResult hitResult) { }
         internal void AdjustCastInfo() { }
@@ -137,6 +138,10 @@ namespace Chronobreak.GameServer.Scripting.CSharp
         {
         }
         public virtual bool CanCast()
+        {
+            return true;
+        }
+        public virtual bool ShouldConsumeAmmo()
         {
             return true;
         }

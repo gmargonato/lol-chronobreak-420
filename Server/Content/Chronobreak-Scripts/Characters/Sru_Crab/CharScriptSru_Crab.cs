@@ -1,6 +1,7 @@
 using static Chronobreak.GameServer.Scripting.Lua.Functions_BBB_and_CS;
 using static Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS;
 using GameServerCore;
+using GameServerLib.Services;
 
 namespace CharScripts;
 
@@ -92,9 +93,24 @@ public class CharScriptSru_Crab : CharScript
             : TopShrinePos;
     }
 
+    /// <summary>Shows who holds the river for as long as they do: a blue ring to the team that killed the crab (the client
+    /// calls it "Green"), a red one to the other team. Both see it through fog of war; it gives no vision.</summary>
+    private static void ShowControlRing(Vector2 position, TeamId team, ObjAIBase? killer)
+    {
+        TeamId enemyTeam = team.GetEnemyTeam();
+        EffectEmitter.CreateTeamEffects(
+            out EffectEmitter ally, out EffectEmitter enemy,
+            "SRU_Crab_VisionRing_Green.troy", "SRU_Crab_VisionRing_red.troy",
+            team, enemyTeam, killer!,
+            position: position, targetPosition: position,
+            lifetime: ShrineDurationSeconds);
+        SpecialEffectService.SpawnTeamFx(team, enemyTeam, [[ally]], [[enemy]], killer?.NetId ?? 0);
+    }
+
     private static void SpawnSpeedShrine(Vector2 position, TeamId team, ObjAIBase? killer)
     {
         AddPosPerceptionBubble(position, ShrineVisionRadius, ShrineDurationSeconds, team, false);
+        ShowControlRing(position, team, killer);
 
         float expiresAtMs = Chronobreak.GameServer.Game.Time.GameTime + ShrineDurationSeconds * 1000f;
         GameScriptTimer? timer = null;

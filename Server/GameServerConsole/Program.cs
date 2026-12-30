@@ -210,6 +210,15 @@ namespace Chronobreak.GameServerConsole
                 }
                 try
                 {
+                    // Unifies all buffs, counters, passives and debuffs into two centered left-to-right rows.
+                    BuffHudLayoutClientFiles.Sync(configGameServerSettings.ClientLocation);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    _logger.Warn("Could not sync unified buff HUD layout in the client. " + ex.Message);
+                }
+                try
+                {
                     // Lux's E recast and range ring, Amumu's Q charges and Katarina's W daggers.
                     ChampionClientFiles.Sync(configGameServerSettings.ClientLocation);
                 }

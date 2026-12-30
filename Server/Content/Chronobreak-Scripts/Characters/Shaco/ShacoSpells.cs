@@ -292,8 +292,22 @@ namespace Buffs
             BuffTextureName = "Jester_ManiacalCloak2.dds",
         };
 
-        public override void OnActivate() => SetStealthed(owner, true);
-        public override void OnDeactivate(bool expired) => SetStealthed(owner, false);
+        private Fade fade;
+
+        public override void OnActivate()
+        {
+            SetStealthed(owner, true);
+            fade = PushCharacterFade(owner, 0.2f, 0);
+        }
+
+        public override void OnDeactivate(bool expired)
+        {
+            SetStealthed(owner, false);
+            if (fade != null)
+            {
+                PopCharacterFade(owner, fade);
+            }
+        }
 
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType, DamageSource damageSource, ref HitResult hitResult)
         {

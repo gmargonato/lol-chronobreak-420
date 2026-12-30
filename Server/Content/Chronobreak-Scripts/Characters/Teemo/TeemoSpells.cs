@@ -51,7 +51,7 @@ namespace Spells
         }
     }
 
-    // E — Toxic Shot. Learning it (and casting it) keeps the on-hit aura up.
+    // E — Toxic Shot. Passive: learning it keeps the on-hit aura up. The slot is sealed.
     public class ToxicShot : SpellScript
     {
         public override bool? BotWantsCast(AttackableUnit target) => false; // passive
@@ -113,21 +113,12 @@ namespace Spells
             float slow = -data.Effect2Amount[rank] / 100f;
             float radius = data.BounceRadius > 0 ? data.BounceRadius : 450f;
             Vector3 landing = spell.CurrentCastInfo?.TargetPosition ?? owner.Position3D;
-            Vector2 dir = landing.ToVector2() - owner.Position;
-            if (dir.LengthSquared() < 1f)
-            {
-                dir = owner.Direction.ToVector2();
-            }
-            if (dir.LengthSquared() < 0.0001f)
-            {
-                dir = new Vector2(1, 0);
-            }
-            dir = Vector2.Normalize(dir);
-
             Minion trap = ApiFunctionManager.AddMinion(owner, "TeemoMushroom", "Noxious Trap", landing.ToVector2(),
                 owner.Team, owner.SkinID, false, true, false, true, "", true, 1, 330);
             trap.IsImmovable = true;
-            AddBuff(owner, trap, new Buffs.NoxiousTrap(tick, slow, radius, dir), 1, 1, 600,
+            // Mushrooms thrown close together must not push each other away.
+            SetGhosted(trap, true);
+            AddBuff(owner, trap, new Buffs.NoxiousTrap(tick, slow, radius), 1, 1, 600,
                 BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
         }
     }
@@ -312,24 +303,18 @@ namespace Buffs
     {
         private const SpellDataFlags Enemies =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
-        private const SpellDataFlags Friends =
-            SpellDataFlags.AffectFriends | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
 
         private readonly float tickDamage;
         private readonly float slow;
         private readonly float explodeRadius;
-        private readonly Vector2 travelDir;
         private Fade fade;
         private bool exploded;
-        private int bounces;
-        private bool bouncing;
 
-        public NoxiousTrap(float tickDamage = 50, float slow = -0.3f, float explodeRadius = 450, Vector2 travelDir = default)
+        public NoxiousTrap(float tickDamage = 50, float slow = -0.3f, float explodeRadius = 450)
         {
             this.tickDamage = tickDamage;
             this.slow = slow;
             this.explodeRadius = explodeRadius;
-            this.travelDir = travelDir;
         }
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
@@ -348,7 +333,6 @@ namespace Buffs
             ApiFunctionManager.AddUnitPerceptionBubble(owner, 330, 600, owner.Team);
             owner.Stats.ManaPoints.BaseValue = 600;
             owner.Stats.CurrentMana = 600;
-            TryBounce();
         }
 
         public override void OnUpdateStats()
@@ -372,7 +356,7 @@ namespace Buffs
         public override void OnUpdateActions()
         {
             owner.Stats.CurrentMana = System.Math.Max(0, 600f - lifeTime);
-            if (exploded || lifeTime < 1f || bouncing)
+            if (exploded || lifeTime < 1f)
             {
                 return;
             }
@@ -385,44 +369,6 @@ namespace Buffs
                 Explode();
                 return;
             }
-        }
-
-        public override void OnMoveEnd()
-        {
-            bouncing = false;
-            if (!exploded)
-            {
-                TryBounce();
-            }
-        }
-
-        private void TryBounce()
-        {
-            if (bounces >= 8 || travelDir.LengthSquared() < 0.0001f)
-            {
-                return;
-            }
-            bool neighbor = false;
-            foreach (var unit in FCS.GetUnitsInArea(attacker, owner.Position3D, 300, Friends, nameof(NoxiousTrap), true))
-            {
-                if (unit != owner)
-                {
-                    neighbor = true;
-                    break;
-                }
-            }
-            if (!neighbor)
-            {
-                return;
-            }
-            Vector2 dest = owner.Position + travelDir * 350f;
-            if (!ApiFunctionManager.IsWalkable(dest.X, dest.Y))
-            {
-                return;
-            }
-            bounces++;
-            bouncing = true;
-            owner.DashToLocation(dest, 1000, 50, true, false, ignoreImmovable: true);
         }
 
         private void Explode()
@@ -577,8 +523,18 @@ namespace CharScripts
             LearnPassives();
         }
 
+        public override void OnDeactivate()
+        {
+            SealSpellSlot(2, SpellSlotType.SpellSlots, owner, false, SpellbookType.SPELLBOOK_CHAMPION);
+        }
+
         public override void OnUpdateActions()
         {
+            // E is a passive. Learning a rank opens the slot, so close it again.
+            if (!owner.Spells.E.Sealed)
+            {
+                SealSpellSlot(2, SpellSlotType.SpellSlots, owner, true, SpellbookType.SPELLBOOK_CHAMPION);
+            }
             if (IsDead(owner))
             {
                 stillSince = GetTime();
