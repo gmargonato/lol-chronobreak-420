@@ -151,6 +151,11 @@ namespace Spells
             foreach (AttackableUnit unit in GetUnitsInArea(owner, owner.Position3D, radius,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, default, true))
             {
+                if (ApiFunctionManager.IsWard(unit))
+                {
+                    continue;
+                }
+
                 BreakSpellShields(unit);
                 ApplyDamage(attacker, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE, 1, 0, 0, false, false, attacker);
                 ApplySilence(attacker, unit, 0.5f);
@@ -176,7 +181,7 @@ namespace Buffs
         {
             float currentHealth = GetHealth(owner, PrimaryAbilityResourceType.MANA);
             float maxHealth = GetMaxHealth(owner, PrimaryAbilityResourceType.MANA);
-            if (maxHealth <= 0f)
+            if (maxHealth <= 0f || damageAmount <= 0f)
             {
                 return;
             }
@@ -460,6 +465,13 @@ namespace Buffs
                 return;
             }
 
+            // A blinded swing spends the fist without the bonus or the knockup.
+            if (hitResult is HitResult.HIT_Miss or HitResult.HIT_Dodge)
+            {
+                SpellBuffRemove(owner, nameof(Buffs.PowerFist), (ObjAIBase)owner, 0);
+                return;
+            }
+
             damageAmount += GetTotalAttackDamage(owner);
             if (target is ObjAIBase && target is not BaseTurret && target is not ObjBuilding)
             {
@@ -541,12 +553,14 @@ namespace Buffs
                 TeamId teamID = GetTeamID_CS(owner);
 
                 foreach (AttackableUnit unit in GetRandomUnitsInArea(ai, owner.Position3D, 450f,
-                    SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, 1, default, true))
+                    SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes, 99, default, true))
                 {
-                    if (CanSeeTarget(owner, unit))
+                    // One bolt per tick, on a random unit it can actually hurt.
+                    if (!ApiFunctionManager.IsWard(unit) && CanSeeTarget(owner, unit))
                     {
                         ApplyDamage(ai, unit, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL, 1, 0, 0, false, false, ai);
                         SpellEffectCreate(out _, out _, "StaticField_tar.troy", default, teamID, 10, 0, TeamId.TEAM_UNKNOWN, default, unit, false, unit, default, default, unit, default, default, true, false, false, false, false);
+                        break;
                     }
                 }
             }
