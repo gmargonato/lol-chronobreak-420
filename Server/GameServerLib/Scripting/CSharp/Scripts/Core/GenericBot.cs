@@ -242,6 +242,10 @@ public partial class GenericBot : BehaviourTree
         _reactions.Observe(enemiesNear, now);
         bool underTower = EnemyTurretTargetingMe() is not null;
 
+        // Whatever else it is doing, a dying bot does not keep its Heal: standing and fighting is when most die.
+        var closeBy = enemiesNear.Where(e => Vector2.Distance(e.Position, Owner.Position) < Math.Max(600f, e.GetTotalAttackRange()) + 350f).ToList();
+        if (closeBy.Count > 0) _combat.UseDefensiveSummoners(closeBy);
+
         // 1a. Incoming burst or an enemy casting at us: pop a self shield / spell shield first. GenericBot.Combat.cs
         if (_combat.UseReactiveDefense(now))
         {

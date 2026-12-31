@@ -115,7 +115,7 @@ public partial class GenericBot
                 {
                     var foe = Game.ObjectManager.GetAllChampions().Where(e => e.Team != bot.Owner.Team && !e.Stats.IsDead && e.IsVisibleByTeam(bot.Owner.Team)
                         && Vector2.Distance(e.Position, ally.Position) < 1100f).OrderBy(HealthRatio).FirstOrDefault();
-                    if (foe is null) continue;
+                    if (foe is null || !TeamPlan.For(bot.Owner.Team).RealFight(ally.Position, now)) continue;
                     var anchor = Game.ObjectManager.GetUnitsInRange(ally.Position, 1000f, true)
                         .Where(u => u.Team == bot.Owner.Team && !u.Stats.IsDead && (u is LaneMinion m && HealthRatio(m) > 0.6f || u is BaseTurret))
                         .OrderByDescending(u => u is BaseTurret).FirstOrDefault();

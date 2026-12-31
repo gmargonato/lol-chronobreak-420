@@ -1212,7 +1212,7 @@ public class ObjAIBase : AttackableUnit
                 CancelAutoAttack(!HasAutoAttacked, true);
             }
 
-            if (!TargetUnit.IsVisibleByTeam(Team))
+            if (TargetUnit?.IsVisibleByTeam(Team) == false)
             {
                 SetTargetUnit(null, true, LostTargetEvent.LOST_VISIBILITY);
             }

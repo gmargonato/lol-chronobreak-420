@@ -917,11 +917,14 @@ public partial class GenericBot
         internal void UseDefensiveSummoners(List<Champion> enemiesNear)
         {
             float hp = HealthRatio(bot.Owner);
+            // At the pace of the last second, dead within the next one or so: 20% may never be seen.
+            float pace = bot.RecentDamageRatio(GameSeconds, 1f);
+            bool dying = hp <= 0.2f || hp <= 0.5f && pace >= 0.1f && hp - 1.3f * pace <= 0.05f;
             for (int i = 0; i < 2; i++)
             {
                 TryCastSummoner(i, bot.Owner, (name, _) => name switch
                 {
-                    "SummonerHeal" or "SummonerBarrier" => hp <= 0.2f && enemiesNear.Count > 0,
+                    "SummonerHeal" or "SummonerBarrier" => dying && enemiesNear.Count > 0,
                     "SummonerBoost" => !bot.Owner.CanMove() && enemiesNear.Count > 0,
                     _ => false
                 }, 0);

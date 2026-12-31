@@ -37,6 +37,8 @@ internal sealed class TeamPlan(TeamId team)
     private readonly Dictionary<Champion, Vector2> _seenAt = [];
     private readonly Dictionary<Champion, (Lane Lane, float Since)> _cover = [];
     private readonly Dictionary<int, float> _emptyUntil = [];
+    /// <summary>Health of everybody we can see over the last seconds.</summary>
+    private readonly Dictionary<Champion, List<(float At, float Hp)>> _health = [];
     private readonly HashSet<Champion> _resetting = [];
     private float _next = -1f, _laneReview = -1f, _closeUntil = -1f;
     private string _laneKey = "";
@@ -60,10 +62,25 @@ internal sealed class TeamPlan(TeamId team)
     /// <summary>Somebody stood at the pit and nothing was there: do not walk back for a while.</summary>
     internal void PitIsEmpty(int camp, float now) => _emptyUntil[camp] = now + 60f;
 
+    /// <summary>Two more of them than of us could walk up here: everybody alive who was not just seen somewhere far away.</summary>
+    internal bool TooManyMayCome(Vector2 at, float now) => _theirs.Count(e => !e.Stats.IsDead
+        && !(now - _seen.GetValueOrDefault(e, -99f) < 8f && Vector2.Distance(_seenAt[e], at) > 5000f)) >= _ours.Count + 2;
+
+    /// <summary>Somebody here just lost a fifth of their health: a fight, not two laners poking each other.</summary>
+    internal bool RealFight(Vector2 at, float now) => _health.Any(h => !h.Key.Stats.IsDead && Vector2.Distance(h.Key.Position, at) < 1300f
+        && h.Value.Where(x => now - x.At <= 3.5f).Select(x => x.Hp).DefaultIfEmpty(0f).Max() - Hp(h.Key) >= 0.2f);
+
     private void Refresh(GenericBot bot, float now)
     {
         _orders.Clear();
         var all = Game.ObjectManager.GetAllChampions();
+        foreach (var c in all)
+        {
+            if (!_health.TryGetValue(c, out var past)) _health[c] = past = [];
+            past.RemoveAll(x => now - x.At > 4f || x.At > now);
+            if (c.Stats.IsDead || c.Team != team && !c.IsVisibleByTeam(team)) past.Clear();
+            else past.Add((now, Hp(c)));
+        }
         _ours = all.Where(c => c.Team == team && !c.Stats.IsDead).ToList();
         _theirs = all.Where(c => c.Team == _enemy).ToList();
         if (_ours.Count == 0 || _theirs.Count == 0 || Nexus.GetNexus(team) is not { } own || Nexus.GetNexus(_enemy) is not { } other) return;
@@ -270,7 +287,8 @@ internal sealed class TeamPlan(TeamId team)
         var fit = Free.Where(c => Hp(c) >= 0.5f && !c.ShopEnabled && !GenericBot.Support.IsChampionRecalling(c) && !_resetting.Contains(c)).ToList();
         var alive = _theirs.Where(e => !e.Stats.IsDead).ToList();
         // A little less is enough to go on than to begin.
-        float lead = _ours.Sum(Wealth) / Math.Max(1f, alive.Sum(Wealth));
+        // Whole teams, the dead included: one kill between equals is no lead.
+        float lead = Game.ObjectManager.GetAllChampions().Where(c => c.Team == team).Sum(Wealth) / Math.Max(1f, _theirs.Sum(Wealth));
         if (fit.Count < 3 || _ours.Count < alive.Count || lead < (_press is null ? 1.2f : 1.1f)) { _press = null; return; }
         (Lane Lane, AttackableUnit Front)? best = null;
         float value = float.MinValue;
@@ -294,7 +312,15 @@ internal sealed class TeamPlan(TeamId team)
         var group = fit.OrderBy(c => c.BotRole == BotRole.Top ? 1 : 0).ToList();
         // One bot always stays out for the other waves; a person does what they like.
         if (group.Count == Bots.Count() && group.Count > 3) group.RemoveAt(group.Count - 1);
-        foreach (var c in group) _orders[c] = new(TeamJob.Take, go.Lane, go.Front, go.Front.Position, "we are far ahead: together");
+        foreach (var c in group)
+        {
+            // Together means arriving together: nobody waits for the others deep on the enemy half.
+            var mate = _ours.Where(o => o != c && !o.Stats.IsDead && !o.ShopEnabled).OrderBy(o => Vector2.Distance(o.Position, c.Position)).FirstOrDefault();
+            bool early = Share(c.Position) > 0.5f && mate is not null && Vector2.Distance(mate.Position, c.Position) > 2200f;
+            _orders[c] = early
+                ? new(TeamJob.Group, null, null, mate!.Position, "we are far ahead: meet the others first")
+                : new(TeamJob.Take, go.Lane, go.Front, go.Front.Position, "we are far ahead: together");
+        }
     }
 
     /// <summary>Two or more short: nobody goes out alone. Everyone waits at the turret their biggest wave is coming for.</summary>

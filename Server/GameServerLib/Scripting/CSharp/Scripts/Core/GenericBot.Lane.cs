@@ -740,7 +740,7 @@ public partial class GenericBot
             Vector2 spot = PointAt(lane, targetProgress);
             spot = ClampToSafeLane(lane, spot);
             if (!support && bot._trading.Danger < 0.45f && UpcomingLastHit(lane, spot) is { } next
-                && (!kept || bot.InAllyTurretRange(next.Spot, -100) && !lane.Enemies.Any(e => Vector2.Distance(e.Position, next.Spot) < e.GetTotalAttackRange() + 50f)))
+                && (!kept || !GiveGround(lane) && bot.InAllyTurretRange(next.Spot, -100) && !lane.Enemies.Any(e => Vector2.Distance(e.Position, next.Spot) < e.GetTotalAttackRange() + 50f)))
             {
                 bot.Doing($"step up for {MinionKindName(next.Minion)}");
                 Vector2 orbit = bot._dance.NextLaneSpot(lane, next.Spot, GameSeconds, allowMisstep: false, upcomingMinion: next.Minion);
@@ -754,6 +754,9 @@ public partial class GenericBot
         }
 
         /// <summary>Nudges a spot out of enemy turret range (toward our side) and keeps it near the lane line.</summary>
+        /// <summary>Two or more short at a turret they may all be walking to.</summary>
+        private bool GiveGround(LaneView lane) => bot.HoldingTurret && lane.AllyTurret is { } turret && TeamPlan.For(bot.Owner.Team).TooManyMayCome(turret.Position, GameSeconds);
+
         /// <summary>How far up the lane we stay clear of somebody who beats us: a dash and a step short of the nearest one.</summary>
         private float OutOfReach(LaneView lane)
         {
@@ -761,6 +764,8 @@ public partial class GenericBot
             foreach (var e in lane.Enemies)
                 if (!e.Stats.IsDead && bot.Estimate(e).Margin < -0.25f)
                     limit = Math.Min(limit, ProgressOn(lane, e.Position) - Math.Max(950f, e.GetTotalAttackRange() + 350f));
+            // Behind the turret; out of their reach while all of them may be on the way.
+            if (bot.HoldingTurret) return Math.Max(lane.AllyTurretProgress - (GiveGround(lane) ? 1200f : 250f), 0f);
             return limit == float.MaxValue ? limit : Math.Max(limit, lane.AllyTurretProgress - 100f);
         }
 

@@ -41,7 +41,7 @@ internal static class FullMatch
 {
     private sealed record Death(float Time, Champion Victim, Champion Killer, Vector2 Pos, bool Alone, int Missing, bool Turret, bool Dive);
     private sealed record Taken(float Time, TeamId Team, string What);
-    private sealed class Port { public Champion Who; public float At; public Vector2 To; public int Cs; public bool Helped, Placed; public string Why = ""; }
+    private sealed class Port { public Champion Who; public float At; public int Cs; public bool Helped, Placed; public string Why = ""; }
 
     private const string Red = "RED", Blue = "BLUE";
 
@@ -196,6 +196,7 @@ internal static class FullMatch
         private readonly Dictionary<Champion, int> _still = [];
         private readonly Dictionary<Champion, Vector2> _last = [];
         private readonly Dictionary<Champion, SpellState> _tp = [];
+        private readonly Dictionary<Champion, Vector2> _channelAt = [];
         private readonly Dictionary<LaneTurret, (float Start, bool Met)> _sieges = [];
         private readonly Dictionary<Champion, int> _jungleAt180 = [];
         private readonly HashSet<uint> _known = [];
@@ -247,6 +248,22 @@ internal static class FullMatch
             bool inTurret = Turrets().Any(t => t.Team != victim.Team && Vector2.Distance(t.Position, victim.Position) < t.GetTotalAttackRange() + 150);
             bool hit = _turretHit.TryGetValue(victim, out var at) && Now - at < 4f;
             _deaths.Add(new(Now, victim, killer, victim.Position, alone, missing, hit, inTurret && hit));
+            if (_moments.Remove(victim, out var lines)) Diag($"LAST {Now:0} {victim.Model} {victim.Team}\n    " + string.Join("\n    ", lines));
+        }
+
+        // LAB_DIAG=1: the last ten seconds of everybody who dies.
+        private readonly Dictionary<Champion, Queue<string>> _moments = [];
+
+        private static object Activity(Champion c) => c.IsBot ? typeof(GenericBot).GetField("_activity", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(typeof(Champion).GetField("BehaviourTree", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(c)) : "seat";
+
+        private void Remember(Champion c, float now)
+        {
+            if (c.Stats.IsDead) return;
+            if (!_moments.TryGetValue(c, out var lines)) _moments[c] = lines = new();
+            var near = _champions.Where(e => e != c && !e.Stats.IsDead && Vector2.Distance(e.Position, c.Position) < 1800f)
+                .Select(e => $"{(e.Team == c.Team ? "+" : "-")}{e.Model} {Vector2.Distance(e.Position, c.Position):0}{(e.IsVisibleByTeam(c.Team) ? "" : "?")} {100 * e.Stats.CurrentHealth / e.Stats.HealthPoints.Total:0}%");
+            lines.Enqueue($"{now:0} {100 * c.Stats.CurrentHealth / c.Stats.HealthPoints.Total:0}% {Activity(c)} | {string.Join(", ", near)}");
+            if (lines.Count > 10) lines.Dequeue();
         }
 
         // Whether each enemy was visible six seconds ago: someone who only just appeared was still a missing enemy.
@@ -283,6 +300,7 @@ internal static class FullMatch
             if (_seenHistory.Count > 6)
                 foreach (var (k, v) in _seenHistory.Dequeue()) _seen[k] = v;
 
+            if (Environment.GetEnvironmentVariable("LAB_DIAG") == "1") foreach (var c in _champions) Remember(c, now);
             foreach (var c in _champions) Stuck(c);
             Sieges(now);
             Ports(now);
@@ -298,7 +316,7 @@ internal static class FullMatch
                 if (_still[c] == 20)
                 {
                     _stuck++;
-                    var doing = c.IsBot ? typeof(GenericBot).GetField("_activity", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(typeof(Champion).GetField("BehaviourTree", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(c)) : "seat";
+                    var doing = Activity(c);
                     Console.WriteLine($"STUCK {Game.Time.GameTime / 1000f:0} {c.Team} {c.Model} ({c.Position.X:0},{c.Position.Y:0}) hp {c.Stats.CurrentHealth / Math.Max(1f, c.Stats.HealthPoints.Total):P0}: {doing}");
                 }
             }
@@ -330,6 +348,9 @@ internal static class FullMatch
                     var siege = _sieges.GetValueOrDefault(t, (now, false));
                     bool met = siege.Item2 || _champions.Any(c => c.Team == t.Team && !c.Stats.IsDead && Vector2.Distance(c.Position, t.Position) < 1600);
                     _sieges[t] = (siege.Item1, met);
+                    // What everybody was doing three seconds in, when nobody came.
+                    if (!met && now - siege.Item1 is >= 3f and < 4f && Environment.GetEnvironmentVariable("LAB_DIAG") == "1")
+                        Diag($"SIEGE {now:0} {t.Team} {t.Lane} {string.Join(" | ", _champions.Where(c => c.Team == t.Team).Select(c => $"{c.BotRole} {(c.Stats.IsDead ? "dead" : $"{100 * c.Stats.CurrentHealth / c.Stats.HealthPoints.Total:0}% {Vector2.Distance(c.Position, t.Position) / 1000:0.0}k {Activity(c)}")}"))}");
                 }
                 else if (_sieges.Remove(t, out var over) && now - over.Start >= 4)
                 {
@@ -349,21 +370,19 @@ internal static class FullMatch
             {
                 var spell = c.Spells[(int)SpellSlotType.SummonerSpellSlots] is { SpellName: "SummonerTeleport" } a ? a
                     : c.Spells[(int)SpellSlotType.SummonerSpellSlots + 1] is { SpellName: "SummonerTeleport" } b ? b : null;
-                if (spell is null) continue;
+                // The slot has another name while it channels: Teleport comes back on cooldown the moment it lands, or is broken off.
+                if (spell is null) { _channelAt[c] = c.Position; continue; }
                 if (_tp.TryGetValue(c, out var was) && was == SpellState.READY && spell.State != SpellState.READY)
-                    _ports.Add(new Port { Who = c, At = now, Cs = c.ChampionStatistics.MinionsKilled, To = c.Position, Why = _portWhy.GetValueOrDefault(c, "?") });
+                    _ports.Add(new Port { Who = c, At = now, Cs = c.ChampionStatistics.MinionsKilled, Why = _portWhy.GetValueOrDefault(c, "?"),
+                        Placed = _channelAt.Remove(c, out var from) && Vector2.Distance(from, c.Position) > 1000 });
                 _tp[c] = spell.State;
             }
-            foreach (var p in _ports.Where(p => now - p.At < 30))
+            foreach (var p in _ports.Where(p => now - p.At < 26))
             {
-                if (!p.Placed)
-                {
-                    if (Vector2.Distance(p.Who.Position, p.To) > 2500) { p.Placed = true; p.To = p.Who.Position; p.Cs = p.Who.ChampionStatistics.MinionsKilled; }
-                    continue;
-                }
+                if (!p.Placed) continue;
                 p.Helped |= p.Who.ChampionStatistics.MinionsKilled - p.Cs >= 4
                     || _deaths.Any(d => d.Time >= p.At && d.Victim.Team != p.Who.Team && Vector2.Distance(d.Pos, p.Who.Position) < 1800)
-                    || _taken.Any(t => t.Time >= p.At + 4 && t.Team == p.Who.Team && t.What != "dragon");
+                    || _taken.Any(t => t.Time >= p.At && t.Team == p.Who.Team && t.What != "dragon");
             }
         }
 

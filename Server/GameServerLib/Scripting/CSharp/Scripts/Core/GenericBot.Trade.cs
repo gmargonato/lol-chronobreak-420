@@ -314,7 +314,8 @@ public partial class GenericBot
             {
                 next = LaneStance.Flee;
             }
-            else if (LaneTarget is { } target && (keepAllIn || (now >= _nextAllInAllowed && KillCheck(target, now, out string killReason))))
+            // Holding a turret two short: the one we see is not alone, so only whoever comes under it.
+            else if (LaneTarget is { } target && (!bot.HoldingTurret || bot.InAllyTurretRange(target.Position, -50f)) && (keepAllIn || (now >= _nextAllInAllowed && KillCheck(target, now, out string killReason))))
             {
                 next = LaneStance.AllIn;
                 if (!keepAllIn && KillCheck(target, now, out string kr)) StanceReason = kr;
@@ -1162,7 +1163,8 @@ public partial class GenericBot
                 return true;
             }
 
-            Vector2 runTo = StepTowardBase(bot.Owner.Position, 300f);
+            bool offLane = bot._lane is not { } own || OffLane(own, bot.Owner.Position) >= 1200f;
+            Vector2 runTo = offLane ? bot.Owner.GetSpawnPosition() : StepTowardBase(bot.Owner.Position, 300f);
             if (bot._combat.TryFlashOut(enemiesNear, StepTowardBase(bot.Owner.Position, 400f))) return true;
 
             // Somebody we cannot outrun: every shot fired on the way is free.
@@ -1209,7 +1211,8 @@ public partial class GenericBot
         /// <paramref name="from"/> (falls back to walking straight toward our spawn if we have no lane view).</summary>
         private Vector2 StepTowardBase(Vector2 from, float distance)
         {
-            if (bot._lane is { } lane)
+            // Only near that lane: from anywhere else its path is across the map, past whoever we are running from.
+            if (bot._lane is { } lane && OffLane(lane, from) < 1200f)
             {
                 float progress = ProgressOn(lane, from);
                 return PointAt(lane, progress - Math.Max(50f, distance));

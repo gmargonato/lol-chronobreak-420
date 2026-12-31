@@ -282,9 +282,57 @@ internal static partial class Checkpoints
             s.Run(25f, now =>
             {
                 foreach (var n in RedNames) Stage.See(s.C(n), Blue, false);
-                if (now > 10 && !c.Stats.IsDead && Stage.On(Bot, c.Position) is { Off: < 1500, Share: > 0.56f }) deep++;
+                // Deep with the team around is a push; the mistake is being there alone.
+                bool alone = !BlueNames.Any(n => n != "Caitlyn" && !s.C(n).Stats.IsDead && Stage.Dist(s.C(n), c) < 2200);
+                if (now > 10 && alone && !c.Stats.IsDead && Stage.On(Bot, c.Position) is { Off: < 1500, Share: > 0.56f }) deep++;
             });
-            return (!s.Died(c) && deep <= 3, $"still deep after 10s: {deep}s, died={s.Died(c)}, now at {Stage.On(Bot, c.Position).Share:P0}");
+            return (!s.Died(c) && deep <= 3, $"still deep and alone after 10s: {deep}s, died={s.Died(c)}, now at {Stage.On(Bot, c.Position).Share:P0}");
+        });
+
+        yield return new("A5", "a", Kind.Behavior, "an even fight going badly: Heal before it is too late, not at once", s =>
+        {
+            s.Boot([Seat("Caitlyn", "BLUE", "ADC", 11, Heal, true, 3031, 3006), Seat("Janna", "BLUE", "SUP", 11, Exhaust), Seat("MissFortune", "RED", "ADC", 11, Heal, true, 3031, 3006), Seat("Leona", "RED", "SUP", 11, Exhaust)]);
+            Vector2 mid = Stage.P(Mid, 0.5f), side = Vector2.Normalize(new(1, 1));
+            var carries = new[] { s.C("Caitlyn"), s.C("MissFortune") };
+            s.Put(carries[0], mid - side * 280, 0.75f, 1f); s.Put(s.C("Janna"), mid - side * 450, 0.8f, 1f);
+            s.Put(carries[1], mid + side * 280, 0.75f, 1f); s.Put(s.C("Leona"), mid + side * 200, 0.8f, 1f);
+            var used = new Dictionary<Champion, float>();
+            s.Run(15f, _ =>
+            {
+                foreach (var c in carries)
+                {
+                    if (c.Stats.IsDead) continue;
+                    if (!used.ContainsKey(c) && c.Spells[(int)SpellSlotType.SummonerSpellSlots + 1]?.State is SpellState.COOLDOWN) used[c] = Stage.Hp(c);
+                }
+            });
+            // Somebody has to be in danger, and whoever dies must have spent it.
+            bool kept = carries.Any(c => s.Died(c) && !used.ContainsKey(c)), wasted = used.Values.Any(hp => hp > 0.7f); // health right after it: it gives back about 15%
+            return (!kept && !wasted, string.Join(", ", carries.Select(c => $"{c.Model} died={s.Died(c)}, Heal {(used.TryGetValue(c, out float hp) ? $"left {hp:P0}" : "kept")}")));
+        });
+
+        yield return new("A6", "a", Kind.Behavior, "alone with a wave, three enemies walk up in plain sight: leave before they arrive", s =>
+        {
+            OpenMap(s, 13, 13);
+            var c = s.C("Caitlyn"); var three = new[] { s.C("MissFortune"), s.C("Leona"), s.C("Lux") };
+            Sleep(s, "Malphite", "Rammus", "Annie", "Janna", "Maokai", "MasterYi");
+            foreach (var e in three) e.PauseAI(true);
+            s.Put(c, Stage.P(Mid, 0.52f), 1f, 1f);
+            s.Wave(Blue, Mid, 0.53f); s.Wave(Red, Mid, 0.56f);
+            s.Run(1f);
+            var from = Stage.P(Mid, 0.52f) + Vector2.Normalize(Stage.P(Mid, 0.7f) - Stage.P(Mid, 0.52f)) * 1900f;
+            for (int i = 0; i < 3; i++) s.Put(three[i], from + new Vector2(150, -150) * (i - 1), 1f, 1f);
+            float t0 = Stage.Now, left = 99f, closest = 9999f;
+            var start = c.Position;
+            // They walk at her like people who mean it; their own judgment takes over once they are there.
+            s.Run(5f, now =>
+            {
+                foreach (var e in three) if (Stage.Dist(e, c) > 750f) e.IssueOrDelayOrder(OrderType.MoveTo, null!, c.Position); else e.PauseAI(false);
+                closest = Math.Min(closest, three.Min(e => Stage.Dist(e, c)));
+                if (left > 90f && Vector2.Distance(c.Position, start) > 350f && Vector2.Dot(c.Position - start, from - start) < 0) left = now - t0;
+            });
+            foreach (var e in three) e.PauseAI(false);
+            s.Run(8f);
+            return (!s.Died(c), $"died={s.Died(c)}, left after {(left > 90 ? "never" : $"{left:0}s")}, closest={closest:0}, health={Stage.Hp(c):P0}");
         });
 
         yield return new("U1", "a", Kind.Behavior, "the carry dives constantly: help, but do not die with them", s =>

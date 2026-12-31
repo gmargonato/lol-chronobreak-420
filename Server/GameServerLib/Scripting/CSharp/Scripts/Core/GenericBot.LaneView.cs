@@ -262,6 +262,8 @@ public partial class GenericBot
                 && Vector2.Distance(t.Position, pos) <= t.GetTotalAttackRange() + Owner.CollisionRadius + margin);
 
     /// <summary>True if <paramref name="pos"/> is inside the attack range of a standing allied turret.</summary>
+    private bool HoldingTurret => _order is { Job: TeamJob.Hold };
+
     private bool InAllyTurretRange(Vector2 pos, float margin = 0f) =>
         Game.ObjectManager.GetUnitsInRange(pos, 1200, true).OfType<BaseTurret>()
             .Any(t => t.Team == Owner.Team && !t.Stats.IsDead && Vector2.Distance(t.Position, pos) <= t.GetTotalAttackRange() + margin);
