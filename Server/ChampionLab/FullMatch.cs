@@ -41,7 +41,7 @@ internal static class FullMatch
 {
     private sealed record Death(float Time, Champion Victim, Champion Killer, Vector2 Pos, bool Alone, int Missing, bool Turret, bool Dive);
     private sealed record Taken(float Time, TeamId Team, string What);
-    private sealed class Port { public Champion Who; public float At; public Vector2 To; public int Cs; public bool Helped, Placed; }
+    private sealed class Port { public Champion Who; public float At; public Vector2 To; public int Cs; public bool Helped, Placed; public string Why = ""; }
 
     private const string Red = "RED", Blue = "BLUE";
 
@@ -98,6 +98,7 @@ internal static class FullMatch
         Log.Loading = false;
         var champions = Game.ObjectManager.GetAllChampions().ToList();
         var watch = new Watch(champions);
+        BotDecisions.Written += watch.Decided;
 
         float limit = minutes * 60;
         float next = 0;
@@ -117,6 +118,7 @@ internal static class FullMatch
         _realOut.WriteLine($"DECISIONS judged winning {BotDecisions.FightsJudgedWinning}, somebody died in {BotDecisions.JudgedWinningDecided}, of those lost {BotDecisions.JudgedWinningLost}, bad dives {BotDecisions.BadDives}, "
             + string.Join(" ", BotDecisions.DeathCauses.OrderByDescending(x => x.Value).Select(x => $"{x.Key}:{x.Value}")) + " | "
             + string.Join(" ", BotDecisions.Counts.Select(x => $"{x.Key}:{x.Value}")));
+        watch.PrintTeleports();
         foreach (var (e, n) in Log.Exceptions.OrderByDescending(x => x.Value).Take(8)) _realOut.WriteLine($"  {n}x {e}");
         _realOut.Flush();
         return crashes > 0 ? 2 : 0;
@@ -177,6 +179,19 @@ internal static class FullMatch
         private readonly List<Death> _deaths = [];
         private readonly List<Taken> _taken = [];
         private readonly List<Port> _ports = [];
+        private readonly Dictionary<Champion, string> _portWhy = [];
+
+        /// <summary>One line per Teleport: what for, whether it arrived and whether anything came of it.</summary>
+        public void PrintTeleports()
+        {
+            foreach (var p in _ports)
+                Console.WriteLine($"TP {p.At:0} {p.Who.Team} {p.Who.Model} {(p.Helped ? "helped" : p.Placed ? "nothing" : "never arrived")}: {p.Why}");
+        }
+
+        public void Decided(string kind, Champion? who, JObject line)
+        {
+            if (kind == "TELEPORT" && who is not null && line["phase"] is null) _portWhy[who] = $"{line["reason"]}";
+        }
         private readonly Dictionary<Champion, float> _turretHit = [];
         private readonly Dictionary<Champion, int> _still = [];
         private readonly Dictionary<Champion, Vector2> _last = [];
@@ -280,7 +295,12 @@ internal static class FullMatch
             if (!busy && _last.TryGetValue(c, out var p) && Vector2.Distance(p, c.Position) < 25)
             {
                 _still[c] = _still.GetValueOrDefault(c) + 1;
-                if (_still[c] == 20) _stuck++;
+                if (_still[c] == 20)
+                {
+                    _stuck++;
+                    var doing = c.IsBot ? typeof(GenericBot).GetField("_activity", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(typeof(Champion).GetField("BehaviourTree", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(c)) : "seat";
+                    Console.WriteLine($"STUCK {Game.Time.GameTime / 1000f:0} {c.Team} {c.Model} ({c.Position.X:0},{c.Position.Y:0}) hp {c.Stats.CurrentHealth / Math.Max(1f, c.Stats.HealthPoints.Total):P0}: {doing}");
+                }
             }
             else _still[c] = 0;
             _last[c] = c.Position;
@@ -331,7 +351,7 @@ internal static class FullMatch
                     : c.Spells[(int)SpellSlotType.SummonerSpellSlots + 1] is { SpellName: "SummonerTeleport" } b ? b : null;
                 if (spell is null) continue;
                 if (_tp.TryGetValue(c, out var was) && was == SpellState.READY && spell.State != SpellState.READY)
-                    _ports.Add(new Port { Who = c, At = now, Cs = c.ChampionStatistics.MinionsKilled, To = c.Position });
+                    _ports.Add(new Port { Who = c, At = now, Cs = c.ChampionStatistics.MinionsKilled, To = c.Position, Why = _portWhy.GetValueOrDefault(c, "?") });
                 _tp[c] = spell.State;
             }
             foreach (var p in _ports.Where(p => now - p.At < 30))

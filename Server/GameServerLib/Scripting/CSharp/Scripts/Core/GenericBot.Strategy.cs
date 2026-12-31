@@ -229,7 +229,7 @@ internal sealed class TeamPlan(TeamId team)
         {
             var monster = Monster(pit);
             bool baron = index == 12;
-            if (baron && (group.Count < 3 || group.Average(c => c.Experience.Level) < 11f || group.Average(Hp) < 0.5f)) continue;
+            if (baron && (group.Count < 3 || group.Average(c => c.Experience.Level) < 12f || group.Average(Hp) < 0.5f)) continue;
             // Nothing in sight yet: walk there on the public timer.
             float health = monster?.Stats.CurrentHealth ?? (baron ? 9000f : 4000f);
             float time = Math.Max(0f, Vector2.Distance(center.Position, pit.Position) - 600f) / speed + health / Math.Max(1f, group.Sum(c => c.Stats.AttackDamage.Total * 0.9f));
@@ -295,6 +295,7 @@ internal sealed class TeamPlan(TeamId team)
                 if (ObjectiveSchedule.SpawnAt(team, camp.CampIndex) is not { } at || at - now > ahead) continue;
                 if (_emptyUntil.GetValueOrDefault(camp.CampIndex, -1f) > now) continue;
             }
+            if (WaitedInVain(camp, now)) continue;
             yield return (camp.CampIndex, camp);
         }
     }
@@ -314,7 +315,7 @@ internal sealed class TeamPlan(TeamId team)
             var there = _theirs.Where(e => !e.Stats.IsDead && e.IsVisibleByTeam(team) && Vector2.Distance(e.Position, pit.Position) < 1800f).ToList();
             int near = _theirs.Count(e => !e.Stats.IsDead && _seenAt.TryGetValue(e, out var p) && Vector2.Distance(p, pit.Position) < (MapPhase.Map ? 6500f : 4800f));
             bool last = !baron && _theirs.Any(e => DragonStacks(e) >= 4);
-            var team5 = fit.Where(c => !baron || c.Experience.Level >= 11).ToList();
+            var team5 = fit.Where(c => !baron || c.Experience.Level >= 12).ToList(); // the level at which the leader starts it
             int needed = baron ? 4 : 2;
 
             float margin = 1f;
@@ -343,6 +344,28 @@ internal sealed class TeamPlan(TeamId team)
             // Theirs: be somewhere they are not.
             if (GenericBot.TeamPlay.ShouldCrossMapTrade(fit.Count(c => Vector2.Distance(c.Position, pit.Position) < 4500f), there.Count) || there.Count >= 2 && margin < -0.1f) Trade(pit.Position, there, $"trade for {name}");
         }
+    }
+
+    private readonly Dictionary<int, float> _waitingAt = [], _leftUntil = [];
+
+    /// <summary>
+    /// We stand at a monster that is up, nobody contests it and still nobody hits it: too few came. Everyone goes
+    /// back to work for a while instead of waiting there for the rest.
+    /// </summary>
+    private bool WaitedInVain(NeutralMinionCamp pit, float now)
+    {
+        int index = pit.CampIndex;
+        if (_leftUntil.GetValueOrDefault(index, -1f) > now) return true;
+        var monster = pit.Minions.OfType<NeutralMinion>().FirstOrDefault(m => !m.Stats.IsDead && m.IsVisibleByTeam(team));
+        bool contested = _theirs.Any(e => !e.Stats.IsDead && e.IsVisibleByTeam(team) && Vector2.Distance(e.Position, pit.Position) < 1800f);
+        bool waiting = !contested && monster is not null && Hp(monster) > 0.99f
+            && _ours.Any(c => c.IsBot && !c.Stats.IsDead && Vector2.Distance(c.Position, pit.Position) < 1300f);
+        if (!waiting) { _waitingAt.Remove(index); return false; }
+        if (!_waitingAt.TryGetValue(index, out var since)) { _waitingAt[index] = now; return false; }
+        if (now - since < 12f) return false;
+        _waitingAt.Remove(index);
+        _leftUntil[index] = now + 40f;
+        return true;
     }
 
     /// <summary>There is a wave to farm on our half: a laner who leaves now gives it away.</summary>
