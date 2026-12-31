@@ -447,27 +447,29 @@ internal static partial class Checkpoints
             float most = next.Max(t => 1f - Math.Max(0f, Stage.Hp(t)));
             return ((next.Any(t => t.Stats.IsDead) || most >= 0.6f) && s.Deaths(Blue) <= 2, $"inhibitor turret damage={most:P0}, down={next.Count(t => t.Stats.IsDead)}, four together {grouped}/90s, deaths us/them={s.Deaths(Blue)}/{s.Deaths(Red)}");
         });
-        yield return new("CP6", "g", Kind.Behavior, "their base is open and one of them is dead: go in together", OpenBase);
+        yield return new("CP6", "g", Kind.Behavior, "their base is open and one of them is dead: go in together", s => OpenBase(s, Blue));
+        yield return new("CP6", "h", Kind.Behavior, "the same for the other side of the map", s => OpenBase(s, Red));
     }
 
-    private static (bool, string) OpenBase(Stage s)
+    private static (bool, string) OpenBase(Stage s, TeamId us)
     {
-        s.Boot(Ten(18, 17, [.. Core, 3067], Core), minions: true); // ahead, but not by enough to count as far ahead
+        TeamId them = us == Blue ? Red : Blue;
+        s.Boot(us == Blue ? Ten(18, 17, [.. Core, 3067], Core) : Ten(17, 18, Core, [.. Core, 3067]), minions: true); // ahead, but not by enough to count as far ahead
         Junglers(s);
         for (int i = 3; i >= 1; i--)
         {
-            foreach (var lane in new[] { Top, Mid, Bot }) { s.Fell(Red, lane, i); if (i == 3) s.Fell(Blue, lane); }
+            foreach (var lane in new[] { Top, Mid, Bot }) { s.Fell(them, lane, i); if (i == 3) s.Fell(us, lane); }
             s.Run(0.5f); // the next one loses its protection one step later
         }
-        foreach (var lane in new[] { Top, Mid, Bot }) s.Kill(Inhibitor.GetInhibitor(Red, lane));
-        Lanes(s, 0.6f);
-        s.Kill(s.C("MissFortune"), s.C("Caitlyn"), respawn: 45);
-        var last = Game.ObjectManager.GetObjects().Values.OfType<LaneTurret>().Where(t => t.Team == Red && !t.Stats.IsDead && Vector2.Distance(t.Position, Nexus.GetNexus(Red).Position) < 1500).ToList();
+        foreach (var lane in new[] { Top, Mid, Bot }) s.Kill(Inhibitor.GetInhibitor(them, lane));
+        Lanes(s, us == Blue ? 0.6f : 0.4f);
+        s.Kill(s.C(us == Blue ? "MissFortune" : "Caitlyn"), s.C(us == Blue ? "Caitlyn" : "MissFortune"), respawn: 45);
+        var last = Game.ObjectManager.GetObjects().Values.OfType<LaneTurret>().Where(t => t.Team == them && !t.Stats.IsDead && Vector2.Distance(t.Position, Nexus.GetNexus(them).Position) < 1500).ToList();
         float start = last.Sum(t => Stage.Hp(t));
-        s.Run(90f, now => { if ((int)now % 30 == 0) foreach (var lane in new[] { Top, Mid, Bot }) { s.Wave(Blue, lane, 0.62f); s.Wave(Red, lane, 0.7f); } });
+        s.Run(90f, now => { if ((int)now % 30 == 0) foreach (var lane in new[] { Top, Mid, Bot }) { s.Wave(us, lane, us == Blue ? 0.62f : 0.38f); s.Wave(them, lane, us == Blue ? 0.7f : 0.3f); } });
         float done = start <= 0 ? 0 : 1f - last.Sum(t => Math.Max(0f, Stage.Hp(t))) / start;
         static float Rich(TeamId team) => Stage.Champions.Where(c => c.Team == team).Sum(c => c.Experience.Level * 350f + c.ItemInventory.GetItems().Sum(i => (float)i.ItemData.TotalPrice));
-        return (done >= 0.5f || Nexus.GetNexus(Red).Stats.IsDead, $"wealth {Rich(Blue) / Rich(Red):0.00}, Nexus turrets {last.Count}, damage {done:P0}, Nexus {Stage.Hp(Nexus.GetNexus(Red)):P0}, deaths us/them={s.Deaths(Blue)}/{s.Deaths(Red) - 1}");
+        return (done >= 0.5f || Nexus.GetNexus(them).Stats.IsDead, $"wealth {Rich(us) / Rich(them):0.00}, Nexus turrets {last.Count}, damage {done:P0}, Nexus {Stage.Hp(Nexus.GetNexus(them)):P0}, deaths us/them={s.Deaths(us)}/{s.Deaths(them) - 1}");
     }
 
     private static (bool, string) Steal(Stage s, float left)
