@@ -478,12 +478,24 @@ internal sealed class TeamPlan(TeamId team)
         foreach (var lane in MapPhase.Lanes)
         {
             var deep = Wave(_enemy, lane).Where(m => Share(m.Position) < OurSide).ToList();
-            if (deep.Count < 3 || people.Contains(lane)
-                || _orders.Any(o => o.Value.Lane == lane && o.Value.Job is not TeamJob.Take && Hp(o.Key) > 0.3f && !GenericBot.Support.IsChampionRecalling(o.Key)
-                    && deep.Min(m => Vector2.Distance(m.Position, o.Key.Position)) < 4500f)) continue;
+            float Way(Champion c) => deep.Min(m => Vector2.Distance(m.Position, c.Position));
+            if (deep.Count < 3 || people.Contains(lane)) { _covering.Remove(lane); continue; }
+            // Whoever is on the way keeps going: from the base everyone is equally close, and "the closest" changes every second.
+            if (_covering.TryGetValue(lane, out var sent) && now - sent.Since < 30f && _ours.Contains(sent.Who) && Hp(sent.Who) > 0.35f
+                && !GenericBot.Support.IsChampionRecalling(sent.Who) && (!_orders.TryGetValue(sent.Who, out var has) || has.Job is TeamJob.Lane or TeamJob.Split or TeamJob.Cover))
+            {
+                _orders[sent.Who] = new(TeamJob.Cover, lane, null, default, "nobody else is there");
+                continue;
+            }
+            _covering.Remove(lane);
+            float owner = _orders.Where(o => o.Value.Lane == lane && o.Value.Job is not TeamJob.Take && Hp(o.Key) > 0.3f && !GenericBot.Support.IsChampionRecalling(o.Key))
+                .Select(o => Way(o.Key)).DefaultIfEmpty(float.MaxValue).Min();
+            if (owner < 4500f) continue;
             var closest = Bots.Where(c => !_orders.TryGetValue(c, out var o) || o.Job is TeamJob.Lane or TeamJob.Split && _orders.Count(x => x.Value.Lane == o.Lane) >= 2)
-                .Where(c => Hp(c) > 0.35f && c.BotRole != BotRole.Support).OrderBy(c => Vector2.Distance(c.Position, deep[0].Position)).FirstOrDefault();
-            if (closest is not null) _orders[closest] = new(TeamJob.Cover, lane, null, default, "nobody else is there");
+                .Where(c => Hp(c) > 0.35f && c.BotRole != BotRole.Support && !_covering.Values.Any(v => v.Who == c) && Way(c) < owner - 3000f).OrderBy(Way).FirstOrDefault();
+            if (closest is null) continue;
+            _orders[closest] = new(TeamJob.Cover, lane, null, default, "nobody else is there");
+            _covering[lane] = (closest, now);
         }
         // Its owner went home, is dead or is far off: a jungler with nothing to clear is there before the next wave, not after it.
         if (Bots.FirstOrDefault(c => Hp(c) > 0.5f && _idle.Contains(c) && (!_orders.TryGetValue(c, out var o) || o.Job == TeamJob.Lane)) is { } idle)
@@ -508,6 +520,7 @@ internal sealed class TeamPlan(TeamId team)
         }
     }
 
+    private readonly Dictionary<Lane, (Champion Who, float Since)> _covering = [];
     private (Champion Splitter, float Until)? _answered;
 
     internal float SplitLimit(Champion c, float now)

@@ -967,6 +967,10 @@ public partial class GenericBot
                 return false;
             }
             var flags = isMonster ? SpellDataFlags.AffectNeutral : SpellDataFlags.AffectMinions;
+            // Whoever empties everything into the wave fights the next ten seconds with bare hands.
+            bool watched = !isMonster && bot.EnemyChampions(1300f).Any();
+            if (watched && Enumerable.Range(0, 3).Any(i => bot.Kit.Offense.Contains(i)
+                && bot.Owner.Spells[i] is { Level: > 0, State: SpellState.COOLDOWN } spent && Harms(spent))) return false;
 
             for (int slot = 0; slot < 4; slot++)
             {
@@ -1010,6 +1014,14 @@ public partial class GenericBot
                 if (!isMonster && data.TargetingType != TargetingType.Self && !Harms(spell))
                 {
                     continue; // a buff for allies does nothing to a wave
+                }
+                if (!isMonster && slot == 3 && wants != true && spell.Cooldown > 30f)
+                {
+                    continue; // a wave comes every half minute, this does not
+                }
+                if (watched && wants != true && data.TargetingType == TargetingType.Target && !SafeIntent(spell).HasFlag(BotIntent.WaveClear))
+                {
+                    continue; // one minion less is not worth it
                 }
                 if (!isMonster && bot.Kit.Style != CombatStyle.Generic &&
                     (!bot.Kit.Offense.Contains(slot) || slot == 3 || bot.UsesMana &&
