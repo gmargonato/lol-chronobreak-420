@@ -541,7 +541,13 @@ public partial class GenericBot
             allies.Add(bot.Owner);
             var fighting = allies.Where(a => TestUnitUnderAttack(a) || (a is ObjAIBase ai && ai.TargetUnit is Champion)).ToList();
             var pool = fighting.Count > 0 ? fighting : allies;
-            return pool.OrderBy(HealthRatio).FirstOrDefault();
+            // Healthy ourselves, with somebody hurt next to an enemy: they are about to need it more.
+            if (HealthRatio(bot.Owner) > 0.8f && allies.Where(a => a != bot.Owner && HealthRatio(a) < 0.6f && Close(a, 900f) > 0).ToList() is { Count: > 0 } hurt) pool = hurt;
+            // Nearly dead with several on them is lost either way; the carry counts for more than the rest.
+            return pool.OrderBy(a => HealthRatio(a) < 0.12f && Close(a, 700f) >= 2 ? 1 : 0)
+                .ThenBy(a => HealthRatio(a) - (a.BotRole is BotRole.Adc or BotRole.Mid ? 0.15f : 0f)).FirstOrDefault();
+
+            int Close(AttackableUnit a, float range) => bot.EnemyChampions(2500f).Count(e => Vector2.Distance(e.Position, a.Position) < range);
         }
 
         /// <summary>

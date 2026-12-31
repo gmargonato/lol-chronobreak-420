@@ -26,7 +26,7 @@ internal static partial class Checkpoints
 
     internal sealed record Branch(string Point, string Id, Kind Kind, string What, Func<Stage, (bool Pass, string Seen)> Play);
 
-    private static readonly List<Branch> All = [.. LaneBranches(), .. GankBranches(), .. DiveBranches(), .. ObjectiveBranches(), .. MapBranches(), .. CloseBranches(), .. RoleBranches()];
+    private static readonly List<Branch> All = [.. LaneBranches(), .. GankBranches(), .. DiveBranches(), .. ObjectiveBranches(), .. MapBranches(), .. CloseBranches(), .. RoleBranches(), .. RoleTroubleBranches()];
 
     private static IEnumerable<Branch> Find(string point, string branch) => All.Where(b =>
         (point.Equals("all", StringComparison.OrdinalIgnoreCase) || point.Split(',').Contains(b.Point, StringComparer.OrdinalIgnoreCase))

@@ -504,6 +504,10 @@ internal sealed class TeamPlan(TeamId team)
                     && c.BotRole != BotRole.Support && Vector2.Distance(c.Position, Middle(l)) < 5500f && (!_orders.TryGetValue(c, out var o) || o.Lane is null || o.Lane == l)))
                 .OrderBy(l => Vector2.Distance(idle.Position, Middle(l))).Cast<Lane?>().FirstOrDefault();
             if (left is { } empty) _orders[idle] = new(TeamJob.Cover, empty, null, default, "its owner is away");
+            // Everything is covered and one of us is far ahead: walk with them, that is where the next fight is won.
+            else if (_ours.Where(c => c != idle && !c.Stats.IsDead && c.BotRole != BotRole.Support && Hp(c) > 0.4f && !GenericBot.Support.IsChampionRecalling(c)).MaxBy(Duel) is { } star
+                && _theirs.Count > 0 && Duel(star) > 1.3f * _theirs.Max(Duel) && LaneOf(star) is { } with)
+                _orders[idle] = new(TeamJob.Lane, with, null, default, $"next to {star.Model}, who is far ahead");
         }
         // Two of them on our split pusher, who is alone: the rest are ahead somewhere else, for as long as it takes to use it.
         foreach (var splitter in _orders.Where(o => o.Value.Job == TeamJob.Split).Select(o => o.Key).ToList())
@@ -626,8 +630,8 @@ public partial class GenericBot
                 return;
             }
             // Too far up with several of them missing is as urgent as a building about to fall.
-            bool now = o.Job is TeamJob.Take or TeamJob.Defend || o.Contest || o.Job is TeamJob.Split or TeamJob.Hold && bot._lane is { } lane
-                && lane.MyProgress > TeamPlan.For(bot.Owner.Team).SplitLimit(bot.Owner, GameSeconds) * lane.TotalLength + 300f;
+            bool now = o.Job is TeamJob.Take or TeamJob.Defend || o.Contest || o.Job is TeamJob.Split or TeamJob.Hold or TeamJob.Lane or TeamJob.Cover
+                && bot._lane is { } lane && lane.MyProgress > LimitOf(o, lane, GameSeconds) + 300f;
             bot._actions.Offer(new(BotAction.Order, 82, o.Why, o.Target, o.Point, BucketOverride: now ? ActionBucket.Committed : ActionBucket.Opportunity));
         }
 
@@ -736,6 +740,15 @@ public partial class GenericBot
             return bot._navigation.HoldPosition();
         }
 
+        /// <summary>How far up the lane is safe. Whoever is alone on a side is a split pusher, whatever the order calls it.</summary>
+        private float LimitOf(TeamOrder o, LaneView lane, float now)
+        {
+            if (o.Job == TeamJob.Hold) return Math.Max(lane.AllyTurretProgress + 200f, lane.TotalLength * 0.1f);
+            bool alone = o.Job == TeamJob.Split || o.Lane is Lane.LANE_L or Lane.LANE_R && !bot.InLaningPhase
+                && !lane.Allies.Any(a => a != bot.Owner && a.BotRole != BotRole.Support && Vector2.Distance(a.Position, bot.Owner.Position) < 2500f);
+            return alone ? TeamPlan.For(bot.Owner.Team).SplitLimit(bot.Owner, now) * lane.TotalLength : lane.TotalLength;
+        }
+
         /// <summary>Gets the bot to its wave, and no further up a side lane than is safe. The lane logic plays it from there.</summary>
         private bool WaveTick(TeamOrder o, float now)
         {
@@ -744,8 +757,7 @@ public partial class GenericBot
             if (me.BotRole == BotRole.Support && bot._support.FindAdc() is { Stats.IsDead: false }) return false; // follows the carry
             float front = lane.EnemyFront >= 0 ? lane.EnemyFront - 700f : lane.AllyFront >= 0 ? lane.AllyFront - 300f : lane.TotalLength * 0.46f;
             front = Math.Clamp(front, lane.TotalLength * 0.12f, lane.TotalLength * 0.8f);
-            float limit = o.Job == TeamJob.Split ? TeamPlan.For(me.Team).SplitLimit(me, now) * lane.TotalLength
-                : o.Job == TeamJob.Hold ? Math.Max(lane.AllyTurretProgress + 200f, lane.TotalLength * 0.1f) : lane.TotalLength;
+            float limit = LimitOf(o, lane, now);
             if (lane.MyProgress > limit && OffLane(lane, me.Position) < 1800f)
             {
                 bot.Doing(o.Job == TeamJob.Hold ? o.Why : "not further up: too many missing");

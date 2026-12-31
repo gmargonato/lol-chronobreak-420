@@ -663,6 +663,9 @@ public partial class GenericBot
                 return false;
             }
 
+            // A free hit is only free when the answer to it is not worse: against two, or somebody far stronger, step back.
+            if (bot.Estimate(target).Margin < -0.2f) return false;
+
             float dist = Vector2.Distance(bot.Owner.Position, target.Position);
             float reach = bot.Owner.GetTotalAttackRange();
             bool inAuto = bot._navigation.InAttackRange(target);

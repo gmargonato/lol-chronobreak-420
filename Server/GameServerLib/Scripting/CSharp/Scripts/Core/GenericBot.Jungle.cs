@@ -572,6 +572,14 @@ public partial class GenericBot
             return true;
         }
 
+        /// <summary>Dragon or Baron within reach of one Smite is taken, whatever else the bot is doing and whoever is coming.</summary>
+        internal void SnatchEpic()
+        {
+            foreach (var camp in JungleCamps.AllCamps())
+                if (JungleCamps.Name(camp) is "Dragon" or "Baron" && Vector2.Distance(camp.Position, bot.Owner.Position) < 1500f)
+                    foreach (var m in camp.Minions.OfType<NeutralMinion>().Where(m => !m.Stats.IsDead && m.IsVisibleByTeam(bot.Owner.Team)).ToList()) TrySmite(m);
+        }
+
         /// <summary>Casts Smite on a monster it can finish off, or to deny/secure a near-death big monster.</summary>
         internal void TrySmite(NeutralMinion target)
         {

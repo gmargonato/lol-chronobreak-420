@@ -175,6 +175,7 @@ public partial class GenericBot : BehaviourTree
                 return;
             }
         }
+        if (HasSmite(Owner)) _jungle.SnatchEpic();
         // Fast-tick skillshot dodge: catches 0.25s cast wind-ups and in-flight missiles between decision ticks.
         if (!Owner.ShopEnabled && !Support.IsChampionRecalling(Owner) && !_combat.TickChannel() && !_navigation.IsWindingUp
             && !(IsLaner && _lane is not null && _trading.Stance == LaneStance.Flee))
