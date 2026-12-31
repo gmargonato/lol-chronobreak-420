@@ -80,7 +80,7 @@ internal sealed class TeamPlan(TeamId team)
         if (HoldTogether()) return;
         ResetTogether(now);
         Objectives(bot, now);
-        if (MapPhase.Map) Waves(now);
+        if (MapPhase.Map) { Press(now); Waves(now); }
         else CoverLanes(now);
     }
 
@@ -212,10 +212,13 @@ internal sealed class TeamPlan(TeamId team)
         foreach (var lane in MapPhase.Lanes)
         {
             if (Front(lane) is not { } front) continue;
-            bool wave = Wave(team, lane).Count(m => Vector2.Distance(m.Position, front.Position) < 2600f) >= 2;
-            if (front is BaseTurret && !wave) continue;
+            // The wave does not have to be there yet, only to arrive while they are dead.
+            var way = Wave(team, lane).Select(m => Vector2.Distance(m.Position, front.Position)).Order().ToList();
+            if (front is BaseTurret && way.Count < 2) continue;
+            float walk = Math.Max(0f, Vector2.Distance(center.Position, front.Position) - 600f) / speed;
+            float wait = front is BaseTurret ? Math.Max(0f, (way[1] - 900f) / 340f - walk) : 0f;
             if (front is Inhibitor) Consider(4.2f, front, lane, "inhibitor", front.Stats.CurrentHealth);
-            else Consider(front == LaneTurret.GetTurret(_enemy, lane, 1) ? 3.3f : 2.3f, front, lane, "turret", front.Stats.CurrentHealth);
+            else Consider(front == LaneTurret.GetTurret(_enemy, lane, 1) ? 3.3f : 2.3f, front, lane, "turret", front.Stats.CurrentHealth, wait);
         }
         if (MapPhase.Lanes.Any(l => Gone(l, _enemy)))
         {
@@ -251,6 +254,47 @@ internal sealed class TeamPlan(TeamId team)
             else if (Vector2.Distance(c.Position, best.Point) / Speed(c) < window) _orders[c] = best;
         }
         return false; // whoever is left still gets a wave
+    }
+
+    private (Lane Lane, float Until)? _press;
+
+    /// <summary>What the scoreboard shows of a champion: levels and items, whatever kind of champion it is.</summary>
+    private static float Wealth(Champion c) => c.Experience.Level * 350f + c.ItemInventory.GetItems().Sum(i => (float)i.ItemData.TotalPrice);
+
+    /// <summary>
+    /// Clearly stronger with everybody alive on both sides: a lead is worth nothing in three lanes. Four go down one lane
+    /// together and break it, the one who holds a lane best alone keeps the waves away.
+    /// </summary>
+    private void Press(float now)
+    {
+        var fit = Free.Where(c => Hp(c) >= 0.5f && !c.ShopEnabled && !GenericBot.Support.IsChampionRecalling(c) && !_resetting.Contains(c)).ToList();
+        var alive = _theirs.Where(e => !e.Stats.IsDead).ToList();
+        // A little less is enough to go on than to begin.
+        float lead = _ours.Sum(Wealth) / Math.Max(1f, alive.Sum(Wealth));
+        if (fit.Count < 3 || _ours.Count < alive.Count || lead < (_press is null ? 1.2f : 1.1f)) { _press = null; return; }
+        (Lane Lane, AttackableUnit Front)? best = null;
+        float value = float.MinValue;
+        foreach (var lane in MapPhase.Lanes)
+        {
+            AttackableUnit? front = Front(lane);
+            if (front is null) front = NexusTurrets(_enemy).FirstOrDefault();
+            if (front is null) continue;
+            var wave = Wave(team, lane);
+            float gap = wave.Count == 0 ? 9000f : wave.Min(m => Vector2.Distance(m.Position, front.Position));
+            // The deeper the lane already is, the more its next building is worth.
+            float worth = 1.2f * Enumerable.Range(1, 3).Count(i => LaneTurret.GetTurret(_enemy, lane, i) is not { Stats.IsDead: false })
+                - gap / 4000f - fit.Average(c => Vector2.Distance(c.Position, front.Position)) / 9000f
+                + (_press is { } on && on.Lane == lane && now < on.Until ? 2f : 0f);
+            if (worth <= value) continue;
+            value = worth;
+            best = (lane, front);
+        }
+        if (best is not { } go) return;
+        if (_press?.Lane != go.Lane || now >= _press.Value.Until) _press = (go.Lane, now + 45f);
+        var group = fit.OrderBy(c => c.BotRole == BotRole.Top ? 1 : 0).ToList();
+        // One bot always stays out for the other waves; a person does what they like.
+        if (group.Count == Bots.Count() && group.Count > 3) group.RemoveAt(group.Count - 1);
+        foreach (var c in group) _orders[c] = new(TeamJob.Take, go.Lane, go.Front, go.Front.Position, "we are far ahead: together");
     }
 
     /// <summary>Two or more short: nobody goes out alone. Everyone waits at the turret their biggest wave is coming for.</summary>

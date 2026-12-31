@@ -379,6 +379,26 @@ internal static partial class Checkpoints
             });
             return (!s.Died(a) && with >= alive * 0.35f && alone <= 6, $"with an ally {with}/{alive}s, Lux alone in its reach {alone}s, died={s.Died(a)}, deaths us/them={s.Deaths(Blue)}/{s.Deaths(Red)}");
         });
+
+        yield return new("CP6", "f", Kind.Behavior, "far ahead and all five enemies alive: group and break a lane", s =>
+        {
+            s.Boot(Ten(16, 13, [3068, 3047, 3157, 3035], Core), minions: true);
+            Junglers(s);
+            foreach (var lane in new[] { Top, Mid, Bot }) { s.Fell(Blue, lane); s.Fell(Red, lane); }
+            s.Run(0.5f); // the next turret loses its protection one step after the one in front of it
+            foreach (var lane in new[] { Top, Mid, Bot }) s.Fell(Red, lane, 2);
+            s.Run(0.5f);
+            Lanes(s);
+            float grouped = 0;
+            var next = new[] { Top, Mid, Bot }.Select(l => Stage.Turret(Red, l, 1)).ToList();
+            s.Run(90f, now =>
+            {
+                if ((int)now % 30 == 0) foreach (var lane in new[] { Top, Mid, Bot }) { s.Wave(Blue, lane, 0.42f); s.Wave(Red, lane, 0.66f); }
+                if (BlueNames.Select(n => s.C(n)).Where(c => !c.Stats.IsDead).Any(c => BlueNames.Select(n => s.C(n)).Count(o => !o.Stats.IsDead && Stage.Dist(o, c) < 1800) >= 4)) grouped++;
+            });
+            float most = next.Max(t => 1f - Math.Max(0f, Stage.Hp(t)));
+            return ((next.Any(t => t.Stats.IsDead) || most >= 0.6f) && s.Deaths(Blue) <= 2, $"inhibitor turret damage={most:P0}, down={next.Count(t => t.Stats.IsDead)}, four together {grouped}/90s, deaths us/them={s.Deaths(Blue)}/{s.Deaths(Red)}");
+        });
     }
 
     private static (bool, string) Steal(Stage s, float left)

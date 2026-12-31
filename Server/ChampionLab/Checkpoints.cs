@@ -135,6 +135,7 @@ internal static partial class Checkpoints
         internal GenericBot BotOf(Champion c) => W.BotOf(c);
         internal void Run(float seconds, Action<float> each = null) => W.StepSeconds(seconds, now =>
         {
+            Reopen();
             each?.Invoke(now);
             if (Environment.GetEnvironmentVariable("LAB_DIAG") != "1") return;
             Decisions.Add($"{now:0} " + string.Join(" | ", Champions.Where(c => !c.Stats.IsDead).Select(c =>
@@ -212,11 +213,29 @@ internal static partial class Checkpoints
             for (int i = 3; i >= downTo; i--)
                 if (Turret(team, lane, i) is { Stats.IsDead: false } t)
                 {
-                    t.Stats.IsTargetableToTeam = 0;
+                    // Protected, it would not die, and the map would never open the one behind it.
+                    t.SetStatus(StatusFlags.Invulnerable, false);
                     t.Stats.CurrentHealth = 1;
                     Kill(t);
                     if (!t.Stats.IsDead) t.Stats.IsDead = true;
                 }
+        }
+
+        /// <summary>
+        /// Ten seconds in, the map script protects every turret behind the outer ones. In a match none has fallen by then;
+        /// here that would shut the lanes a scene has opened. Whatever stands behind a fallen turret can be hit.
+        /// </summary>
+        private static void Reopen()
+        {
+            foreach (var team in new[] { Blue, Red })
+                foreach (var lane in new[] { Top, Mid, Bot })
+                    for (int i = 2; i >= 1; i--)
+                        if (Turret(team, lane, i + 1) is { Stats.IsDead: true } && Turret(team, lane, i) is { Stats.IsDead: false, IsInvulnerable: true } next)
+                        {
+                            next.SetStatus(StatusFlags.Invulnerable, false);
+                            next.SetStatus(StatusFlags.Targetable, true);
+                            next.SetIsTargetableToTeam(team == Blue ? Red : Blue, true);
+                        }
         }
 
         internal void Wave(TeamId team, Lane lane, float share, int melee = 3, int ranged = 3) => W.SpawnWave(team, lane, P(lane, share), melee, ranged);
