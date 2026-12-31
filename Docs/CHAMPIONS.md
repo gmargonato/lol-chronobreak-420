@@ -1,6 +1,6 @@
 # Champions
 
-The one file for tracking champions.
+This file tracks champion 'readyness' and if they have any custom abilities.
 
 ## Basics overview and Rules
 
@@ -16,6 +16,7 @@ The one file for tracking champions.
 ### Aatrox - (Aatrox) [DONE] [CUSTOM]
 - Passive [CUSTOM]: Ready every 60 seconds. While he revives he can walk, passes through units, and cannot be hurt or targeted.
 - R [CUSTOM]: Applis fear in area, where minions and jungle camps flee from him. Aatrox also grows 25% (looks only, his hitbox stays the same).
+- Bot hints: Q (`GapClose | Engage | HardCC`, `BotShot` ground leap, refuses below 28% HP or into untanked turret, reports damage), W/W2 (`Stance`, no blind recast), E (`Poke | SoftCC`), R (`Engage | Steroid`, reports damage); `CharScriptAatrox` Level-3 guide (`Fighter`, skill max E→Q→W, offense E→Q→R).
 
 ### Ahri - (Ahri) [DONE]
 
@@ -32,7 +33,9 @@ The one file for tracking champions.
 
 ### Ashe - (Ashe) [CUSTOM] [DONE]
 
-### Azir - (Azir) [DISABLED]
+### Azir - (Azir) [DONE] [CUSTOM]
+- Reworked his W to be an automous servant.
+- Bot hints: `CharScriptAzir` guide (`Mage`, skill max W→Q→E unlocking W at lvl 1, offense W→Q→R, `BotDesiredStep` keeps Azir within 850u servant leash and near ruins/Sun Disc; bots auto-raise Sun Disc in 625u range); Q (`Poke | SoftCC | WaveClear | Escape`, aggressive servant reposition in 800u or Q+E escape prep), W (`Poke | WaveClear`, 650u effective reach, avoids enemy turret crumble range on minions), E (`Escape | GapClose | Shield`, 1100u escape-only dash to safest servant), R (`HardCC | Peel | Engage`, 350u reactive peel / multi-target wall); `BotDamage` on Q/W/E/R.
 
 ### Blitzcrank (Blitz) - (Blitzcrank) [DONE]
 
@@ -145,6 +148,7 @@ The 4.20 passive is kept as (DRAVEN_PASSIVE) in (GameInfo.json`.
 
 ### Mordekaiser (Morde) - (Mordekaiser) [DONE] [CUSTOM] 
 - W [CUSTOM] (Creeping Death, rankable passive, sealed slot): Active once W rank >= 1. 3 hits/casts on enemy champions or large/epic monsters trigger the 4s shard storm (hits refresh it; W icon shows stacks). Deals `24/38/52/66/80 (+0.2 AP)` magic damage/s in 350 range and grants `4/5/6/7/8%` move speed. No active cast, no HP cost, no Armor/MR, does not feed Iron Man. (Built in `Game-Sandbox`, awaiting user test.)
+- Bot hints: every ability says what it is for (`BotIntent`). Moving the ghost (R recast) counts as an order, so bots expect no damage from it.
 
 ### Morgana (Morg) - (Morgana) [DONE]
 
@@ -186,7 +190,13 @@ The 4.20 passive is kept as (DRAVEN_PASSIVE) in (GameInfo.json`.
 
 ### Rumble - (Rumble) [DONE]
 
-### Ryze - (Ryze) [DONE]
+### Ryze - (Ryze) [CUSTOM] [DONE]
+- Fixed in `Game-Sandbox` (awaiting user test): Q (Overload) base damage reverted to pre-4.19 values (`60/85/110/135/160`), R (Desperate Power) rank 1 cooldown lowered from `70s` to `60s` to match the 60s cap rule, E (`SpellFluxMissile`) bounce state tracked per missile with `RyzeMark` following Ryze and cleaned up on missile end, and `ArcaneMastery.OnUpdateActions` tooltip updates throttled to 1s.
+- Combo rework [CUSTOM] (built in `Game-Sandbox`, awaiting user test):
+  - **Passive / Runes (`RyzeRuneCharge`):** Casting W or E on any enemy (champions, minions, monsters) grants 1 Rune stack (max 2, 4s) and resets Q's cooldown. Casting Q consumes all stacks; at 2 stacks, grants `RyzeRuneHaste` (`+25%` move speed for 2s).
+  - **Flux Mark (`RyzeFluxMark`):** Separate consumable 5s mark applied by E alongside the existing `SpellFlux` MR shred buff. Q consumes the mark for `+30%` bonus magic damage; W consumes the mark for `+0.5s` root duration. MR shred remains for the full 5s.
+  - **E / R Overdrive:** E missile speed increased `1000 → 1300`. Bounces `5` times normally and `7` times during R. During R, Q's splash spreads `SpellFlux` MR shred and `RyzeFluxMark` to nearby enemies.
+  - Client tooltips patched via `ChampionClientFiles.RyzeText`.
 
 ### Sejuani (Sej) - (Sejuani) [DONE]
 
@@ -195,33 +205,12 @@ The 4.20 passive is kept as (DRAVEN_PASSIVE) in (GameInfo.json`.
 ### Shen - (Shen) [DONE]
 
 ### Shyvana (Shyv) - (Shyvana) [CUSTOM] [DONE]
-- Needs testing
 - Human is the fast, single target fighter, and attack speed items only help there. Dragon is the slow, tough teamfight form with area attacks. The attack speed cap is what keeps both forms useful all game.
 - R (Dragon's Descent) [CUSTOM]: Swaps form at any time, 3 second cooldown. Learned for free at level 1, then ranked at 11 and 16. No dash or damage. She keeps her health percentage. Dying returns her to human.
 
-  | R rank 1/2/3 | Human | Dragon |
-  | --- | --- | --- |
-  | Attack speed | +15/25/35% | never more than 1 per second, whatever her items |
-  | Attack range | 125 | 300/350/400 |
-  | Move speed | normal | 30/15/0 slower |
-  | Bonus health | none | 100/250/400 |
-  | Attack splash | none | 60/80/100% of her attack damage, within 150/175/200 of the target |
-  | Size (looks only) | normal | 64/75/86% of the Map 11 Dragon |
-
-- The splash is physical, with no on-hit effects or E mark. The Dragon's Q cleave reaches as far as her attacks.
-- Fury [CUSTOM]: removed, with its bar.
-- Passive: 5/10/15/20 armor and magic resist at levels 1/6/11/16, doubled in Dragon form.
-- Both forms count as melee (`IsMelee`), so Hydra and Tiamat work in both. Do not turn the Dragon into a ranged champion.
-- Dragon form uses the Map 11 Dragon's model (`SRU_Dragon`) for all six skins. She hovers (`FlyingIdle`) and every attack is the Dragon's `Spell1` with its fireball (`DragonFireBall2`): the hit, splash and on-hit effects land with the fireball, 0.34 s after the release. She still counts as melee.
-- The Dragon's model has no emotes or recall, so its other clips stand in: taunt `idle_aggro7_BASE`, laugh `idle_al2ag_BASE`, joke `idle_alert3_BASE`, dance `Spell2` (takeoff), recall `landing`. Do not use `Spawn_BASE`: it flies the body far from where she stands. Not checked: sounds in Dragon form.
-- The model change waits for the new size to reach the client, or she flashes up at full Dragon size. Forms are sent again whenever a champion enters vision (`ObjAIBase.ActiveForms`), as the client forgets them.
-- The cap is `AttackSpeedMultiplier.MaxTotal`. The client tooltips of her passive and R are updated.
-
 ### Singed - (Singed) [DONE]
 
-### Sion - (Sion) 
-- Multiple visual bugs across his abilities
-- Q is not working properly
+### Sion - (Sion) [DISABLED]
 
 ### Sivir - (Sivir) [DONE]
 
@@ -233,9 +222,7 @@ The 4.20 passive is kept as (DRAVEN_PASSIVE) in (GameInfo.json`.
 
 ### Swain - (Swain) [DONE]
 
-### Syndra - (Syndra) 
-- Q and R work.
-- W and E still have small visual bugs and probably need mechanic adjustments. Later.
+### Syndra - (Syndra) [DISABLED]
 
 ### Talon - (Talon) [DONE]
 
@@ -252,7 +239,9 @@ The 4.20 passive is kept as (DRAVEN_PASSIVE) in (GameInfo.json`.
 ### Tryndamere (Trynd) - (Tryndamere) [DONE]
 
 ### Twisted Fate (TF) - (TwistedFate) [CUSTOM] [DONE]
+- Bots pick a card by situation (Red for waves, Blue on low mana, Gold otherwise). Blue on low mana is not proven: S12 still fails.
 - R [CUSTOM]: Global, he can teleport anywhere on the map.
+- Bot hints: W (`BotCard` selects Gold for fights, Red for 3+ minions, Blue for low mana; recast hints on lock spells), R1 (`Vision | Relocate`, never reactive defence), R2 (`Relocate | Engage`, macro roam flank); `CharScriptTwistedFate` Level-3 guide (skill max Q→W→E, offense W→Q).
 
 ### Twitch - (Twitch) [DONE]
 
@@ -261,17 +250,7 @@ The 4.20 passive is kept as (DRAVEN_PASSIVE) in (GameInfo.json`.
 
 ### Urgot - (Urgot) [CUSTOM] [DONE]
 - W (Terror Capacitor) [CUSTOM]: The shield and the slow on his attacks and Q, plus a minigun (Corki's E visual) for 7 seconds.
-  - Aimed at the cursor. The direction stays locked while he moves and turns, so he can shoot behind himself while he escapes. 600 range, same cone as Corki's E.
-  - 20/30/40/50/60 (+30% bonus AD) physical damage per second, and W's slow. No armor shred, his E does that.
-  - It keeps firing if the shield breaks. Dying ends it.
-- R [CUSTOM]: Replaces the position swap. Cooldown 60 seconds.
-  1. Rumble's harpoon in a line, 1400 range. Ignores minions and camps, stops at the first enemy champion.
-  2. Hit: 125/225/325 (+50% bonus AD) physical damage, and a mark for 5 seconds (orange rings).
-  3. A marked champion at 20/25/30% health or less is executed. Ally damage counts, and Urgot gets the kill. What prevents death (Tryndamere's R) still does.
-  4. When a marked champion dies, for any reason, enemies within 450 take 150/250/350 (+50% bonus AD) physical damage and are feared for 1.5 seconds. Dragon and Baron are not feared.
-  - Known: the explosion looks about half as wide as the area it hits.
-  - The harpoon is Rumble's own missile spell (`RumbleGrenadeMissile` in an extra slot). Effects of another champion only show when sent with that champion's package: `UrgotKit.BorrowedFx` and `Spell.PackageHashOverride`.
-- The client tooltips of W and R are updated. R is now called Hyper-Kinetic Harpoon.
+- R [CUSTOM]: Replaces the position swap with a harpoon that explodes the enemy upon falling below a certain health point and triggers fear around.
 
 ### Varus - (Varus) [DISABLED]
 
@@ -279,11 +258,7 @@ The 4.20 passive is kept as (DRAVEN_PASSIVE) in (GameInfo.json`.
 
 ### Veigar - (Veigar) [DONE]
 
-### Vel'Koz (Vel) - (Velkoz) 
-- His W is bugged, the charges are not being consumed by the client. The 'pre-cast' area of effect also appears on the wrong position.
-- His E lacks a projectile
-- The R is not following the mouse. THe laser beam vfx is also missing
-- I also see console errors due to the E.
+### Vel'Koz (Vel) - (Velkoz) [DISABLED]
 
 ### Vi - (Vi) [DISABLED]
 
@@ -294,11 +269,8 @@ The 4.20 passive is kept as (DRAVEN_PASSIVE) in (GameInfo.json`.
 ### Volibear (Voli) - (Volibear) 
 
 ### Warwick (WW) - (Warwick) [CUSTOM] [DONE]
-- E (Blood Scent) [CUSTOM]: Passive, always on once E has a rank (sealed slot, like Mordekaiser's W).
-  - Sense: enemy champions at 50% health or less are revealed to his whole team, anywhere on the map. Stealthed champions stay hidden. The revealed enemy sees the mark on themselves.
-  - Speed: 20/25/30/35/40% move speed while he faces a revealed enemy, at any distance. It stops when he turns away.
+- E (Blood Scent) [CUSTOM]: Passive, always on. Senses enemy champions at 50% health or less are revealed to his whole team, anywhere on the map. Stealthed champions stay hidden.
 - R (Infinite Duress) [CUSTOM]: Range is 700 + 2 for each point of move speed above 345, up to 1400 (at 695 move speed). The target must be visible.
-  - The range is per champion (`SpellSlotData.CastRangeOverride`) and is sent to the client.
 
 ### Wukong (Monkey King) - (MonkeyKing) 
 
