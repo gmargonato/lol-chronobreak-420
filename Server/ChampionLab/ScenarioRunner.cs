@@ -105,12 +105,33 @@ internal static partial class ScenarioRunner
             return farming.GetType().GetProperty("Wave", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(farming)?.ToString() ?? "?";
         }
 
+        // The engine works out who sees whom again on every step, so a scene that shows or hides somebody has to say so
+        // before each of them. What it says holds for a second: until the scene's next look.
+        private static readonly Dictionary<(AttackableUnit Unit, TeamId Team), (bool Seen, float Until)> _shown = [];
+
+        public static void Show(AttackableUnit unit, TeamId to, bool seen)
+        {
+            unit.SetVisibleByTeam(to, seen);
+            _shown[(unit, to)] = (seen, Game.Time.GameTime / 1000f + 1.1f);
+        }
+
+        private static void ShowAgain()
+        {
+            float now = Game.Time.GameTime / 1000f;
+            foreach (var ((unit, team), (seen, until)) in _shown.ToList())
+            {
+                if (now > until) _shown.Remove((unit, team));
+                else unit.SetVisibleByTeam(team, seen);
+            }
+        }
+
         public void StepSeconds(float seconds, Action<float>? onEachSecond = null)
         {
             int ticks = Math.Max(1, (int)MathF.Round(seconds * TickRate));
             float nextSample = Game.Time.GameTime / 1000f;
             for (int i = 0; i < ticks; i++)
             {
+                ShowAgain();
                 Game.Step();
                 float now = Game.Time.GameTime / 1000f;
                 if (DiagStep > 0 && now >= _nextDiag)

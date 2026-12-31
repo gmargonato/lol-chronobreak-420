@@ -307,7 +307,7 @@ public partial class GenericBot
             if (turret) continue;
             // One of several going down is no reason to die to the rest, unless the kill is almost done.
             // The estimate walks there; a Flash that puts it within one combo does not.
-            if (fight.Finishes && (fight.Kill <= 4f || _combat.CanFlashToFinish(e)) && (fight.Margin > -0.05f || fight.Kill <= 1.5f && fight.Die >= fight.Kill + 1.5f))
+            if (_combat.CanFlashToFinish(e) || fight.Finishes && fight.Kill <= 4f && (fight.Margin > -0.05f || fight.Kill <= 1.5f && fight.Die >= fight.Kill + 1.5f))
             {
                 target = e;
                 why = "finish the kill";

@@ -341,8 +341,9 @@ internal sealed class TeamPlan(TeamId team)
                 }
                 return;
             }
-            // Theirs: be somewhere they are not.
-            if (GenericBot.TeamPlay.ShouldCrossMapTrade(fit.Count(c => Vector2.Distance(c.Position, pit.Position) < 4500f), there.Count) || there.Count >= 2 && margin < -0.1f) Trade(pit.Position, there, $"trade for {name}");
+            // Theirs: be somewhere they are not. Whoever was seen there and nowhere else since is still there, in fog or not.
+            var held = _theirs.Where(e => !e.Stats.IsDead && now - _seen.GetValueOrDefault(e, -99f) < 25f && Vector2.Distance(_seenAt[e], pit.Position) < 2200f).ToList();
+            if (GenericBot.TeamPlay.ShouldCrossMapTrade(fit.Count(c => Vector2.Distance(c.Position, pit.Position) < 4500f), held.Count) || there.Count >= 2 && margin < -0.1f) Trade(pit.Position, held, $"trade for {name}", now);
         }
     }
 
@@ -375,8 +376,11 @@ internal sealed class TeamPlan(TeamId team)
 
     private static int DragonStacks(Champion e) => Lua.Functions_BBB_and_CS.GetBuffCountFromAll(e, "S5Test_DragonSlayerBuff");
 
+    /// <summary>Where each of us went when we gave something up, when that order was last given, and when a wave was last there.</summary>
+    private readonly Dictionary<Champion, (Lane Lane, float Given, float Wave)> _tradeLane = [];
+
     /// <summary>Everyone who can reach it hits the turret with the best wave, away from where the enemies are.</summary>
-    private void Trade(Vector2 where, List<Champion> busy, string why)
+    private void Trade(Vector2 where, List<Champion> busy, string why, float now)
     {
         var options = MapPhase.Lanes.Select(l => (Lane: l, Front: Front(l), Wave: Wave(team, l)))
             .Where(x => x.Front is not null && x.Wave.Count(m => Vector2.Distance(m.Position, x.Front!.Position) < 4500f) >= 2 && Vector2.Distance(x.Front!.Position, where) > 4000f
@@ -396,8 +400,17 @@ internal sealed class TeamPlan(TeamId team)
         foreach (var c in Free.ToList())
         {
             var (lane, front, _) = options.OrderBy(o => o.Gap + Vector2.Distance(c.Position, o.Front.Position)).First();
+            // Stay with the lane it is walking to: the best wave changes every few seconds, and the way there is long.
+            float wave = now;
+            if (_tradeLane.TryGetValue(c, out var was) && now - was.Given < 3f && was.Lane != lane && Front(was.Lane) is { } kept
+                && Vector2.Distance(kept.Position, where) > 4000f && !busy.Any(e => Vector2.Distance(e.Position, kept.Position) < 3000f))
+            {
+                bool ready = options.Any(o => o.Lane == was.Lane);
+                if (ready || now - was.Wave < 12f) (lane, front, wave) = (was.Lane, kept, ready ? now : was.Wave);
+            }
             if (Hp(c) < 0.4f || Vector2.Distance(c.Position, front.Position) > 9000f) continue;
             _orders[c] = new(TeamJob.Take, lane, front, front.Position, why);
+            _tradeLane[c] = (lane, now, wave);
         }
     }
 
@@ -490,7 +503,7 @@ internal sealed class TeamPlan(TeamId team)
             if (on.Count >= 2) _answered = (splitter, now + 25f);
             if (on.Count < 2 && _answered?.Splitter != splitter) continue;
             foreach (var c in _ours.Where(c => c.IsBot && c != splitter && _orders.TryGetValue(c, out var o) && o.Job == TeamJob.Lane).ToList()) _orders.Remove(c);
-            Trade(splitter.Position, on, "they are two on our splitter");
+            Trade(splitter.Position, on, "they are two on our splitter", now);
             foreach (var c in Free.ToList()) if (_lanes.TryGetValue(c, out var lane) && c.BotRole != BotRole.Jungle) _orders[c] = new(TeamJob.Lane, lane, null, default, "wave");
         }
     }

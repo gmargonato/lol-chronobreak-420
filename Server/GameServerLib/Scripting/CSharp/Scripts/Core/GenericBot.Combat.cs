@@ -834,7 +834,7 @@ public partial class GenericBot
         private Vector2? FlashSpotFor(Champion target, out bool finish, float gain = 0f)
         {
             finish = false;
-            if (!bot.SummonerReady("SummonerFlash") || HealthRatio(bot.Owner) < 0.25f) return null;
+            if (!bot.SummonerReady("SummonerFlash")) return null;
             float gap = Vector2.Distance(target.Position, bot.Owner.Position) - target.CollisionRadius - bot.Owner.CollisionRadius;
             var fight = bot.Estimate(target);
             float reach = bot.Owner.GetTotalAttackRange();
@@ -855,8 +855,10 @@ public partial class GenericBot
             // Running, and not caught on foot within two seconds.
             bool running = target.TargetUnit != bot.Owner
                 && gap - reach > 2f * (bot.Owner.Stats.MoveSpeed.Total - target.Stats.MoveSpeed.Total);
-            finish = running && now * 0.9f >= target.Stats.CurrentHealth && fight.Margin > 0f;
-            bool start = opener && fight.Margin >= 0.35f && fight.Confidence >= 0.8f
+            // Judged from where the Flash lands: on foot the same fight can be hopeless.
+            finish = running && now * 0.9f >= target.Stats.CurrentHealth
+                && (fight.Margin > 0f || bot.EstimateFight(target, target.Position, 0.25f).Margin > 0f);
+            bool start = opener && HealthRatio(bot.Owner) >= 0.25f && fight.Margin >= 0.35f && fight.Confidence >= 0.8f
                 && bot.Units(bot.Owner.Position, 1000f, enemies: false).OfType<Champion>().Count() >= 2
                 && bot.Units(target.Position, 450f, enemies: true).OfType<Champion>().Count() >= 2;
             if (!finish && !start) return null;

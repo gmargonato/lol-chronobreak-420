@@ -225,9 +225,9 @@ internal static partial class Checkpoints
             .Where(m => m.Team == team && !m.Stats.IsDead && m.BarrackSpawn?.Lane == lane).ToList();
 
         /// <summary>A seat that only stands where it is told; seen by the other team when asked.</summary>
-        internal static void See(Champion c, TeamId by, bool seen = true) => c.SetVisibleByTeam(by, seen);
+        internal static void See(Champion c, TeamId by, bool seen = true) => ScenarioRunner.LiveWorld.Show(c, by, seen);
 
-        internal static void See2(AttackableUnit unit, TeamId by) => unit.SetVisibleByTeam(by, true);
+        internal static void See2(AttackableUnit unit, TeamId by) => ScenarioRunner.LiveWorld.Show(unit, by, true);
 
         internal static NeutralMinion Monster(string camp) => JungleCamps.AllCamps().FirstOrDefault(c => JungleCamps.Name(c) == camp)?
             .Minions.OfType<NeutralMinion>().FirstOrDefault(m => !m.Stats.IsDead);

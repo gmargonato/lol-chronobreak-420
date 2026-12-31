@@ -136,6 +136,9 @@ internal static partial class ScenarioRunner
         var annie = w.Champ("Annie");
         w.SpawnWave(TeamId.TEAM_ORDER, Lane.LANE_C, mid + new Vector2(-100, -100), melee: 3, ranged: 3);
         w.SpawnWave(TeamId.TEAM_CHAOS, Lane.LANE_C, mid + new Vector2(150, 150), melee: 2, ranged: 2, hpRatio: 0.35f);
+        // The scene starts on the way out of the shop, and nobody shops twice in 100 s. With this gold the last visit is long ago.
+        w.StepSeconds(0.5f);
+        typeof(GenericBot).GetField("_lastShopVisit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(w.BotOf(annie), -200f);
         bool sawPush = false, sawRecall = false;
         w.StepSeconds(45f, _ =>
         {
