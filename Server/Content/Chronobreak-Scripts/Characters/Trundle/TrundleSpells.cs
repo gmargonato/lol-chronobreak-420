@@ -61,6 +61,28 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 750f, Radius: 750f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant);
+
+        public override System.Numerics.Vector2? BotAim(AttackableUnit target)
+        {
+            // Place the domain between Trundle and the target so Trundle is immediately inside and stays inside while chasing.
+            System.Numerics.Vector2 mid = System.Numerics.Vector2.Lerp(owner.Position, target.Position, 0.45f);
+            System.Numerics.Vector2 delta = mid - owner.Position;
+            if (delta.Length() > 650f)
+            {
+                mid = owner.Position + System.Numerics.Vector2.Normalize(delta) * 650f;
+            }
+            return mid;
+        }
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.TrundleDesecrateBuffs)) > 0) return false;
+            if (target == owner || target is LaneMinion) return false;
+            if (target is Champion c) return System.Numerics.Vector2.Distance(owner.Position, c.Position) <= 950f;
+            return null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -89,6 +111,31 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 1000f, Radius: 180f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 0.25f);
+
+        public override System.Numerics.Vector2? BotAim(AttackableUnit target)
+        {
+            // Place the pillar slightly behind the target to block escape and knock them back toward Trundle.
+            System.Numerics.Vector2 delta = target.Position - owner.Position;
+            float dist = delta.Length();
+            if (dist < 1f) return target.Position;
+            System.Numerics.Vector2 dir = delta / dist;
+            System.Numerics.Vector2 aim = target.Position + dir * 110f;
+            System.Numerics.Vector2 fromOwner = aim - owner.Position;
+            if (fromOwner.Length() > 950f)
+            {
+                aim = owner.Position + System.Numerics.Vector2.Normalize(fromOwner) * 950f;
+            }
+            return aim;
+        }
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c || c == owner) return false;
+            float dist = System.Numerics.Vector2.Distance(owner.Position, c.Position);
+            return dist >= 180f && dist <= 980f ? null : false;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -118,6 +165,31 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c || c == owner) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.40f) return true;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            float targetResists = c.Stats.Armor.Total + c.Stats.MagicResist.Total;
+            // Prefer draining a tankier enemy champion if one is in range, unless current target is low enough to finish.
+            if (targetHp > 0.35f)
+            {
+                foreach (var obj in FCS.GetUnitsInArea(owner, owner.Position3D, 650f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes))
+                {
+                    if (obj is Champion other && other != c && !other.Stats.IsDead)
+                    {
+                        if (other.Stats.Armor.Total + other.Stats.MagicResist.Total > targetResists + 40f)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+            if (myHp > 0.75f && targetHp > 0.80f && c.Stats.Armor.Total < 70f) return false;
+            return null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -591,6 +663,13 @@ namespace CharScripts
 {
     public class CharScriptTrundle : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 1, 0, 3]; // E -> W -> Q -> R
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

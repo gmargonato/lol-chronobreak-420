@@ -100,6 +100,13 @@ public partial class GenericBot
                 bot._navigation.Orbwalk(target, bot._navigation.SafeWalkable(bot._trading.KiteStep(target, GameSeconds)));
                 return;
             }
+            if (SafeDesiredStep(bot.Owner, target) is { } desiredStep
+                && Vector2.Distance(bot.Owner.Position, desiredStep) <= 750f
+                && !bot.InEnemyTurretRange(desiredStep, 50))
+            {
+                bot._navigation.Orbwalk(target, desiredStep);
+                return;
+            }
             bot.IssueAttackOrder();
         }
 
@@ -121,7 +128,7 @@ public partial class GenericBot
                 float hp = HealthRatio(target);
                 if (bot.UsesMana && !kit.CanSpend(bot.Owner.Stats.CurrentMana, bot.Owner.Stats.ManaPoints.Total,
                         spell.ManaCost, hp <= bot.Style.KillThreshold)) return false;
-                if ((slot is 2 or 3) && !kit.CanInitiate(slot, hp,
+                if (!kit.CanInitiate(slot, SafeIntent(spell), hp,
                         bot.Units(target.Position, 1000, false).OfType<Champion>().Count(),
                         bot.InEnemyTurretRange(target.Position, 100))) return false;
             }
@@ -610,7 +617,9 @@ public partial class GenericBot
                     Vector2 dir = away.LengthSquared() > 1f ? Vector2.Normalize(away) : Vector2.Normalize(bot.Owner.GetSpawnPosition() - bot.Owner.Position + Vector2.UnitX);
                     if (intent.HasFlag(BotIntent.Recoil)) dir = -dir;
                     float dashRange = Math.Min(Math.Max(SpellReach(spell), 350f), 450f);
-                    Vector2 escapePos = bot._navigation.SafeWalkable(bot.Owner.Position + dir * dashRange);
+                    Vector2 escapePos = Hints(spell)?.BotAim(bot.Owner) is { } customEscape
+                        ? bot._navigation.SafeWalkable(customEscape)
+                        : bot._navigation.SafeWalkable(bot.Owner.Position + dir * dashRange);
                     if (bot.CastPositionSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot, escapePos.ToVector3(0)))
                     {
                         bot.TraceCast(slot, spell.SpellName, "defence", "escape-dash");

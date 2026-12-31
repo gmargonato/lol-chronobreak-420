@@ -8,6 +8,15 @@ namespace Spells
 {
     public class KatarinaQ : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float baseDmg = data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : (35f + 25f * rank);
+            float hitDmg = baseDmg + GetFlatMagicDamageMod(owner) * 0.45f;
+            return hitDmg + KatarinaPackage.GetQMarkDamage(owner, rank);
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()

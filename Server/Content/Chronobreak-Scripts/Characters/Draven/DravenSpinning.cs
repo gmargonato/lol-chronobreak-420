@@ -65,6 +65,7 @@ namespace Draven
         internal bool UltimateWasReturning;
         internal int UltimateGeneration;
         internal float UltimateCooldownEnd;
+        internal readonly List<(SpellMissile Missile, Vector2 Landing, int Generation, float Expiry)> LandingAxes = new();
     }
 
     internal static class AxeLanding
@@ -133,6 +134,55 @@ namespace CharScripts
 {
     public class CharScriptDraven : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [0, 1, 2, 3];
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.16f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.36f;
+
+        public override Vector2? BotDesiredStep(AttackableUnit? target)
+        {
+            if (owner.Stats.IsDead) return null;
+            var state = Draven.AxeStates.For(owner);
+            if (state.LandingAxes.Count == 0) return null;
+
+            float now = Time.GameTime / 1000f;
+            float maxHp = owner.Stats.HealthPoints.Total;
+            bool lowHp = maxHp > 0f && owner.Stats.CurrentHealth / maxHp < 0.40f;
+
+            Vector2? best = null;
+            float bestDistSq = 550f * 550f;
+            for (int i = 0; i < state.LandingAxes.Count; i++)
+            {
+                var axe = state.LandingAxes[i];
+                if (axe.Generation != state.Generation || axe.Expiry <= now) continue;
+
+                float distSq = Vector2.DistanceSquared(owner.Position, axe.Landing);
+                if (distSq > bestDistSq) continue;
+
+                if (lowHp)
+                {
+                    bool unsafeMelee = false;
+                    foreach (var unit in ApiFunctionManager.GetUnitsInRange(owner, 900f, true))
+                    {
+                        if (unit is Champion enemy && enemy.Team != owner.Team && !enemy.Stats.IsDead
+                            && enemy.GetTotalAttackRange() <= 300f
+                            && Vector2.DistanceSquared(axe.Landing, enemy.Position) < 250f * 250f)
+                        {
+                            unsafeMelee = true;
+                            break;
+                        }
+                    }
+                    if (unsafeMelee) continue;
+                }
+
+                bestDistSq = distSq;
+                best = axe.Landing;
+            }
+            return best;
+        }
+
         public override void OnActivate()
         {
             SetSpell(owner, 5, SpellSlotType.ExtraSlots, SpellbookType.SPELLBOOK_CHAMPION, "DravenSpinningAttack2");
@@ -200,6 +250,36 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
+
+        public override bool BotKeepUp
+        {
+            get
+            {
+                var state = Draven.AxeStates.For(owner);
+                if (state.Held > 0) return false;
+                if (owner.Stats.ManaPoints.Total > 0 && owner.Stats.CurrentMana < owner.Stats.ManaPoints.Total * 0.35f)
+                    return false;
+                foreach (var u in ApiFunctionManager.GetUnitsInRange(owner, 800f, true))
+                {
+                    if (u.Team != owner.Team && !u.Stats.IsDead && (u is Champion || u is Minion)) return true;
+                }
+                return false;
+            }
+        }
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            var state = Draven.AxeStates.For(owner);
+            float now = Time.GameTime / 1000f;
+            if (state.Held >= 2 && state.HeldUntil - now > 1.5f) return false;
+            if (target != owner && state.Held < 2
+                && Vector2.Distance(owner.Position, target.Position) <= owner.GetTotalAttackRange() + 150f)
+            {
+                return true;
+            }
+            return null;
+        }
+
         public override void SelfExecute()
         {
             var state = Draven.AxeStates.For(owner);
@@ -305,9 +385,14 @@ namespace Spells
         public override void SelfExecute()
         {
             if (spell.CurrentCastInfo?.Missile is not SpellMissile missile) return;
+            var state = Draven.AxeStates.For(owner);
+            float now = Time.GameTime / 1000f;
+            float travelTime = spell.Data.MissileFixedTravelTime > 0f ? spell.Data.MissileFixedTravelTime : 1.5f;
+            state.LandingAxes.RemoveAll(a => a.Generation != state.Generation || a.Expiry <= now);
+            state.LandingAxes.Add((missile, missile.Destination, state.Generation, now + travelTime));
             var marker = new EffectEmitter("Draven", $"Draven_{Skin}_Q_reticle_self.troy", owner,
                 position: missile.Destination, lifetime: spell.Data.MissileFixedTravelTime, flags: (FXFlags)48);
-            flights.Add(missile, new Flight(Draven.AxeStates.For(owner).Generation, marker));
+            flights.Add(missile, new Flight(state.Generation, marker));
             SpecialEffectService.SpawnFx([marker], owner.NetId);
         }
 
@@ -317,6 +402,7 @@ namespace Spells
             flights.Remove(missile);
             flight.Marker.SetToRemove();
             var state = Draven.AxeStates.For(owner);
+            state.LandingAxes.RemoveAll(a => a.Missile == missile);
             if (state.Generation != flight.Generation || owner.Stats.IsDead ||
                 Vector2.DistanceSquared(missile.Position, missile.Destination) > 1f) return;
             if (!Draven.AxeLanding.InReach(owner.Position, missile.Destination)) return;

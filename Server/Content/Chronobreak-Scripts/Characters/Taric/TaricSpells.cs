@@ -12,6 +12,20 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
+        public override bool? BotHelpsAllies => true;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target.Team != owner.Team) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (target == owner) return myHp < 0.72f;
+            if (target is Champion c)
+            {
+                float allyHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+                return allyHp < 0.78f || (myHp < 0.55f && allyHp < 0.95f);
+            }
+            return false;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -81,6 +95,9 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+        public override float BotRange => 625f;
+
+        public override bool? BotWantsCast(AttackableUnit target) => target is Champion ? null : false;
         private const float FullDamageRange = 250f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -127,6 +144,12 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            return System.Numerics.Vector2.Distance(owner.Position, c.Position) <= 425f;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -417,6 +440,13 @@ namespace CharScripts
 {
     public class CharScriptTaric : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [2, 1, 3];    // E -> W -> R; exclude Q
+        public override int[]? BotSkillOrder => [1, 0, 2];      // Max W -> Q -> E
+        public override float BotManaReserve => 0.25f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         private float auraTimer;
 
         public override void OnActivate()

@@ -585,6 +585,12 @@ namespace CharScripts
 {
     public class CharScriptShyvana : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 1, 0, 3]; // E -> W -> Q -> R
+        public override int[]? BotSkillOrder => [1, 2, 0];      // Max W -> E -> Q
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         private static readonly float[] TwinBiteRatio = { 0.80f, 0.85f, 0.90f, 0.95f, 1.00f };
         private static readonly float[] SplashRatio = { 0.60f, 0.80f, 1.00f };
         private static readonly float[] SplashRadius = { 150f, 175f, 200f };

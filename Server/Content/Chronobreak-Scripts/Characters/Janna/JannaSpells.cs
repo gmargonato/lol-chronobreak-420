@@ -643,6 +643,13 @@ namespace CharScripts
 {
     public class CharScriptJanna : CharScript
     {
+        public override string? BotCombatStyle => "Enchanter";
+        public override int[]? BotOffenseOrder => [1, 0];    // W -> Q; E (shield) and R (Monsoon) reserved for allies/peel
+        public override int[]? BotSkillOrder => [2, 1, 0];   // Max E -> W -> Q
+        public override float BotManaReserve => 0.30f;
+        public override int BotSpikeLevel => 3;
+        public override float BotEscapeHealth => 0.43f;
+
         private float checkTimer;
 
         public override void OnActivate()

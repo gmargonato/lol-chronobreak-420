@@ -52,6 +52,23 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target == owner) return false;
+            if (target is Champion c)
+            {
+                if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.UdyrBearStance)) > 0
+                    && GetBuffCountFromCaster(c, owner, nameof(Buffs.UdyrBearStunCheck)) == 0)
+                {
+                    return false; // land Bear stun before switching to DPS
+                }
+                return System.Numerics.Vector2.Distance(owner.Position, c.Position) <= 325f;
+            }
+            if (target is NeutralMinion) return System.Numerics.Vector2.Distance(owner.Position, target.Position) <= 300f;
+            float manaRatio = owner.Stats.ManaPoints.Total > 0 ? owner.Stats.CurrentMana / owner.Stats.ManaPoints.Total : 1f;
+            return manaRatio > 0.65f && System.Numerics.Vector2.Distance(owner.Position, target.Position) <= 275f;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -106,6 +123,16 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.UdyrTurtleActivation)) > 0) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (target == owner) return myHp < 0.65f;
+            if (target is Champion c) return myHp < 0.55f && System.Numerics.Vector2.Distance(owner.Position, c.Position) <= 500f;
+            if (target is NeutralMinion) return myHp < 0.60f && System.Numerics.Vector2.Distance(owner.Position, target.Position) <= 350f;
+            return false;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -152,6 +179,26 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target == owner)
+            {
+                float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+                return myHp < 0.35f && GetBuffCountFromCaster(owner, owner, nameof(Buffs.UdyrBearActivation)) == 0;
+            }
+            if (target is not Champion c) return false;
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.UdyrBearStance)) > 0) return false;
+            float dist = System.Numerics.Vector2.Distance(owner.Position, c.Position);
+            bool canStun = GetBuffCountFromCaster(c, owner, nameof(Buffs.UdyrBearStunCheck)) == 0;
+            if (canStun && dist <= 750f) return true;
+            if (!canStun && dist > 350f && dist <= 850f
+                && GetBuffCountFromCaster(owner, owner, nameof(Buffs.UdyrBearActivation)) == 0)
+            {
+                return true;
+            }
+            return false;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -208,6 +255,21 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target == owner) return false;
+            if (target is Champion c)
+            {
+                if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.UdyrBearStance)) > 0
+                    && GetBuffCountFromCaster(c, owner, nameof(Buffs.UdyrBearStunCheck)) == 0)
+                {
+                    return false; // land Bear stun before switching to DPS
+                }
+                return System.Numerics.Vector2.Distance(owner.Position, c.Position) <= 340f;
+            }
+            return System.Numerics.Vector2.Distance(owner.Position, target.Position) <= 325f;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -717,6 +779,13 @@ namespace CharScripts
 {
     public class CharScriptUdyr : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 0, 3, 1]; // E -> Q -> R -> W
+        public override int[]? BotSkillOrder => [0, 3, 2, 1];   // Max Q/R -> E -> W
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 3;
+        public override float BotEscapeHealth => 0.30f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

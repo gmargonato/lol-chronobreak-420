@@ -125,6 +125,41 @@ namespace Spells
 
     public class GragasQToggle : SpellScript
     {
+        public override bool? BotWantsRecast(AttackableUnit? target)
+        {
+            if (!Buffs.GragasQBarrel.TryGetActiveInfo(owner, out var pos, out float radius, out float age))
+            {
+                return false;
+            }
+            Vector2 center = new(pos.X, pos.Z);
+            bool anyChampInside = false;
+            foreach (var unit in GetUnitsInArea(owner, pos, radius,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (IsDead(unit)) continue;
+                anyChampInside = true;
+                if (age >= 1.9f || GetHealthPercent(unit) <= 0.35f || Vector2.Distance(unit.Position, center) >= radius * 0.65f)
+                {
+                    return true;
+                }
+            }
+            if (anyChampInside)
+            {
+                return false; // centered & healthy: let the barrel ferment
+            }
+            if (target is not null and not Champion && !IsDead(target))
+            {
+                float dist = Vector2.Distance(target.Position, center);
+                if (dist <= radius && (age >= 1.9f || dist >= radius * 0.70f))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public override bool? BotWantsCast(AttackableUnit target) => BotWantsRecast(target);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -468,6 +503,21 @@ namespace Buffs
         public static bool HasActive(ObjAIBase gragas) =>
             Active.TryGetValue(gragas.NetId, out var barrel) && !barrel.detonated;
 
+        internal static bool TryGetActiveInfo(ObjAIBase gragas, out Vector3 position, out float barrelRadius, out float age)
+        {
+            if (Active.TryGetValue(gragas.NetId, out var barrel) && !barrel.detonated)
+            {
+                position = barrel.pos;
+                barrelRadius = barrel.radius;
+                age = Math.Max(0f, GetGameTime() - barrel.placedTime);
+                return true;
+            }
+            position = default;
+            barrelRadius = 0f;
+            age = 0f;
+            return false;
+        }
+
         public static bool TryDetonate(ObjAIBase gragas)
         {
             if (Active.TryGetValue(gragas.NetId, out var barrel) && !barrel.detonated)
@@ -766,6 +816,13 @@ namespace CharScripts
 {
     public class CharScriptGragas : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [2, 1, 0, 3]; // E -> W -> Q -> R
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

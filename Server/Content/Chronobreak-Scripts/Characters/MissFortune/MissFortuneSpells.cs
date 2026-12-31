@@ -560,6 +560,13 @@ namespace CharScripts
 {
     public class CharScriptMissFortune : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [2, 0, 1, 3];
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         private float lastDamagedTime;
 
         public override void OnActivate()

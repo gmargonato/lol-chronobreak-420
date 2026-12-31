@@ -164,6 +164,19 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
+        public override bool? BotHelpsAllies => true;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion ally || ally.Team != owner.Team || ally.Stats.IsDead) return false;
+            float allyHp = ally.Stats.HealthPoints.Total > 0 ? ally.Stats.CurrentHealth / ally.Stats.HealthPoints.Total : 1f;
+            if (allyHp > 0.45f) return false;
+            foreach (var obj in GetUnitsInArea(owner, ally.Position3D, 900f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (obj is Champion && !obj.Stats.IsDead) return true;
+            }
+            return false;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -686,6 +699,13 @@ namespace CharScripts
 {
     public class CharScriptYorick : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [1, 2, 0];    // W -> E -> Q (R revenant handled defensively)
+        public override int[]? BotSkillOrder => [2, 1, 0];      // Max E -> W -> Q
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         public override void OnActivate()
         {
             Buffs.YorickUnholySymbiosis.Reset(owner.NetId);

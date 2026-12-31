@@ -151,7 +151,7 @@ public static partial class Functions
             isWard: isWard,
             AIScript: aiScript ?? "",
             initialLevel: 1,
-            visionRadius: (int)Math.Max(1, visibilitySize)
+            visionRadius: (int)Math.Max(0, visibilitySize)
         );
         if (stunned) m.SetStatus(StatusFlags.Stunned, true);
         if (rooted) m.SetStatus(StatusFlags.Rooted, true);

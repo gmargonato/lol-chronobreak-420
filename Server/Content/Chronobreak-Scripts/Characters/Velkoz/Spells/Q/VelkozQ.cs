@@ -9,6 +9,9 @@ namespace Spells
 {
     public class VelkozQ : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target) =>
+            (40f + 40f * Math.Clamp(level, 1, 5)) + GetFlatMagicDamageMod(owner) * 0.6f;
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "VelkozQMissile", Range: 1050, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);

@@ -141,6 +141,8 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Range: 1200f, Radius: 60f, Speed: 1600f, Delay: 0.25f);
         private Vector3 lastTrailPos;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -198,6 +200,20 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (HasBuff(owner, nameof(Buffs.NocturneShroudofDarkness))) return false;
+            if (target == owner) return true;
+            if (target is not Champion c) return false;
+            for (int slot = 0; slot < 4; slot++)
+            {
+                if (c.Spells[slot]?.State is SpellState.CASTING or SpellState.CHANNELING) return true;
+            }
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            return Vector2.Distance(owner.Position, c.Position) <= 450f && myHp < 0.70f;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -241,6 +257,42 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
+
+        internal static bool IsSafeDive(ObjAIBase nocturne, Champion c, int rLevel)
+        {
+            int rank = Math.Clamp(rLevel, 1, 3);
+            var rData = nocturne.Spells.R.Data;
+            float maxRange = rData.Effect2Amount[rank] > 0 ? rData.Effect2Amount[rank] : (1250f + 750f * rank);
+            if (Vector2.Distance(nocturne.Position, c.Position) > maxRange) return false;
+
+            float myHp = nocturne.Stats.HealthPoints.Total > 0 ? nocturne.Stats.CurrentHealth / nocturne.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.40f) return false;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+
+            int nearbyAlliesOfTarget = 0;
+            foreach (var u in GetUnitsInArea(nocturne, c.Position3D, 700f, NocturneKit.EnemyChampions, default, true))
+            {
+                if (u != c && !u.Stats.IsDead) nearbyAlliesOfTarget++;
+            }
+            if (nearbyAlliesOfTarget >= 2 && targetHp > 0.35f) return false;
+
+            foreach (var obj in GetUnitsInArea(nocturne, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.65f || targetHp > 0.35f) return false;
+                }
+            }
+            return true;
+        }
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            return IsSafeDive(owner, c, level) ? null : false;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -275,6 +327,14 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
+        public override bool BotUsesRecast => false;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c || c.Stats.IsDead) return false;
+            return NocturneParanoia.IsSafeDive(owner, c, owner.Spells.R.Level);
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -759,6 +819,13 @@ namespace CharScripts
 {
     public class CharScriptNocturne : CharScript
     {
+        public override string? BotCombatStyle => "Assassin";
+        public override int[]? BotOffenseOrder => [3, 0, 2];    // R -> Q -> E; exclude W
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.15f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.32f;
+
         private float umbraReadyAt;
         private float lastTrailCheck;
 

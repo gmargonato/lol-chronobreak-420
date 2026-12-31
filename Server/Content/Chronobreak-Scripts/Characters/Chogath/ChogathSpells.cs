@@ -47,6 +47,12 @@ namespace Spells
     // 0.625s delay, 80/135/190/245/305 + 1.0 AP magic dmg, 1.0s knockup, 60% slow for 1.5s.
     public class Rupture : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            return spell.Data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.625f);
@@ -104,6 +110,12 @@ namespace Spells
     // Cone magic damage (75/125/175/225/275 + 0.7 AP) and silence (1.5/1.75/2/2.25/2.5s).
     public class FeralScream : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            return spell.Data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -203,6 +215,14 @@ namespace Spells
     // Patch 4.20: Killing a minion/monster refunds 50% of cooldown and 50% of mana cost.
     public class Feast : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_TRUE;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            var data = spell.Data;
+            float baseDamage = target == null || target is Champion ? data.Effect2Amount[rank] : 1000f;
+            return baseDamage + GetFlatMagicDamageMod(owner) * data.Coefficient;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -401,6 +421,13 @@ namespace CharScripts
 {
     public class CharScriptChogath : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [0, 1, 3, 2]; // Q -> W -> R -> E
+        public override int[]? BotSkillOrder => [1, 0, 2];      // Max W -> Q -> E
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         private float lastMarkerCheck;
 
         public override void OnActivate()

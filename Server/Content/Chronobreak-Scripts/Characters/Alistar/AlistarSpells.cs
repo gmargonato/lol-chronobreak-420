@@ -12,6 +12,7 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+        public override float BotRange => 350f;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -46,6 +47,43 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            int rank = System.Math.Clamp(level, 1, 5);
+            float wDmg = spell.Data.Effect2Amount[rank] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+            bool lethal = c.Stats.CurrentHealth <= wDmg * 0.85f;
+            bool alreadyKnockedUp = GetBuffCountFromCaster(c, owner, nameof(Buffs.Pulverize)) > 0;
+            int qLevel = GetSlotSpellLevel(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
+            float qCd = qLevel > 0 ? GetSlotSpellCooldownTime(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) : 99f;
+            float comboMana = qLevel > 0
+                ? owner.Spells.Q.Data.ManaCost[System.Math.Clamp(qLevel, 1, 5)] + spell.Data.ManaCost[rank]
+                : float.MaxValue;
+            bool qReady = qLevel > 0 && qCd <= 0.25f && owner.Stats.CurrentMana >= comboMana;
+
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (targetHp < 0.45f && !lethal && !qReady && !alreadyKnockedUp)
+            {
+                return false;
+            }
+
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            bool ulted = GetBuffCountFromCaster(owner, owner, nameof(Buffs.FerociousHowl)) > 0;
+            if (!lethal && !ulted)
+            {
+                foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+                {
+                    if (obj is BaseTurret t && !t.Stats.IsDead
+                        && System.Numerics.Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                    {
+                        if (myHp < 0.60f) return false;
+                    }
+                }
+            }
+            return null;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             DoesntBreakShields = true,
@@ -103,6 +141,25 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.FerociousHowl)) > 0) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            bool ccd = !GetCanMove(owner) || !GetCanAttack(owner);
+            int enemiesNear = 0;
+            foreach (var u in GetUnitsInArea(owner, owner.Position3D, 750f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (!u.Stats.IsDead) enemiesNear++;
+            }
+            if (enemiesNear == 0) return false;
+            if (target == owner)
+            {
+                return myHp < 0.55f || ccd || enemiesNear >= 2;
+            }
+            return myHp < 0.55f || ccd || (enemiesNear >= 2 && myHp < 0.75f);
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -419,6 +476,13 @@ namespace CharScripts
 {
     public class CharScriptAlistar : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [1, 0];       // W -> Q; R held for defense
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.25f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

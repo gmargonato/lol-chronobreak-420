@@ -592,6 +592,13 @@ namespace CharScripts
 {
     public class CharScriptNami : CharScript
     {
+        public override string? BotCombatStyle => "Enchanter";
+        public override int[]? BotOffenseOrder => [0, 1, 3];    // Q -> W -> R; exclude E
+        public override int[]? BotSkillOrder => [1, 2, 0];      // Max W -> E -> Q
+        public override float BotManaReserve => 0.30f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.42f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

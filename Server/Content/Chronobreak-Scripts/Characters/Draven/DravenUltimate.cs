@@ -4,6 +4,22 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Missile: "DravenR", Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Range: 2500f, Radius: 160f, Speed: 2000f, Delay: 0.4f);
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            float dist = System.Numerics.Vector2.Distance(owner.Position, c.Position);
+            if (dist > 2500f) return false;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            int rank = System.Math.Clamp(level, 1, 3) - 1;
+            float baseDmg = rank == 0 ? 175f : (rank == 1 ? 275f : 375f);
+            float bonusAd = System.Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
+            float estDmg = (baseDmg + 1.1f * bonusAd) * 1.4f;
+            return targetHp <= 0.45f || c.Stats.CurrentHealth <= estDmg;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = true };
         public override void SelfExecute()
         {
@@ -36,6 +52,8 @@ namespace Spells
 
     public class DravenRDoublecast : SpellScript
     {
+        public override bool BotUsesRecast => false;
+
         public override void SelfExecute()
         {
             var state = Draven.AxeStates.For(owner);

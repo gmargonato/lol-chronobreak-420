@@ -826,6 +826,7 @@ namespace CharScripts
 {
     public class CharScriptTwistedFate : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
         public override int[]? BotOffenseOrder => [1, 0];       // W (Pick a Card) -> Q (Wild Cards); R is macro-only
         public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
         public override float BotManaReserve => 0.20f;

@@ -619,6 +619,13 @@ namespace CharScripts
 {
     public class CharScriptKassadin : CharScript
     {
+        public override string? BotCombatStyle => "Assassin";
+        public override int[]? BotOffenseOrder => [3, 0, 2, 1]; // R -> Q -> E -> W
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.35f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

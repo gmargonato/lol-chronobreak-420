@@ -197,6 +197,10 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 650f, Radius: 260f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 0.5f);
+
+        public override bool? BotWantsCast(AttackableUnit target) => target is Champion ? null : false;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -223,6 +227,9 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override float BotRange => 1150f;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Missile: "ViktorDeathRayMissile", Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Range: 1150f, Radius: 90f);
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -372,6 +379,10 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 700f, Radius: 300f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 0.25f);
+
+        public override bool? BotWantsCast(AttackableUnit target) => target is Champion ? null : false;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -423,6 +434,15 @@ namespace Spells
     {
         // Bots: an order deals no damage of its own.
         public override float? BotDamage(AttackableUnit target) => 0f;
+        public override float BotRange => 1200f;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c || c == owner) return false;
+            return ViktorKit.ActiveStorm.TryGetValue(owner.NetId, out Minion storm)
+                && storm != null && !storm.Stats.IsDead
+                && System.Numerics.Vector2.Distance(storm.Position, c.Position) > 220f;
+        }
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -863,6 +883,13 @@ namespace CharScripts
 {
     public class CharScriptViktor : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [1, 2, 0, 3];
+        public override int[]? BotSkillOrder => [2, 0, 1];
+        public override float BotManaReserve => 0.22f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

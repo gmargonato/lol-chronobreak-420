@@ -20,6 +20,9 @@ namespace Spells
     // Q — Siphoning Strike
     public class NasusQ : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target) =>
+            Buffs.NasusQ.Bonus(owner, Math.Clamp(level, 1, 5));
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         // Bots: never as a defensive button, and not again while it is loaded (the cooldown only starts on the hit).
@@ -86,6 +89,18 @@ namespace Spells
     // E — Spirit Fire
     public class NasusE : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float ap = GetFlatMagicDamageMod(owner);
+            float initialDmg = (data.Effect4Amount[rank] > 0 ? data.Effect4Amount[rank] : (15f + 40f * rank))
+                + ap * (data.Coefficient2 > 0 ? data.Coefficient2 : 0.6f);
+            float dotDmg = (data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (3f + 8f * rank))
+                + ap * (data.Coefficient > 0 ? data.Coefficient : 0.12f);
+            return initialDmg + dotDmg * 2f;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         private const float MaxRange = 650f;
@@ -632,6 +647,13 @@ namespace CharScripts
 {
     public class CharScriptNasus : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [1, 2, 0, 3]; // W -> E -> Q -> R
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         public override void OnActivate()
         {
             Buffs.NasusPassive.Reset(owner.NetId);

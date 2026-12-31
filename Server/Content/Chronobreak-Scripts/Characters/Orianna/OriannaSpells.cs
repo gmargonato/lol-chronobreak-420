@@ -171,6 +171,24 @@ namespace Spells
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1200, Range: 825, Radius: 175);
 
+        public override Vector2? BotAim(AttackableUnit target)
+        {
+            if (target is not Champion) return null;
+            var clustered = GetUnitsInArea(owner, target.Position3D, 320f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true)
+                .Where(u => !u.Stats.IsDead && Vector2.Distance(owner.Position, u.Position) <= 825f)
+                .ToList();
+            if (clustered.Count < 2) return null;
+
+            Vector2 sum = Vector2.Zero;
+            foreach (var u in clustered)
+            {
+                sum += u.Position;
+            }
+            Vector2 centroid = sum / clustered.Count;
+            return Vector2.Distance(owner.Position, centroid) <= 825f ? centroid : null;
+        }
+
         private static readonly float[] BaseDamage = { 60f, 90f, 120f, 150f, 180f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -216,7 +234,16 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
-        public override bool? BotWantsCast(AttackableUnit target) => OriannaKit.BallReaches(owner, target, 240f);
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            Vector3 ballPos = OriannaKit.GetBallPos(owner);
+            if (GetUnitsInArea(owner, ballPos, 245f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true).Any(u => !u.Stats.IsDead))
+            {
+                return true;
+            }
+            return target is not Champion && OriannaKit.BallReaches(owner, target, 245f);
+        }
         // A poke is over before the ball arrives, so follow up whenever it has come to rest on a champion.
         public override bool BotKeepUp => GetGameTime() - OriannaKit.For(owner).LastSent > 0.6f
             && owner.Stats.CurrentMana >= owner.Stats.ManaPoints.Total * 0.3f
@@ -327,8 +354,17 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
-        // The pull lands half a second later, so leave a margin.
-        public override bool? BotWantsCast(AttackableUnit target) => target is Champion && OriannaKit.BallReaches(owner, target, 330f);
+        // The pull lands half a second later, so check enemies around the Ball's real position with a margin.
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            var enemiesInBall = GetUnitsInArea(owner, OriannaKit.GetBallPos(owner), 360f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true)
+                .Where(u => !u.Stats.IsDead)
+                .ToList();
+            if (enemiesInBall.Count >= 2) return true;
+            if (enemiesInBall.Count == 1 && GetHealthPercent(enemiesInBall[0]) <= 0.55f) return true;
+            return false;
+        }
 
         private static readonly float[] BaseDamage = { 150f, 225f, 300f };
 
@@ -745,6 +781,13 @@ namespace CharScripts
 {
     public class CharScriptOrianna : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [0, 3, 1]; // Q -> R -> W; E (Command: Protect) omitted from offense
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.22f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         // Patch 4.20 Clockwork Windup: 10/18/26/34/42/50 at levels 1/4/7/10/13/16
         private static readonly float[] PassiveBase = { 10f, 18f, 26f, 34f, 42f, 50f };
 

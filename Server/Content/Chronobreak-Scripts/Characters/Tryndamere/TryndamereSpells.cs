@@ -426,6 +426,12 @@ namespace CharScripts
 {
     public class CharScriptTryndamere : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 1];       // E -> W (Q heal & R undying rage handled defensively)
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

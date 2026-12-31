@@ -580,6 +580,13 @@ namespace CharScripts
 {
     public class CharScriptBlitzcrank : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [0, 2, 3];    // Q -> E -> R; exclude W
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.25f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         private float lastTooltipUpdate;
 
         public override void OnActivate()

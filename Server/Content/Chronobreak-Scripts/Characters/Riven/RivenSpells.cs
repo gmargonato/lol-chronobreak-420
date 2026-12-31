@@ -618,6 +618,12 @@ namespace CharScripts
 {
     public class CharScriptRiven : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 0, 1, 3]; // E -> Q -> W -> R
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.32f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

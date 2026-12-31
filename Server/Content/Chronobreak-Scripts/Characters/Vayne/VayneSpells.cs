@@ -617,6 +617,13 @@ namespace CharScripts
 {
     public class CharScriptVayne : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [3, 0, 2]; // R -> Q -> E; W (Silver Bolts passive) omitted from offense
+        public override int[]? BotSkillOrder => [1, 0, 2];
+        public override float BotManaReserve => 0.15f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         private const SpellDataFlags EnemyChampions =
             SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes;
 

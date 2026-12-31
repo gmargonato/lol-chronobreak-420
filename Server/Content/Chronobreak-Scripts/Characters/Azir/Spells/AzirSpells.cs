@@ -21,12 +21,71 @@ namespace Spells
     }
 
     // ---------------- Q: Conquering Sands ----------------
-    // All soldiers march to the target point; the marching itself (damage + slow) runs in CharScriptAzir.
+    // All active Servants march to the target point; marching (damage + stacking slow) runs in CharScriptAzir.
     public class AzirQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke
+            | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC
+            | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear
+            | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
         public override float BotRange => Azir.Kit.QRange;
-        // Bots: the data doesn't say this is for enemies.
-        public override bool? BotWantsCast(AttackableUnit target) => target.Team != owner.Team;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Range: Azir.Kit.QRange, Radius: 100f, Speed: Azir.Kit.QSoldierSpeed, Delay: 0.25f);
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 5) - 1;
+            return BaseDamage[rank] + APRatio * Azir.Kit.AP(owner);
+        }
+
+        public override Vector2? BotAim(AttackableUnit target)
+        {
+            if (target == owner)
+            {
+                // Q+E escape: send soldiers backward away from threats so E can dash to them.
+                return owner.Position + Azir.Kit.EscapeDirection(owner) * (Azir.Kit.QRange - 80f);
+            }
+            return null;
+        }
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            var s = Azir.Kit.For(owner);
+            if (!s.Soldiers.Any(x => !x.Unit.Stats.IsDead)) return false;
+
+            if (target == owner)
+            {
+                // Defensive Q+E escape prep: only use Q defensively if E is ready with combo mana
+                // and no soldier is already in a safe escape position behind Azir.
+                var eSpell = owner.Spells[2];
+                if (eSpell is null || eSpell.Level <= 0 || eSpell.CurrentCooldown > 0.2f) return false;
+                if (owner.Stats.CurrentMana < spell.ManaCost + eSpell.ManaCost) return false;
+                if (Azir.Kit.BestEscapeSoldier(owner) is not null) return false;
+                foreach (var u in ApiFunctionManager.GetUnitsInRange(owner, 850f, true))
+                {
+                    if (u is Champion e && e.Team != owner.Team && !e.Stats.IsDead) return true;
+                }
+                return false;
+            }
+
+            if (target.Team == owner.Team) return false;
+            float dist = Vector2.Distance(owner.Position, target.Position);
+            if (dist > Azir.Kit.QRange) return false;
+
+            // Don't march soldiers into enemy turret crumble range for non-champions.
+            if (target is not Champion && Azir.Kit.InEnemyTurretRange(owner, target.Position)) return false;
+
+            // Aggressively reposition soldiers onto champions when no soldier is already in stab range (or to finish/chase).
+            bool alreadyInStab = s.Soldiers.Any(x => !x.Unit.Stats.IsDead
+                && Vector2.Distance(x.Pos, target.Position) <= Azir.Kit.StabRange - 40f);
+            if (target is Champion c)
+            {
+                float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+                return !alreadyInStab || targetHp <= 0.40f;
+            }
+            return !alreadyInStab;
+        }
 
         private static readonly float[] BaseDamage = { 75, 105, 135, 165, 195 };
         private const float APRatio = 0.5f;
@@ -60,8 +119,11 @@ namespace Spells
             for (int i = 0; i < soldiers.Count; i++)
             {
                 var soldier = soldiers[i];
-                Vector2 dest = target + side * ((i - (soldiers.Count - 1) / 2f) * Azir.Kit.QSpacing);
+                Vector2 rawDest = target + side * ((i - (soldiers.Count - 1) / 2f) * Azir.Kit.QSpacing);
+                Vector2 dest = Azir.Kit.SnapWalkable(rawDest, 15f);
                 soldier.QHits.Clear();
+                soldier.WindupRemaining = 0f;
+                soldier.PendingTarget = null;
                 soldier.Marching = true;
                 FaceDirection(soldier.Unit, Azir.Kit.V3(dest));
                 soldier.Unit.PlayAnimation("Run", 1f, flags: AnimationFlags.Override);
@@ -73,9 +135,31 @@ namespace Spells
     }
 
     // ---------------- E: Shifting Sands ----------------
-    // Dash to the soldier nearest the cursor; hits are handled in CharScriptAzir while dashing.
+    // Dash to the Servant nearest the cursor; hits and shield are handled in CharScriptAzir while dashing.
     public class AzirE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape
+            | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose
+            | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
+        public override float BotRange => Azir.Kit.ERange;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 5) - 1;
+            return BaseDamage[rank] + APRatio * Azir.Kit.AP(owner);
+        }
+
+        public override Vector2? BotAim(AttackableUnit target) =>
+            target == owner ? Azir.Kit.BestEscapeSoldier(owner)?.Pos : null;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            // E is reserved for escaping (standalone or after Q+E repositioning).
+            if (target != owner) return false;
+            return Azir.Kit.BestEscapeSoldier(owner) is not null;
+        }
+
         private static readonly float[] BaseDamage = { 60, 90, 120, 150, 180 };
         private static readonly float[] BaseShield = { 80, 120, 160, 200, 240 };
         private const float APRatio = 0.4f;
@@ -109,7 +193,7 @@ namespace Spells
             s.EShield = BaseShield[rank] + BonusHealthRatio * System.Math.Max(0, bonusHealth);
             s.EHits.Clear();
 
-            Vector2 dest = soldier.Pos;
+            Vector2 dest = Azir.Kit.SnapWalkable(soldier.Pos, owner.PathfindingRadius + 2f);
             float distance = Vector2.Distance(owner.Position, dest);
             s.Dashing = true;
             s.DashTimeout = Azir.Kit.Now + distance / Azir.Kit.EDashSpeed + 0.5f;
@@ -122,15 +206,54 @@ namespace Spells
     }
 
     // ---------------- R: Emperor's Divide ----------------
-    // A wall of soldiers appears behind Azir and charges forward; CharScriptAzir runs the wall.
+    // 5/6/7 soldiers appear behind Azir and charge forward in a terrain-safe phalanx.
     public class AzirR : SpellScript
     {
-        // Bots: push away a champion that is close.
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC
+            | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Peel
+            | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override float BotRange => 350f;
-        public override bool? BotWantsCast(AttackableUnit target) => target is Champion && target.Team != owner.Team;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 3) - 1;
+            return BaseDamage[rank] + APRatio * Azir.Kit.AP(owner);
+        }
+
+        public override Vector2? BotAim(AttackableUnit target)
+        {
+            if (target != owner) return null;
+            Champion? nearest = null;
+            float bestD2 = 450f * 450f;
+            foreach (var u in ApiFunctionManager.GetUnitsInRange(owner, 450f, true))
+            {
+                if (u is Champion e && e.Team != owner.Team && !e.Stats.IsDead)
+                {
+                    float d2 = Vector2.DistanceSquared(owner.Position, e.Position);
+                    if (d2 < bestD2) { bestD2 = d2; nearest = e; }
+                }
+            }
+            return nearest?.Position;
+        }
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            float hpPct = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            int closeEnemies = 0;
+            foreach (var u in ApiFunctionManager.GetUnitsInRange(owner, 380f, true))
+            {
+                if (u is Champion e && e.Team != owner.Team && !e.Stats.IsDead) closeEnemies++;
+            }
+            if (closeEnemies == 0) return false;
+            if (target == owner) return hpPct < 0.65f || closeEnemies >= 2;
+            if (target is not Champion c || c.Team == owner.Team) return false;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            return closeEnemies >= 2 || hpPct < 0.55f || targetHp <= 0.45f;
+        }
 
         private static readonly float[] BaseDamage = { 150, 225, 300 };
-        private static readonly int[] SoldierCount = { 4, 5, 6 };
+        private static readonly int[] SoldierCount = { 5, 6, 7 };
         private static readonly float[] StandTime = { 5, 6, 7 };
         private const float APRatio = 0.6f;
 
@@ -149,7 +272,6 @@ namespace Spells
             Vector2 dir = Azir.Kit.Direction(from, GetCastSpellTargetPos(spell).ToVector2(), Azir.Kit.Facing(owner));
             Vector2 side = new(-dir.Y, dir.X);
 
-            // Only one wall at a time (the cooldown makes overlap unlikely anyway).
             if (s.Wall is { } old)
             {
                 foreach (var fx in old.Capes) fx?.SetToRemove();
@@ -168,28 +290,56 @@ namespace Spells
                 StandTime = StandTime[rank],
                 Damage = BaseDamage[rank] + APRatio * Azir.Kit.AP(owner),
             };
+
             for (int i = 0; i < count; i++)
             {
                 float offset = (i - (count - 1) / 2f) * Azir.Kit.WallSpacing;
-                Vector2 start = wall.Start + side * offset;
-                Vector2 end = start + dir * wall.Travel;
+                Vector2 rawStart = wall.Start + side * offset;
+                Vector2 rawEnd = rawStart + dir * wall.Travel;
+
+                // Keep every soldier strictly on its own straight phalanx ray (never scattering sideways):
+                // If rawStart is behind a cliff behind Azir, advance start forward along dir to the first walkable spot;
+                // if rawEnd is inside a thick cliff, stop cleanly along dir at the furthest walkable spot.
+                Vector2 start = rawStart;
+                if (!ApiFunctionManager.IsWalkable(start.X, start.Y, 2f))
+                {
+                    for (float d = 25f; d <= wall.Travel; d += 25f)
+                    {
+                        Vector2 probe = rawStart + dir * d;
+                        if (ApiFunctionManager.IsWalkable(probe.X, probe.Y, 2f))
+                        {
+                            start = probe;
+                            break;
+                        }
+                    }
+                }
+                Vector2 end = Azir.Kit.ResolveRayWalkableDest(start, rawEnd, 2f);
+                float marchDist = Vector2.Distance(start, end);
+
                 var unit = AddMinion(owner, "AzirUltSoldier", "AzirUltSoldier", start, owner.Team, owner.SkinID,
                     true, false, false, true, "", true, 1, 0, null, (SpellDataFlags)33554432);
                 unit.UpdateMoveOrder(OrderType.Stop);
-                FaceDirection(unit, Azir.Kit.V3(end));
-                unit.PlayAnimation("Run", 1f, flags: AnimationFlags.Override);
+                FaceDirection(unit, Azir.Kit.V3(start + dir * 200f));
                 SpellEffectCreate(out var cape, out var enemyCape, "Azir_Base_R_SoldierCape.troy", "Azir_Base_R_SoldierCape_Enemy.troy",
                     owner.Team, 0, FXFlags.BindDirection, TeamId.TEAM_UNKNOWN, default, default, false, unit, default, default,
                     unit, default, default, false, false, false, false, false);
                 wall.Capes.Add(cape);
                 if (enemyCape is not null) wall.Capes.Add(enemyCape);
-                Move(unit, Azir.Kit.V3(end), Azir.Kit.WallSpeed, 0, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
-                    ForceMovementOrdersType.CANCEL_ORDER, wall.Travel, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
+
+                if (marchDist >= 10f)
+                {
+                    unit.PlayAnimation("Run", 1f, flags: AnimationFlags.Override);
+                    Move(unit, Azir.Kit.V3(end), Azir.Kit.WallSpeed, 0, 0, ForceMovementType.FURTHEST_WITHIN_RANGE,
+                        ForceMovementOrdersType.CANCEL_ORDER, marchDist, ForceMovementOrdersFacing.KEEP_CURRENT_FACING);
+                }
+                else
+                {
+                    unit.PlayAnimation("Idle1", 1f);
+                }
                 wall.Units.Add(unit);
             }
             s.Wall = wall;
-            // One sand wave per rank, each wider. It is laid out along the cast direction and stays where it was
-            // cast: bound to Azir it turned and travelled with him.
+
             SpellEffectCreate(out _, out _, $"Azir_Base_R_Ult_Cas_0{rank + 1}.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, default, false, default, default, Azir.Kit.V3(from), default, default, default,
                 false, false, false, false, false, orientTowards: Azir.Kit.V3(from + dir * 100f));
@@ -233,6 +383,33 @@ namespace Buffs
             NonDispellable = true,
             PersistsThroughDeath = true,
         };
+    }
+
+    public class AzirPassiveCooldown : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "AzirPassiveCooldown",
+            BuffTextureName = "Azir_Passive.dds",
+            NonDispellable = true,
+            PersistsThroughDeath = true,
+        };
+    }
+
+    public class AzirSunDiscGuard : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "AzirSunDiscGuard",
+            BuffTextureName = "Azir_Passive.dds",
+            NonDispellable = true,
+        };
+
+        public override void OnUpdateStats()
+        {
+            IncFlatArmorMod(owner, Azir.Kit.SunDiscGuardResist);
+            IncFlatSpellBlockMod(owner, Azir.Kit.SunDiscGuardResist);
+        }
     }
 
     public class AzirQSlow : BuffScript

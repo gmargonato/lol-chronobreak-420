@@ -618,6 +618,13 @@ namespace CharScripts
 {
     public class CharScriptTwitch : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [3, 1, 2, 0];
+        public override int[]? BotSkillOrder => [2, 0, 1];
+        public override float BotManaReserve => 0.16f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         private float lastTooltipUpdate;
 
         public override void OnActivate()

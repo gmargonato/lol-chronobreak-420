@@ -4,6 +4,30 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Missile: "DravenDoubleShotMissile", Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Range: 1050f, Radius: 130f, Speed: 1400f, Delay: 0.25f);
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target == owner)
+            {
+                foreach (var u in ApiFunctionManager.GetUnitsInRange(owner, 500f, true))
+                {
+                    if (u is Champion e && e.Team != owner.Team && !e.Stats.IsDead) return true;
+                }
+                return false;
+            }
+            if (target is not Champion c) return false;
+            for (int slot = 0; slot < 4; slot++)
+            {
+                if (c.Spells[slot]?.State == SpellState.CHANNELING) return true;
+            }
+            float dist = System.Numerics.Vector2.Distance(owner.Position, c.Position);
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (dist <= 550f || targetHp <= 0.45f) return true;
+            return null;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

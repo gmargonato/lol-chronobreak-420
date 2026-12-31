@@ -415,6 +415,13 @@ namespace CharScripts
 {
     public class CharScriptTristana : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [2, 0, 3]; // E -> Q -> R; W (Rocket Jump) omitted from offense
+        public override int[]? BotSkillOrder => [2, 0, 1];
+        public override float BotManaReserve => 0.16f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

@@ -109,6 +109,20 @@ namespace Spells
     // 80/120/160/200/240 (+0.65 AP) magic damage. Stuns for 2s if target is Ablaze.
     public class BrandBlaze : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float dmg = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            if (target?.Stats != null)
+            {
+                float burnTick = target.Stats.HealthPoints.Total * 0.02f;
+                if (target.Team == TeamId.TEAM_NEUTRAL) burnTick = Math.Min(burnTick, 80f);
+                dmg += burnTick;
+            }
+            return dmg;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.25f);
@@ -182,6 +196,24 @@ namespace Spells
     // 0.625s delay, 240 radius: 75/120/165/210/255 (+0.60 AP) magic damage (+25% vs Ablaze targets).
     public class BrandFissure : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float dmg = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            if (target != null && BrandKit.IsAblaze(target, owner))
+            {
+                dmg *= 1.25f;
+            }
+            if (target?.Stats != null)
+            {
+                float burnTick = target.Stats.HealthPoints.Total * 0.02f;
+                if (target.Team == TeamId.TEAM_NEUTRAL) burnTick = Math.Min(burnTick, 80f);
+                dmg += burnTick;
+            }
+            return dmg;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.625f);
@@ -214,6 +246,20 @@ namespace Spells
     // 70/105/140/175/210 (+0.55 AP) magic damage. Spreads within 300 radius if target is Ablaze.
     public class BrandConflagration : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float dmg = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            if (target?.Stats != null)
+            {
+                float burnTick = target.Stats.HealthPoints.Total * 0.02f;
+                if (target.Team == TeamId.TEAM_NEUTRAL) burnTick = Math.Min(burnTick, 80f);
+                dmg += burnTick;
+            }
+            return dmg;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -283,6 +329,33 @@ namespace Spells
     // 150/250/350 (+0.50 AP) magic damage, bounces up to 5 hits. Prioritizes Champions if bouncing off Ablaze target.
     public class BrandWildfire : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            var data = spell.Data;
+            float singleHit = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float hits = 1f;
+            if (target != null)
+            {
+                foreach (var unit in GetUnitsInArea(owner, target.Position3D, 600f, BrandKit.Enemies, default, true))
+                {
+                    if (unit != target && !unit.Stats.IsDead && !ApiFunctionManager.IsWard(unit))
+                    {
+                        hits = 2f;
+                        break;
+                    }
+                }
+            }
+            float dmg = singleHit * hits;
+            if (target?.Stats != null)
+            {
+                float burnTick = target.Stats.HealthPoints.Total * 0.02f;
+                if (target.Team == TeamId.TEAM_NEUTRAL) burnTick = Math.Min(burnTick, 80f);
+                dmg += burnTick;
+            }
+            return dmg;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -475,6 +548,13 @@ namespace CharScripts
 {
     public class CharScriptBrand : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [2, 0, 1, 3];
+        public override int[]? BotSkillOrder => [1, 2, 0];
+        public override float BotManaReserve => 0.22f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

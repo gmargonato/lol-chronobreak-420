@@ -721,6 +721,13 @@ namespace CharScripts
 {
     public class CharScriptSona : CharScript
     {
+        public override string? BotCombatStyle => "Enchanter";
+        public override int[]? BotOffenseOrder => [0, 3];       // Q -> R; exclude W/E
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.30f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.42f;
+
         public override void OnActivate()
         {
             Buffs.SonaPassive.Reset(owner.NetId);

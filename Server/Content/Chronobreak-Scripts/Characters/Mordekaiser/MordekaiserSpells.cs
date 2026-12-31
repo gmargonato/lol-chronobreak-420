@@ -731,6 +731,12 @@ namespace CharScripts
 {
     public class CharScriptMordekaiser : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 0, 1, 3];
+        public override int[]? BotSkillOrder => [2, 0, 1];
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.35f;
+
         private const int WSlot = 1;
 
         public override void OnActivate()

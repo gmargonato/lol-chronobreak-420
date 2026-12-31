@@ -415,6 +415,13 @@ namespace CharScripts
 {
     public class CharScriptZilean : CharScript
     {
+        public override string? BotCombatStyle => "Enchanter";
+        public override int[]? BotOffenseOrder => [0, 1];       // Q -> W; exclude E/R
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.30f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.42f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

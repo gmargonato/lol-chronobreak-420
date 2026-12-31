@@ -24,6 +24,12 @@ namespace Spells
     // decays over its duration, and empowers Garen's next basic attack (handled by GarenQAttack).
     public class GarenQ : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            return spell.Data.Effect1Amount[rank] + GetTotalAttackDamage(owner) * spell.Data.Coefficient;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
         public override SpellScriptMetadata MetaData { get; } = new()

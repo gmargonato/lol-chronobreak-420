@@ -928,6 +928,50 @@ namespace CharScripts
 {
     public class CharScriptHeimerdinger : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [3, 2, 0, 1];
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
+        public override Vector2? BotDesiredStep(AttackableUnit? target)
+        {
+            if (IsDead(owner)) return null;
+
+            bool enemyNearby = target is Champion && !IsDead(target) && target.Team != owner.Team
+                && Vector2.Distance(owner.Position, target.Position) <= 650f;
+            if (!enemyNearby)
+            {
+                foreach (var enemy in GetUnitsInArea(owner, owner.Position3D, 650f, Spells.HeimerdingerKit.Enemies, default, true))
+                {
+                    if (enemy is Champion && !IsDead(enemy))
+                    {
+                        enemyNearby = true;
+                        break;
+                    }
+                }
+            }
+            if (!enemyNearby) return null;
+
+            Vector2 sum = Vector2.Zero;
+            int count = 0;
+            foreach (var ally in GetUnitsInArea(owner, owner.Position3D, 750f, Spells.HeimerdingerKit.Allies, default, true))
+            {
+                if (ally is Minion m && !IsDead(m) && m.Owner == owner
+                    && (m.Model == "HeimerTYellow" || m.Model == "HeimerTBlue"))
+                {
+                    sum += m.Position;
+                    count++;
+                }
+            }
+            if (count == 0) return null;
+
+            Vector2 centroid = sum / count;
+            float dist = Vector2.Distance(owner.Position, centroid);
+            return dist > 200f && dist <= 650f ? centroid : null;
+        }
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

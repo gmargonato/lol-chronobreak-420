@@ -835,6 +835,12 @@ namespace CharScripts
 {
     public class CharScriptLeeSin : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [0, 2, 3];    // Q -> E -> R; exclude W
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

@@ -1,5 +1,7 @@
 
+using System.Numerics;
 using Chronobreak.GameServer.API;
+using Chronobreak.GameServer.GameObjects.AttackableUnits;
 using Chronobreak.GameServer.GameObjects.AttackableUnits.AI;
 using Chronobreak.GameServer.GameObjects.SpellNS;
 using Chronobreak.GameServer.Scripting.Lua;
@@ -15,6 +17,7 @@ public class CCharScript : CScript, ICharScript, IBotChampionGuide
     public virtual float BotManaReserve => -1f;
     public virtual int BotSpikeLevel => 0;
     public virtual float BotEscapeHealth => -1f;
+    public virtual Vector2? BotDesiredStep(AttackableUnit? target) => null;
     protected int level
     {
         //TODO: Make a normal way to get the level

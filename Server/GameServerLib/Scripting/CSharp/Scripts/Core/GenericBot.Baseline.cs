@@ -177,6 +177,24 @@ public partial class GenericBot
         }
     }
 
+    internal static Vector2? SafeDesiredStep(Champion owner, AttackableUnit? target)
+    {
+        if (owner.CharScript is not IBotChampionGuide guide) return null;
+        try
+        {
+            return guide.BotDesiredStep(target);
+        }
+        catch (Exception ex)
+        {
+            string key = $"{owner.CharScript.GetType().FullName}.{nameof(IBotChampionGuide.BotDesiredStep)}";
+            if (_loggedHintErrors.Add(key))
+            {
+                _logger.Warn($"Bot guide {key} threw {ex.GetType().Name}: {ex.Message} (suppressed for rest of session).");
+            }
+            return null;
+        }
+    }
+
     internal static bool? SafeWantsCast(Spell spell, AttackableUnit target)
     {
         if (Hints(spell) is not { } hints) return null;

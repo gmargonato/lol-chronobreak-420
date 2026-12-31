@@ -7,6 +7,13 @@ namespace CharScripts
 {
     public class CharScriptSyndra : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [0, 2, 1, 3];
+        public override int[]? BotSkillOrder => [0, 2, 1];
+        public override float BotManaReserve => 0.22f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         private SyndraFollower? syndraFollower;
 
         public override void OnActivate()

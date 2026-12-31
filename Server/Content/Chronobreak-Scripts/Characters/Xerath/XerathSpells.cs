@@ -662,6 +662,13 @@ namespace CharScripts
 {
     public class CharScriptXerath : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [2, 1, 0, 3];
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.22f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.40f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

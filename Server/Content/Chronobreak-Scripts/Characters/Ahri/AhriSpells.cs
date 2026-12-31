@@ -174,6 +174,16 @@ namespace Spells
     // Magic damage out (40/65/90/115/140 + 0.35 AP), True damage back (40/65/90/115/140 + 0.35 AP).
     public class AhriOrbofDeception : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float pass = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float amp = target != null && GetBuffCountFromCaster(target, owner, nameof(Buffs.AhriSeduceDoom)) > 0 ? 1.2f : 1f;
+            // Outgoing magic pass + returning true-damage pass.
+            return pass * 2f * amp;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "AhriOrbMissile", Range: 880);
@@ -365,6 +375,16 @@ namespace Spells
     // 3 orbiting fox-fires (40/65/90/115/140 + 0.4 AP); repeat hits on same target deal 30% damage.
     public class AhriFoxFire : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float fullDamage = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            float amp = target != null && GetBuffCountFromCaster(target, owner, nameof(Buffs.AhriSeduceDoom)) > 0 ? 1.2f : 1f;
+            // 3 flames on one target: 100% + 30% + 30% = 160%.
+            return fullDamage * 1.6f * amp;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -437,6 +457,13 @@ namespace Spells
     // 60/90/120/150/180 + 0.35 AP magic dmg, 1/1.25/1.5/1.75/2s Charm, +20% Ahri magic/Q-true damage amp for 6s (Patch 4.20).
     public class AhriSeduce : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            return data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
@@ -516,6 +543,17 @@ namespace Spells
     // Up to 3 dashes within 10s, each firing up to 3 bolts (70/110/150 + 0.3 AP, prioritizing Champions).
     public class AhriTumble : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            var data = spell.Data;
+            float bolt = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            int charges = GetBuffCountFromCaster(owner, owner, nameof(Buffs.AhriTumble));
+            int casts = charges > 0 ? charges : 3;
+            float amp = target != null && GetBuffCountFromCaster(target, owner, nameof(Buffs.AhriSeduceDoom)) > 0 ? 1.2f : 1f;
+            return bolt * casts * amp;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
@@ -909,6 +947,13 @@ namespace CharScripts
 {
     public class CharScriptAhri : CharScript
     {
+        public override string? BotCombatStyle => "Assassin";
+        public override int[]? BotOffenseOrder => [2, 0, 1, 3]; // E -> Q -> W -> R
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

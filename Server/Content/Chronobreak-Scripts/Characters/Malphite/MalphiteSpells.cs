@@ -524,6 +524,13 @@ namespace CharScripts
 {
     public class CharScriptMalphite : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [3, 2, 0, 1]; // R -> E -> Q -> W
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.22f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         private float nextPulse;
 
         public override void OnActivate()

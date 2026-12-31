@@ -62,6 +62,12 @@ namespace Spells
     // Active: Launches KogMawQMis (975 range) dealing 80/130/180/230/280 + 0.5 AP magic dmg and shredding 12/16/20/24/28% Armor & MR for 4s.
     public class KogMawQ : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            return spell.Data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Range: 975, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.25f);
@@ -177,6 +183,12 @@ namespace Spells
     // Launches KogMawVoidOozeMissile (1200 range) dealing 60/110/160/210/260 + 0.7 AP magic dmg and leaving a 4s trail slowing by 20/28/36/44/52%.
     public class KogMawVoidOoze : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            return spell.Data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         // Bots: the missile's own wind-up.
@@ -265,6 +277,17 @@ namespace Spells
     // Reveals non-stealthed enemies for 4s. Subsequent casts within 6s cost +40 mana up to 400 max.
     public class KogMawLivingArtillery : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            var data = spell.Data;
+            float baseDmg = data.Effect1Amount[rank];
+            float champMult = target == null || target is Champion ? 1f + data.Effect3Amount[rank] / 100f : 1f;
+            float bonusAd = Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
+            float ap = GetFlatMagicDamageMod(owner);
+            return baseDmg * champMult + bonusAd * 0.5f + ap * data.Coefficient;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.6f);
@@ -677,6 +700,13 @@ namespace CharScripts
 {
     public class CharScriptKogMaw : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [1, 0, 2, 3];
+        public override int[]? BotSkillOrder => [1, 0, 2];
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.40f;
+
         private float lastTooltipUpdate;
 
         public override void OnActivate()

@@ -24,9 +24,14 @@ namespace Spells
         {
             int rank = System.Math.Clamp(level, 1, 5);
             float damage = RyzeKit.SpellDamage(spell.Data, rank, owner);
+            if (RyzeKit.ConsumeFluxMark(owner, target))
+            {
+                damage *= 1.3f;
+            }
+            RyzeKit.ConsumeRunesOnOverload(owner);
             ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, attacker);
-            RyzeKit.DesperateSplash(owner, attacker, target, damage);
+            RyzeKit.DesperateSplash(owner, attacker, target, damage, spreadFlux: true);
         }
     }
 
@@ -46,7 +51,8 @@ namespace Spells
         {
             int rank = System.Math.Clamp(level, 1, 5);
             var data = spell.Data;
-            AddBuff(attacker, target, new Buffs.RunePrison(), 1, 1, data.Effect1Amount[rank],
+            float rootDuration = data.Effect1Amount[rank] + (RyzeKit.ConsumeFluxMark(owner, target) ? 0.5f : 0f);
+            AddBuff(attacker, target, new Buffs.RunePrison(), 1, 1, rootDuration,
                 BuffAddType.REPLACE_EXISTING, BuffType.SNARE, 0, true, false, false);
             float damage = data.Effect2Amount[rank]
                 + GetFlatMagicDamageMod(owner) * data.Coefficient
@@ -54,6 +60,7 @@ namespace Spells
             ApplyDamage(attacker, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELL,
                 1, 0, 0, false, false, attacker);
             RyzeKit.DesperateSplash(owner, attacker, target, damage);
+            RyzeKit.GrantRuneAndResetQ(owner);
         }
     }
 
@@ -72,16 +79,62 @@ namespace Spells
 
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
+            RyzeKit.GrantRuneAndResetQ(owner);
             RyzeKit.FluxHit(owner, target, new HashSet<AttackableUnit>(), 1);
         }
     }
 
     public class SpellFluxMissile : SpellScript
     {
-        internal HashSet<AttackableUnit> Visited = new();
-        internal int Hits;
-        /// <summary>Stands in for Ryze: a missile at its own caster is never shown.</summary>
-        internal Minion? RyzeMark;
+        internal sealed class FluxState
+        {
+            public readonly HashSet<AttackableUnit> Visited;
+            public readonly int Hits;
+            /// <summary>Stands in for Ryze: a missile at its own caster is never shown.</summary>
+            public Minion? RyzeMark;
+
+            public FluxState(HashSet<AttackableUnit> visited, int hits, Minion? ryzeMark)
+            {
+                Visited = visited;
+                Hits = hits;
+                RyzeMark = ryzeMark;
+            }
+        }
+
+        private readonly Queue<FluxState> _pending = new();
+        private readonly Dictionary<uint, FluxState> _inFlight = new();
+
+        internal void Enqueue(FluxState state) => _pending.Enqueue(state);
+
+        private FluxState? ClaimState(SpellMissile? missile)
+        {
+            if (missile != null && _inFlight.TryGetValue(missile.NetId, out var existing))
+            {
+                return existing;
+            }
+            if (_pending.Count == 0)
+            {
+                return null;
+            }
+            var state = _pending.Dequeue();
+            if (missile != null)
+            {
+                _inFlight[missile.NetId] = state;
+            }
+            return state;
+        }
+
+        private static void KillMark(FluxState state)
+        {
+            if (state.RyzeMark is { } mark)
+            {
+                state.RyzeMark = null;
+                if (!IsDead(mark))
+                {
+                    mark.Die(CreateDeathData(false, 0, mark, mark, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 0));
+                }
+            }
+        }
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -93,15 +146,42 @@ namespace Spells
             NotSingleTargetSpell = false,
         };
 
+        public override void OnMissileUpdate(SpellMissile missile)
+        {
+            var state = ClaimState(missile);
+            if (state?.RyzeMark is { } mark && !IsDead(mark) && !IsDead(owner))
+            {
+                mark.SetPosition(owner.Position, false);
+            }
+        }
+
+        public override void OnMissileEnd(SpellMissile missile)
+        {
+            if (_inFlight.Remove(missile.NetId, out var state))
+            {
+                KillMark(state);
+            }
+        }
+
         public override void TargetExecute(AttackableUnit target, SpellMissile missileNetworkID, ref HitResult hitResult)
         {
-            if (RyzeMark is { } mark && target == mark)
+            var state = ClaimState(missileNetworkID);
+            if (missileNetworkID != null)
             {
-                RyzeMark = null;
-                mark.Die(CreateDeathData(false, 0, mark, mark, DamageType.DAMAGE_TYPE_TRUE, DamageSource.DAMAGE_SOURCE_INTERNALRAW, 0));
+                _inFlight.Remove(missileNetworkID.NetId);
+            }
+            if (state == null)
+            {
+                RyzeKit.FluxHit(owner, target, new HashSet<AttackableUnit>(), 2);
+                return;
+            }
+            bool isRyze = state.RyzeMark is { } mark && target == mark;
+            KillMark(state);
+            if (isRyze)
+            {
                 target = owner;
             }
-            RyzeKit.FluxHit(owner, target, Visited, Hits + 1);
+            RyzeKit.FluxHit(owner, target, state.Visited, state.Hits + 1);
         }
     }
 
@@ -110,6 +190,12 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            return System.Numerics.Vector2.Distance(owner.Position, c.Position) <= 700f;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -156,7 +242,52 @@ namespace Spells
                 + GetMaxPAR(ryze, PrimaryAbilityResourceType.MANA) * data.Effect3Amount[rank] / 100f;
         }
 
-        private const int FluxHits = 5;
+        private const int BaseFluxHits = 5;
+        private const int EmpoweredFluxHits = 7;
+
+        public static void GrantRuneAndResetQ(ObjAIBase ryze)
+        {
+            AddBuff(ryze, ryze, new Buffs.RyzeRuneCharge(), 2, 1, 4f,
+                BuffAddType.STACKS_AND_RENEWS, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
+            if (GetSlotSpellCooldownTime(ryze, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) > 0f)
+            {
+                SetSlotSpellCooldownTimeVer2(0f, 0, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, ryze, false);
+            }
+        }
+
+        public static void ConsumeRunesOnOverload(ObjAIBase ryze)
+        {
+            int stacks = GetBuffCountFromCaster(ryze, ryze, nameof(Buffs.RyzeRuneCharge));
+            if (stacks <= 0)
+            {
+                return;
+            }
+            SpellBuffRemoveStacks(ryze, ryze, nameof(Buffs.RyzeRuneCharge), 0);
+            if (stacks >= 2)
+            {
+                AddBuff(ryze, ryze, new Buffs.RyzeRuneHaste(), 1, 1, 2f,
+                    BuffAddType.RENEW_EXISTING, BuffType.HASTE, 0, true, false, false);
+            }
+        }
+
+        public static bool ConsumeFluxMark(ObjAIBase ryze, AttackableUnit target)
+        {
+            if (GetBuffCountFromCaster(target, ryze, nameof(Buffs.RyzeFluxMark)) <= 0)
+            {
+                return false;
+            }
+            SpellBuffRemove(target, nameof(Buffs.RyzeFluxMark), ryze);
+            return true;
+        }
+
+        private static void ApplyFluxDebuffs(ObjAIBase ryze, AttackableUnit target, int eRank)
+        {
+            var data = ryze.Spells.E.Data;
+            AddBuff(ryze, target, new Buffs.SpellFlux(-data.Effect2Amount[eRank]), 1, 1, 5f,
+                BuffAddType.REPLACE_EXISTING, BuffType.SHRED, 0, true, false, false);
+            AddBuff(ryze, target, new Buffs.RyzeFluxMark(), 1, 1, 5f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_DEHANCER, 0, true, false, false);
+        }
 
         /// <summary>One hit of Spell Flux, then the bounce to the next unit: a new enemy, else Ryze, else an enemy again.</summary>
         public static void FluxHit(ObjAIBase ryze, AttackableUnit target, HashSet<AttackableUnit> visited, int hits)
@@ -166,8 +297,7 @@ namespace Spells
                 int rank = System.Math.Clamp(GetSlotSpellLevel(ryze, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots), 1, 5);
                 var data = ryze.Spells.E.Data;
                 BreakSpellShields(target);
-                AddBuff(ryze, target, new Buffs.SpellFlux(-data.Effect2Amount[rank]), 1, 1, 5f,
-                    BuffAddType.REPLACE_EXISTING, BuffType.SHRED, 0, true, false, false);
+                ApplyFluxDebuffs(ryze, target, rank);
                 float damage = SpellDamage(data, rank, ryze);
                 ApplyDamage(ryze, target, damage, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, ryze);
@@ -176,7 +306,10 @@ namespace Spells
                 DesperateSplash(ryze, ryze, target, damage);
             }
             visited.Add(target);
-            if (hits >= FluxHits)
+            int maxHits = GetBuffCountFromCaster(ryze, ryze, nameof(Buffs.DesperatePower)) > 0
+                ? EmpoweredFluxHits
+                : BaseFluxHits;
+            if (hits >= maxHits)
             {
                 return;
             }
@@ -189,27 +322,27 @@ namespace Spells
                 next = ryze;
             }
             next ??= near.FirstOrDefault();
-            if (next == null)
+            if (next == null || IsDead(next))
             {
                 return;
             }
             var bounce = ryze.Spells[(int)SpellSlotType.ExtraSlots + 1];
             if (bounce.Script is SpellFluxMissile script)
             {
-                script.Visited = visited;
-                script.Hits = hits;
+                Minion? ryzeMark = null;
                 if (next == ryze)
                 {
-                    script.RyzeMark = ApiFunctionManager.AddMinion(ryze, "TestCubeRender10Vision", "k", ryze.Position, ryze.Team,
+                    ryzeMark = ApiFunctionManager.AddMinion(ryze, "TestCubeRender10Vision", "k", ryze.Position, ryze.Team,
                         ignoreCollision: true, targetable: false);
-                    SetNoRender(script.RyzeMark, true);
-                    next = script.RyzeMark;
+                    SetNoRender(ryzeMark, true);
+                    next = ryzeMark;
                 }
+                script.Enqueue(new SpellFluxMissile.FluxState(visited, hits, ryzeMark));
                 SpellCast(ryze, next, next.Position3D, next.Position3D, 1, SpellSlotType.ExtraSlots, 1, true, true, false, false, false, true, target.Position3D);
             }
         }
 
-        public static void DesperateSplash(ObjAIBase ryze, ObjAIBase caster, AttackableUnit primary, float damage)
+        public static void DesperateSplash(ObjAIBase ryze, ObjAIBase caster, AttackableUnit primary, float damage, bool spreadFlux = false)
         {
             if (GetBuffCountFromCaster(ryze, ryze, nameof(Buffs.DesperatePower)) <= 0)
             {
@@ -217,12 +350,17 @@ namespace Spells
             }
             SpellEffectCreate(out _, out _, "DesperatePower_aoe.troy", default, ryze.Team, 10, 0, TeamId.TEAM_UNKNOWN, default, ryze,
                 false, primary, default, default, primary, default, default, true, false, false, false, false);
+            int eRank = GetSlotSpellLevel(ryze, 2, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
             var flags = SpellDataFlags.AffectEnemies | SpellDataFlags.AffectNeutral | SpellDataFlags.AffectMinions | SpellDataFlags.AffectHeroes;
             foreach (var unit in GetUnitsInArea(ryze, primary.Position3D, 300f, flags, default, true))
             {
                 if (unit == primary || unit == ryze)
                 {
                     continue;
+                }
+                if (spreadFlux && eRank > 0)
+                {
+                    ApplyFluxDebuffs(ryze, unit, System.Math.Clamp(eRank, 1, 5));
                 }
                 ApplyDamage(caster, unit, damage * 0.5f, DamageType.DAMAGE_TYPE_MAGICAL, DamageSource.DAMAGE_SOURCE_SPELLAOE,
                     1, 0, 0, false, false, caster);
@@ -307,13 +445,46 @@ namespace Buffs
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
-            BuffName = "Spell Flux",
+            BuffName = "SpellFlux",
             BuffTextureName = "Ryze_LightningFlux.dds",
         };
 
         public override void OnUpdateStats()
         {
             IncFlatSpellBlockMod(owner, resistanceMod);
+        }
+    }
+
+    public class RyzeFluxMark : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            AutoBuffActivateEffect = new[] { "SpellFlux_tar2.troy" },
+            BuffName = "RyzeFluxMark",
+            BuffTextureName = "Ryze_LightningFlux.dds",
+        };
+    }
+
+    public class RyzeRuneCharge : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "RyzeRuneCharge",
+            BuffTextureName = "Ryze_SpellStrike.dds",
+        };
+    }
+
+    public class RyzeRuneHaste : BuffScript
+    {
+        public override BuffScriptMetadataUnmutable MetaData { get; } = new()
+        {
+            BuffName = "RyzeRuneHaste",
+            BuffTextureName = "Ryze_Overload.dds",
+        };
+
+        public override void OnUpdateStats()
+        {
+            IncPercentMovementSpeedMod(owner, 0.25f);
         }
     }
 
@@ -355,9 +526,11 @@ namespace Buffs
             PersistsThroughDeath = true,
         };
 
+        private float lastTimeExecuted;
+
         public override void OnUpdateActions()
         {
-            if (owner is not ObjAIBase ryze)
+            if (!ExecutePeriodically(1, ref lastTimeExecuted, true) || owner is not ObjAIBase ryze)
             {
                 return;
             }
@@ -401,6 +574,13 @@ namespace CharScripts
 {
     public class CharScriptRyze : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [3, 0, 1, 2];
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.36f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

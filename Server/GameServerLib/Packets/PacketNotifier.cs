@@ -1219,7 +1219,7 @@ namespace PacketDefinitions420
             {
                 SenderNetID = obj.NetId
             };
-            _packetHandlerManager.BroadcastPacket(packet, Channel.CHL_S2C);
+            VisionService.BroadCastVisionPacket(obj, packet);
         }
 
         public void NotifyS2C_ChangeCharacterVoice(ObjAIBase obj, string voiceOverride, bool reset = false)
@@ -1430,7 +1430,7 @@ namespace PacketDefinitions420
                 Amount = amount,
                 StopShieldFade = stopShieldFade,
             };
-            _packetHandlerManager.BroadcastPacket(answer, Channel.CHL_S2C);
+            VisionService.BroadCastVisionPacket(unit, answer);
         }
 
         /// <summary>
@@ -2541,7 +2541,7 @@ namespace PacketDefinitions420
                 AnimationName = animation
             };
 
-            _packetHandlerManager.BroadcastPacket(animPacket, Channel.CHL_S2C);
+            VisionService.BroadCastVisionPacket(obj, animPacket);
         }
 
         /// <summary>
@@ -3114,7 +3114,7 @@ namespace PacketDefinitions420
 
             if (isGlobal)
             {
-                _packetHandlerManager.BroadcastPacket(damagePacket, Channel.CHL_S2C);
+                VisionService.BroadCastVisionPacket(damageData.Target, damagePacket);
             }
             else
             {
@@ -3284,7 +3284,7 @@ namespace PacketDefinitions420
                         ReplicationData = list
                     };
 
-                    _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_LOW_PRIORITY, PacketFlags.RELIABLE);
+                    _packetHandlerManager.SendPacket(userId, packet, Channel.CHL_S2C, PacketFlags.RELIABLE);
 
                     list.Clear();
                 }

@@ -9,6 +9,15 @@ namespace Spells
 {
     public class SyndraQ : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float baseDmg = data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (30f + 40f * rank);
+            float rawDamage = baseDmg + GetFlatMagicDamageMod(owner) * 0.60f;
+            return (rank >= 5 && target is Champion) ? rawDamage * 1.15f : rawDamage;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.6f, Radius: 200);

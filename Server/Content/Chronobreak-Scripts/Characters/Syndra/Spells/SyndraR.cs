@@ -9,6 +9,17 @@ namespace Spells
 {
     public class SyndraR : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            var data = spell.Data;
+            var wState = SyndraPackage.GetWState(owner);
+            int groundCount = SyndraPackage.GetActiveSpheres(owner, wState.Active ? wState.HeldUnit : null).Count;
+            int totalSpheres = Math.Min(SyndraPackage.MaxUltSpheres, 3 + groundCount);
+            float perSphere = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            return perSphere * totalSpheres;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()

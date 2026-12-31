@@ -339,9 +339,26 @@ namespace Spells
     // E pressed again (the slot holds this while the zone is down).
     public class LuxLightstrikeToggle : SpellScript
     {
-        // With the zone down, the next press sets it off: only while this enemy stands in it.
-        public override bool? BotWantsCast(AttackableUnit target) =>
-            LuxKit.Zones.TryGetValue(owner.NetId, out var zone) && Vector2.Distance(target.Position, zone.ToVector2()) <= 350f;
+        // With the zone down, detonate as soon as an enemy champion is inside the 350u blast radius.
+        public override bool? BotWantsRecast(AttackableUnit? target)
+        {
+            if (!LuxKit.Zones.TryGetValue(owner.NetId, out var zone))
+            {
+                return false;
+            }
+            foreach (var unit in GetUnitsInArea(owner, zone, 345f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (!unit.Stats.IsDead)
+                {
+                    return true;
+                }
+            }
+            return target is not null and not Champion && !target.Stats.IsDead
+                && Vector2.Distance(target.Position, zone.ToVector2()) <= 345f;
+        }
+
+        public override bool? BotWantsCast(AttackableUnit target) => BotWantsRecast(target);
 
         public override SpellScriptMetadata MetaData { get; } = new()
         {
@@ -734,6 +751,13 @@ namespace CharScripts
 {
     public class CharScriptLux : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [0, 2, 3]; // Q -> E -> R; W (Prismatic Barrier) omitted from offense
+        public override int[]? BotSkillOrder => [2, 0, 1];
+        public override float BotManaReserve => 0.22f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.40f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

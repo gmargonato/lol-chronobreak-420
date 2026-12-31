@@ -316,6 +316,13 @@ namespace CharScripts
 {
     public class CharScriptEzreal : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [0, 1, 3]; // Q -> W -> R; E (Arcane Shift) omitted from offense
+        public override int[]? BotSkillOrder => [0, 2, 1];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

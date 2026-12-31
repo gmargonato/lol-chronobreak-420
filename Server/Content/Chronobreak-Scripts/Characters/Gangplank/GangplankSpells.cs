@@ -516,6 +516,13 @@ namespace CharScripts
 {
     public class CharScriptGangplank : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [0, 2, 3];    // Q -> E -> R (W scurvy handled defensively)
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.32f;
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.Scurvy(), 1, 1, 25000f, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);

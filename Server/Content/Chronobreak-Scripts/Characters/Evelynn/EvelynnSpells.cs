@@ -93,8 +93,25 @@ namespace Spells
     // Q — Hate Spike. Fires the line missile on extra slot 3.
     public class EvelynnQ : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float bonusAd = Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
+            return data.Effect1Amount[rank]
+                + GetFlatMagicDamageMod(owner) * (data.Effect2Amount[rank] / 100f)
+                + bonusAd * (data.Effect3Amount[rank] / 100f);
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override float BotRange => 500f;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target == owner) return false;
+            return System.Numerics.Vector2.Distance(owner.Position, target.Position) <= 500f;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -174,6 +191,22 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (HasBuffOfType(owner, BuffType.SLOW)) return true;
+            if (target == owner)
+            {
+                float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+                return myHp < 0.45f;
+            }
+            if (target is Champion c)
+            {
+                float dist = System.Numerics.Vector2.Distance(owner.Position, c.Position);
+                return dist > 250f && dist <= 900f;
+            }
+            return false;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -192,6 +225,15 @@ namespace Spells
     // E — Ravage. Two on-hit strikes, then the attack-speed buff.
     public class EvelynnE : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float bonusAd = Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
+            // Two slashes: total Effect1 + 1.0 bonus AD + 1.0 AP.
+            return data.Effect1Amount[rank] + bonusAd + GetFlatMagicDamageMod(owner);
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -258,8 +300,40 @@ namespace Spells
     // so the area effect runs from their SelfExecute rather than from a missile hit.
     public class EvelynnR : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            var data = spell.Data;
+            float percent = data.Effect1Amount[rank] / 100f + GetFlatMagicDamageMod(owner) * data.Coefficient / 100f;
+            float curHp = target?.Stats != null ? target.Stats.CurrentHealth : 0f;
+            float damage = curHp * percent;
+            if (target != null && target.Team == TeamId.TEAM_NEUTRAL)
+            {
+                damage = Math.Min(damage, 1000f);
+            }
+            return damage;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 650f, Radius: 250f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 0.25f);
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c || c == owner) return false;
+            if (System.Numerics.Vector2.Distance(owner.Position, c.Position) > 650f) return false;
+            int hitCount = 0;
+            foreach (var enemy in GetUnitsInArea(owner, c.Position3D, 300f, EvelynnKit.EnemyChampions, default, true))
+            {
+                if (enemy is Champion && !enemy.Stats.IsDead) hitCount++;
+            }
+            if (hitCount >= 2) return true;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.55f || targetHp >= 0.50f) return true;
+            return null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -640,6 +714,13 @@ namespace CharScripts
 {
     public class CharScriptEvelynn : CharScript
     {
+        public override string? BotCombatStyle => "Assassin";
+        public override int[]? BotOffenseOrder => [3, 2, 0];    // R -> E -> Q; exclude W
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.15f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.35f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

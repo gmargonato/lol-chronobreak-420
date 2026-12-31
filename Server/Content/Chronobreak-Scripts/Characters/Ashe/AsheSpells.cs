@@ -564,6 +564,13 @@ namespace CharScripts
 {
     public class CharScriptAshe : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [1, 3, 0]; // W -> R -> Q; E (Hawkshot) omitted from offense
+        public override int[]? BotSkillOrder => [1, 0, 2];   // Max W -> Q -> E
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             charVars.CritPerSecond = 100f;

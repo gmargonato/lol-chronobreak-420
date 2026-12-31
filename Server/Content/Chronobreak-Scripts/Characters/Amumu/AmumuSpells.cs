@@ -430,6 +430,13 @@ namespace CharScripts
 {
     public class CharScriptAmumu : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [0, 3, 2, 1]; // Q -> R -> E -> W
+        public override int[]? BotSkillOrder => [2, 0, 1];      // Max E -> Q -> W
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.26f;
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.CursedTouchMarker(), 1, 1, 25000f, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);

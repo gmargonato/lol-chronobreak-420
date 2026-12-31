@@ -161,4 +161,9 @@ public interface IBotChampionGuide
     int BotSpikeLevel => 0;
     /// <summary>HP ratio below which the bot looks to disengage (&lt; 0 uses default).</summary>
     float BotEscapeHealth => -1f;
+    /// <summary>
+    /// Optional nearby position the champion wants to step toward between attacks (e.g., Draven axe landing spot,
+    /// Olaf axe pickup, Heimerdinger turret zone). GenericBot ignores it when fleeing/recalling or if unsafe/under turret.
+    /// </summary>
+    Vector2? BotDesiredStep(AttackableUnit? target) => null;
 }

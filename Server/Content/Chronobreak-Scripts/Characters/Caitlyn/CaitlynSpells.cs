@@ -687,6 +687,13 @@ namespace CharScripts
 {
     public class CharScriptCaitlyn : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [0, 1, 3]; // Q -> W -> R; E (90 Caliber Net) omitted from offense
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

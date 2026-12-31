@@ -13,6 +13,35 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+        public override float BotRange => 500f;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            int enemiesInRange = 0;
+            AttackableUnit singleEnemy = null;
+            foreach (var u in GetUnitsInArea(owner, owner.Position3D, 500f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (!u.Stats.IsDead)
+                {
+                    enemiesInRange++;
+                    singleEnemy = u;
+                }
+            }
+            if (enemiesInRange == 0) return false;
+            if (enemiesInRange >= 2) return true;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.25f) return false;
+            float enemyHp = singleEnemy != null && singleEnemy.Stats.HealthPoints.Total > 0
+                ? singleEnemy.Stats.CurrentHealth / singleEnemy.Stats.HealthPoints.Total
+                : 1f;
+            if (enemyHp <= 0.65f) return null;
+            foreach (var ally in GetUnitsInArea(owner, owner.Position3D, 800f, SpellDataFlags.AffectFriends | SpellDataFlags.AffectHeroes | SpellDataFlags.NotAffectSelf, default, true))
+            {
+                if (!ally.Stats.IsDead) return null;
+            }
+            return false;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -97,6 +126,23 @@ namespace Spells
     // Recast of Absolute Zero (Nunu.ini ExtraSpell1=AbsoluteZero2): cancels channel early to detonate immediately.
     public class AbsoluteZero2 : SpellScript
     {
+        public override bool? BotWantsRecast(AttackableUnit target)
+        {
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            var buffStacks = owner.GetBuffsWithName(nameof(Buffs.AbsoluteZero));
+            float elapsed = buffStacks is { Count: > 0 } ? buffStacks[0].TimeElapsed : 0f;
+            float closestInZone = float.MaxValue;
+            foreach (var u in GetUnitsInArea(owner, owner.Position3D, 650f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (u.Stats.IsDead) continue;
+                float d = System.Numerics.Vector2.Distance(owner.Position, u.Position);
+                if (d < closestInZone) closestInZone = d;
+            }
+            if (closestInZone == float.MaxValue) return false;
+            if (myHp < 0.18f) return true;
+            return elapsed >= 0.75f && closestInZone >= 560f;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             DoesntBreakShields = true,

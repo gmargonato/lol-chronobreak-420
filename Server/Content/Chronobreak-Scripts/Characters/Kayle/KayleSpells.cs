@@ -339,6 +339,13 @@ namespace CharScripts
 {
     public class CharScriptKayle : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [0, 2];       // Q -> E; exclude W/R
+        public override int[]? BotSkillOrder => [2, 0, 1];      // Max E -> Q -> W
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.32f;
+
         private static readonly int[] SelfOnlySlots = { 1, 3 };
 
         // W and R only ever target Kayle: the key casts at once. Checked every update so it holds from the first rank.

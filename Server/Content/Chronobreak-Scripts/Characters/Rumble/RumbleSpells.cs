@@ -734,6 +734,12 @@ namespace CharScripts
 {
     public class CharScriptRumble : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [3, 2, 0]; // R -> E -> Q; W (Scrap Shield) omitted from offense
+        public override int[]? BotSkillOrder => [0, 2, 1];
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.36f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

@@ -17,6 +17,24 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
+        public override bool? BotHelpsAllies => true;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target.Team != owner.Team || target is not Champion) return false;
+            if (HasBuff(target, nameof(Buffs.BloodBoil))) return false;
+            if (owner.Stats.ManaPoints.Total > 0 && owner.Stats.CurrentMana < owner.Stats.ManaPoints.Total * 0.25f)
+            {
+                return false;
+            }
+            foreach (var u in GetUnitsInArea(owner, target.Position3D, 1000f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (!u.Stats.IsDead) return true;
+            }
+            return false;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

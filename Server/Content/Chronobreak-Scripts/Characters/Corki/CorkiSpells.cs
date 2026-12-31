@@ -730,6 +730,13 @@ namespace CharScripts
 {
     public class CharScriptCorki : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [0, 3, 2]; // Q -> R -> E; W (Valkyrie) omitted from offense
+        public override int[]? BotSkillOrder => [0, 2, 1];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

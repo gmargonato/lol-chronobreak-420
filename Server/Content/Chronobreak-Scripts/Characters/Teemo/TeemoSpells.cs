@@ -514,6 +514,13 @@ namespace CharScripts
 {
     public class CharScriptTeemo : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [0, 3]; // Q -> R; W (Move Quick) and passive E omitted from offense
+        public override int[]? BotSkillOrder => [2, 0, 1];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         private Vector2 lastPosition;
         private float stillSince;
 

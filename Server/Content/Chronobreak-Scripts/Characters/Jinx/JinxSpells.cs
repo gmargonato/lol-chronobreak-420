@@ -64,8 +64,8 @@ namespace Spells
             mine.IsImmovable = true;
             SetTargetable(mine, false);
             SetInvulnerable(mine, true);
-            AddBuff(jinx, mine, new Buffs.JinxEMine(), 1, 1, 5.75f,
-                BuffAddType.REPLACE_EXISTING, BuffType.INTERNAL, 0, true, false, false);
+            AddBuff(jinx, mine, new Buffs.JinxEMine(), 1, 1, 5f,
+                BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
         }
 
         public static void Kill(AttackableUnit unit, ObjAIBase killer)
@@ -179,6 +179,8 @@ namespace Spells
             Vector3 pos = GetCastSpellTargetPos(spell);
             int rank = System.Math.Clamp(level, 1, 5);
             SpellCast(owner, default, pos, pos, 6, SpellSlotType.ExtraSlots, rank, true, false, false, false, false, false);
+            string anim = HasBuff(owner, nameof(Buffs.JinxQ)) ? "R_spell2" : "Spell2";
+            owner.PlayAnimation(anim, 1f, flags: AnimationFlags.Override);
             // Zap's warning line, for as long as the wind-up. The client hears nothing of the missile's own cast time.
             SpellEffectCreate(out _, out _, "Jinx_W_Beam.troy", default, TeamId.TEAM_UNKNOWN, 0, FXFlags.GivenDirection,
                 TeamId.TEAM_UNKNOWN, default, owner, false, default, default, owner.Position3D, default, default, pos,
@@ -261,6 +263,9 @@ namespace Spells
             Vector2 side = new Vector2(-aim.Y, aim.X);
             Vector2 origin = center.ToVector2();
             int rank = System.Math.Clamp(level, 1, 5);
+            SpellEffectCreate(out _, out _, "Jinx_E_Sound.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, owner, false, owner, default, default, owner, default, default,
+                true, false, false, false, false);
             foreach (float offset in new[] { -200f, 0f, 200f })
             {
                 Vector3 pos = (origin + side * offset).ToVector3(center.Y);
@@ -281,7 +286,7 @@ namespace Spells
                 JinxKit.Mines[dummy.NetId] = spot;
                 // Fired without casting: as three casts in one frame, each would cancel the one before.
                 SpellCast(owner, dummy, pos, pos, 4, SpellSlotType.ExtraSlots, rank, true, true, false, false, false, false);
-                CreateTimer(1.25f, () => JinxKit.FinishMine(owner, spot), false);
+                CreateTimer(0.55f, () => JinxKit.FinishMine(owner, spot), false);
             }
         }
     }
@@ -571,12 +576,29 @@ namespace Buffs
     {
         bool _triggered;
         bool _armed;
+        EffectEmitter _idleFx;
+        EffectEmitter _idleEnemyFx;
+        EffectEmitter _readyFx;
+        EffectEmitter _readyEnemyFx;
 
         public override BuffScriptMetadataUnmutable MetaData { get; } = new()
         {
             BuffName = "JinxEMine",
             BuffTextureName = "Caitlyn_YordleSnapTrap.dds",
+            AutoBuffActivateEffect = new[] { "Jinx_E_Mine_Set.troy" },
         };
+
+        public override void OnActivate()
+        {
+            if (owner is not AttackableUnit mine || attacker is not ObjAIBase jinx)
+            {
+                return;
+            }
+            SpellEffectCreate(out _idleFx, out _idleEnemyFx,
+                "Jinx_E_Mine_Idle_Green.troy", "Jinx_E_Mine_Idle_Red.troy",
+                jinx.Team, 0, 0, TeamId.TEAM_UNKNOWN, default, default, false,
+                mine, default, default, mine, default, default, false, false, false, false, false);
+        }
 
         public override void OnUpdateActions()
         {
@@ -584,11 +606,18 @@ namespace Buffs
             {
                 return;
             }
-            if (lifeTime < 0.75f)
+            if (lifeTime < 0.7f)
             {
                 return;
             }
-            _armed = true;
+            if (!_armed)
+            {
+                _armed = true;
+                SpellEffectCreate(out _readyFx, out _readyEnemyFx,
+                    "Jinx_E_Mine_Ready_Green.troy", "Jinx_E_Mine_Ready_Red.troy",
+                    jinx.Team, 0, 0, TeamId.TEAM_UNKNOWN, default, default, false,
+                    mine, default, default, mine, default, default, false, false, false, false, false);
+            }
             foreach (AttackableUnit unit in GetUnitsInArea(mine, mine.Position3D, 115f, Spells.JinxKit.EnemyChamps).ToList())
             {
                 if (unit is not Champion || IsDead(unit))
@@ -606,6 +635,7 @@ namespace Buffs
 
         public override void OnDeactivate(bool expired)
         {
+            ClearMineEffects();
             if (_triggered || !_armed || owner is not AttackableUnit mine || attacker is not ObjAIBase jinx)
             {
                 return;
@@ -615,18 +645,28 @@ namespace Buffs
             DamageAround(jinx, mine.Position3D, 125f, false);
         }
 
+        void ClearMineEffects()
+        {
+            if (_idleFx != null) { SpellEffectRemove(_idleFx); _idleFx = null; }
+            if (_idleEnemyFx != null) { SpellEffectRemove(_idleEnemyFx); _idleEnemyFx = null; }
+            if (_readyFx != null) { SpellEffectRemove(_readyFx); _readyFx = null; }
+            if (_readyEnemyFx != null) { SpellEffectRemove(_readyEnemyFx); _readyEnemyFx = null; }
+        }
+
         // The mine has no death clip and would stay in sight while the client fades it: hide it, then kill it once the
-        // client knows. Jinx_E_Fire is the only one of her mine effects with a sound.
+        // client knows.
         void Explode(ObjAIBase jinx, AttackableUnit mine)
         {
+            ClearMineEffects();
             Vector3 pos = mine.Position3D;
             SpellEffectCreate(out _, out _, "Jinx_E_Mine_Explosion.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
                 TeamId.TEAM_UNKNOWN, default, jinx, false, default, default, pos, default, default, pos, true, false, false, false, false);
-            SpellEffectCreate(out EffectEmitter fire, out _, "Jinx_E_Fire.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                TeamId.TEAM_UNKNOWN, default, jinx, false, default, default, pos, default, default, pos, false, false, false, false, false);
+            SpellEffectCreate(out _, out _, "Jinx_E_Mine_Trigger.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, jinx, false, default, default, pos, default, default, pos, true, false, false, false, false);
+            SpellEffectCreate(out _, out _, "Jinx_E_Mine_Trigger_Sound.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
+                TeamId.TEAM_UNKNOWN, default, jinx, false, default, default, pos, default, default, pos, true, false, false, false, false);
             SetNoRender(mine, true);
             CreateTimer(0.1f, () => Spells.JinxKit.Kill(mine, jinx), false);
-            CreateTimer(1.5f, () => SpellEffectRemove(fire), false);
         }
 
         void Trigger(ObjAIBase jinx, AttackableUnit victim)
@@ -712,6 +752,7 @@ namespace Buffs
         {
             BuffName = "JinxEMineSnare",
             BuffTextureName = "Caitlyn_YordleSnapTrap.dds",
+            AutoBuffActivateEffect = new[] { "Jinx_E_Mine_Debuff.troy" },
             PopupMessage = new[] { "game_floatingtext_Snared" },
         };
 
@@ -737,7 +778,7 @@ namespace Buffs
         {
             BuffName = "JinxEFireBurn",
             BuffTextureName = "Jinx_E.dds",
-            AutoBuffActivateEffect = new[] { "Jinx_E_Mine_Explosion.troy" },
+            AutoBuffActivateEffect = new[] { "Jinx_E_Fire_Tar.troy" },
             AutoBuffActivateAttachBoneName = new[] { "root" },
         };
     }
@@ -808,6 +849,13 @@ namespace CharScripts
 {
     public class CharScriptJinx : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [1, 2, 0, 3];
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.40f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);
@@ -817,25 +865,6 @@ namespace CharScripts
                 AddBuff(owner, owner, new Buffs.JinxQIcon(), 1, 1, 25000f,
                     BuffAddType.RENEW_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);
             }
-        }
-
-        // The minigun's attack is one missile in the data; the burst is an effect of its own, one per distance.
-        public override void OnLaunchMissile(SpellMissile missile)
-        {
-            if (!missile.SpellOrigin.IsAutoAttack || missile.TargetUnit == null || HasBuff(owner, nameof(Buffs.JinxQ)))
-            {
-                return;
-            }
-            string reach = Vector2.Distance(owner.Position, missile.TargetUnit.Position) switch
-            {
-                < 150f => "PointBlank",
-                < 275f => "Short",
-                < 400f => "Medium",
-                _ => "Long"
-            };
-            string crit = owner.IsNextAutoCrit ? "Crit_" : "";
-            SpellEffectCreate(out _, out _, $"Jinx_Q_Minigun_{crit}Cas_{reach}.troy", default, TeamId.TEAM_UNKNOWN, 0, 0,
-                TeamId.TEAM_UNKNOWN, default, owner, false, owner, "Cstm_Buffbone_Minigun", default, owner, default, default, true, false, false, false, false);
         }
 
         // Death ends the rockets without a toggle: she comes back with a working minigun.

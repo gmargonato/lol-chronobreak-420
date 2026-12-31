@@ -74,6 +74,48 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is LaneMinion || target == owner) return false;
+            if (target is not Champion c) return null;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            Vector3 poppyPos = GetUnitPosition(owner);
+            Vector3 targetPos = GetUnitPosition(c);
+            Vector3 dir = targetPos - poppyPos;
+            dir.Y = 0;
+            dir = dir.LengthSquared() > 0.001f ? Vector3.Normalize(dir) : Vector3.UnitZ;
+            bool willWallStun = false;
+            Vector3 endPos = targetPos;
+            for (float d = 30f; d <= 300f; d += 30f)
+            {
+                Vector3 sample = targetPos + dir * d;
+                sample.Y = targetPos.Y;
+                if (!IsPathable(sample))
+                {
+                    willWallStun = true;
+                    break;
+                }
+                endPos = sample;
+            }
+            bool immune = GetBuffCountFromCaster(owner, owner, nameof(Buffs.PoppyDiplomaticImmunity)) > 0;
+            if (!immune)
+            {
+                Vector2 end2D = new(endPos.X, endPos.Z);
+                foreach (var obj in GetUnitsInArea(owner, endPos, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+                {
+                    if (obj is BaseTurret t && !t.Stats.IsDead
+                        && Vector2.Distance(t.Position, end2D) <= t.GetTotalAttackRange() + 80f)
+                    {
+                        if (myHp < 0.65f || targetHp > 0.30f) return false;
+                    }
+                }
+            }
+            if (willWallStun) return true;
+            if (myHp < 0.30f && targetHp > 0.20f) return false;
+            return null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -108,6 +150,23 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c || c == owner) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            int nearbyEnemies = 0;
+            foreach (var enemy in GetUnitsInArea(owner, owner.Position3D, 900f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (enemy is Champion && !enemy.Stats.IsDead) nearbyEnemies++;
+            }
+            if (nearbyEnemies >= 2)
+            {
+                return (myHp < 0.65f || targetHp < 0.65f) ? true : null;
+            }
+            return (targetHp < 0.60f || myHp < 0.45f) ? true : false;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -574,6 +633,13 @@ namespace CharScripts
 {
     public class CharScriptPoppy : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 0, 1, 3]; // E -> Q -> W -> R
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.PoppyValiantFighter(), 1, 1, 25000f,

@@ -31,6 +31,34 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
+        public override float BotRange => 525f;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target == owner) return false;
+            if (DistanceBetweenObjects(owner, target) > 525f) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            foreach (var obj in GetUnitsInArea(owner, owner.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && System.Numerics.Vector2.Distance(t.Position, owner.Position) <= t.GetTotalAttackRange() + 50f
+                    && myHp < 0.65f)
+                {
+                    return false;
+                }
+            }
+            if (myHp < 0.30f)
+            {
+                int enemiesClose = 0;
+                foreach (var u in GetUnitsInArea(owner, owner.Position3D, 550f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+                {
+                    if (!u.Stats.IsDead) enemiesClose++;
+                }
+                if (enemiesClose >= 2) return false;
+            }
+            return null;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -205,6 +233,33 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 800f, Radius: 400f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 1.5f);
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.35f) return false;
+            float dist = System.Numerics.Vector2.Distance(owner.Position, c.Position);
+            if (dist > 1050f) return false;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && System.Numerics.Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.70f || targetHp > 0.35f) return false;
+                }
+            }
+            int cluster = 0;
+            foreach (var u in GetUnitsInArea(owner, c.Position3D, 450f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (!u.Stats.IsDead) cluster++;
+            }
+            return cluster >= 2 || targetHp <= 0.65f ? null : false;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             ChannelDuration = 1.5f,
@@ -351,6 +406,13 @@ namespace CharScripts
 {
     public class CharScriptFiddleSticks : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [3, 0, 2, 1];
+        public override int[]? BotSkillOrder => [1, 0, 2];
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.36f;
+
         private float nextPulse;
 
         public override void OnActivate()

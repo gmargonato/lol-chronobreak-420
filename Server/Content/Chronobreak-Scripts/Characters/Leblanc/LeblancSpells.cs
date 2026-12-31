@@ -134,6 +134,82 @@ namespace Spells
             float[] cds = { 40f, 40f, 32f, 24f };
             return Math.Max(1f, cds[rRank] * (1f + GetPercentCooldownMod(leblanc)));
         }
+
+        internal static bool WantsReturn(ObjAIBase lb, bool isMimic, AttackableUnit? target)
+        {
+            var dict = isMimic ? RWReturnPos : WReturnPos;
+            if (!dict.TryGetValue(lb.NetId, out Vector3 pad))
+            {
+                return false;
+            }
+            // Don't cancel Distortion mid-dash before the landing blast lands.
+            if (GetBuffCountFromCaster(lb, lb, nameof(Buffs.LeblancSlideMove)) > 0)
+            {
+                return false;
+            }
+
+            Vector2 lbPos = lb.Position;
+            Vector2 padPos = pad.ToVector2();
+            float hp = GetHealthPercent(lb);
+
+            int enemiesNearMe = 0;
+            int enemiesInMelee = 0;
+            float closestToMe = float.MaxValue;
+            foreach (var u in GetUnitsInArea(lb, lb.Position3D, 450f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (u.Stats.IsDead) continue;
+                enemiesNearMe++;
+                float d = Vector2.Distance(lbPos, u.Position);
+                if (d < closestToMe) closestToMe = d;
+                if (d <= 325f) enemiesInMelee++;
+            }
+
+            int enemiesNearPad = 0;
+            float closestToPad = float.MaxValue;
+            foreach (var u in GetUnitsInArea(lb, pad, 450f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (u.Stats.IsDead) continue;
+                enemiesNearPad++;
+                float d = Vector2.Distance(padPos, u.Position);
+                if (d < closestToPad) closestToPad = d;
+            }
+
+            bool underEnemyTurret = false;
+            foreach (var t in GetUnitsInArea(lb, lb.Position3D, 800f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (!t.Stats.IsDead) { underEnemyTurret = true; break; }
+            }
+            bool padUnderTurret = false;
+            foreach (var t in GetUnitsInArea(lb, pad, 800f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (!t.Stats.IsDead) { padUnderTurret = true; break; }
+            }
+
+            bool padSafer = !padUnderTurret
+                && (enemiesNearPad < enemiesNearMe || (enemiesNearPad == enemiesNearMe && closestToPad > closestToMe + 120f));
+
+            if (hp < 0.40f && padSafer)
+            {
+                return true;
+            }
+            if (underEnemyTurret && !padUnderTurret)
+            {
+                return true;
+            }
+            if (enemiesNearMe >= 2 && padSafer)
+            {
+                return true;
+            }
+
+            bool qOnCd = lb.Spells.Q.Level == 0 || lb.Spells.Q.CurrentCooldown > 0.25f;
+            bool eOnCd = lb.Spells.E.Level == 0 || lb.Spells.E.CurrentCooldown > 0.25f;
+            if (qOnCd && eOnCd && enemiesInMelee > 0 && padSafer)
+            {
+                return true;
+            }
+
+            return false;
+        }
     }
 
     // Passive spell slot placeholder (Mirror Image handled in CharScriptLeblanc).
@@ -145,6 +221,13 @@ namespace Spells
     // Q — Sigil of Malice: Deals magic damage and marks target for 3.5s.
     public class LeblancChaosOrb : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            return data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -179,6 +262,13 @@ namespace Spells
     // W — Distortion: Dashes up to 600 units, deals AoE magic damage, allows recast within 4s to return.
     public class LeblancSlide : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            return data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
@@ -235,6 +325,11 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
+        public override bool? BotWantsRecast(AttackableUnit? target) =>
+            LeblancKit.WantsReturn(owner, false, target);
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            BotWantsRecast(target == owner ? null : target);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -258,6 +353,13 @@ namespace Spells
     // E — Ethereal Chains: Line missile that tethers, slows by 25%, and roots + deals 2nd damage after 1.5s.
     public class LeblancSoulShackle : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            return data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
@@ -304,6 +406,11 @@ namespace Spells
     // R — Mimic: Base slot before a basic ability is cast; dynamically swapped to ChaosOrbM / SlideM / SoulShackleM.
     public class LeblancMimic : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target) =>
+            LeblancKit.LastMimicSpell.TryGetValue(owner.NetId, out string mimic) && mimic == nameof(LeblancSlideM)
+                ? LeblancKit.GetMimicW(owner)
+                : LeblancKit.GetMimicQE(owner);
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -326,6 +433,8 @@ namespace Spells
     // ExtraSpell1 — Mimic: Sigil of Malice (100/200/300 + 0.65 AP per instance).
     public class LeblancChaosOrbM : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target) => LeblancKit.GetMimicQE(owner);
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -350,6 +459,8 @@ namespace Spells
     // ExtraSpell2 — Mimic: Distortion (150/300/450 + 0.975 AP, swaps R to LeblancSlideReturnM for 4s).
     public class LeblancSlideM : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target) => LeblancKit.GetMimicW(owner);
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -396,6 +507,13 @@ namespace Spells
     // R Recast — Mimic: Distortion Return.
     public class LeblancSlideReturnM : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
+        public override bool? BotWantsRecast(AttackableUnit? target) =>
+            LeblancKit.WantsReturn(owner, true, target);
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            BotWantsRecast(target == owner ? null : target);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -419,6 +537,8 @@ namespace Spells
     // ExtraSpell3 — Mimic: Ethereal Chains (100/200/300 + 0.65 AP per instance, 1.5s root).
     public class LeblancSoulShackleM : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target) => LeblancKit.GetMimicQE(owner);
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -772,6 +892,13 @@ namespace CharScripts
 {
     public class CharScriptLeblanc : CharScript
     {
+        public override string? BotCombatStyle => "Assassin";
+        public override int[]? BotOffenseOrder => [0, 1, 2, 3]; // Q -> W -> E -> R
+        public override int[]? BotSkillOrder => [1, 0, 2];      // Max W -> Q -> E
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

@@ -12,6 +12,24 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target.Team == owner.Team) return false;
+            if (target is not Champion c) return target is LaneMinion ? false : null;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.25f && targetHp > 0.25f) return false;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && System.Numerics.Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.65f || targetHp > 0.30f) return false;
+                }
+            }
+            return null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             // Jax still leaps at a spell-shielded target: the shield is broken when he lands.
@@ -71,6 +89,31 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            bool active = SpellBuffCount(owner, nameof(Buffs.JaxCounterStrike), owner) > 0;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (active)
+            {
+                if (target == owner || target is not Champion c) return false;
+                float dist = System.Numerics.Vector2.Distance(owner.Position, c.Position);
+                float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+                return dist <= 360f && (dist >= 240f || targetHp <= 0.35f);
+            }
+            if (target == owner)
+            {
+                if (myHp < 0.55f) return true;
+                foreach (var obj in GetUnitsInArea(owner, owner.Position3D, 450f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+                {
+                    if (obj is Champion && !obj.Stats.IsDead) return true;
+                }
+                return false;
+            }
+            if (target is Champion enemy)
+                return System.Numerics.Vector2.Distance(owner.Position, enemy.Position) <= 450f;
+            return target is LaneMinion ? false : null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -651,6 +694,13 @@ namespace CharScripts
 {
     public class CharScriptJax : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 0, 1, 3]; // E -> Q -> W -> R
+        public override int[]? BotSkillOrder => [1, 0, 2];      // Max W -> Q -> E
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

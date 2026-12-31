@@ -586,6 +586,12 @@ namespace CharScripts
 {
     public class CharScriptKennen : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [3, 0, 1, 2];
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.36f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

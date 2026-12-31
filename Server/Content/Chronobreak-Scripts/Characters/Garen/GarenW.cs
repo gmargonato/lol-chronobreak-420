@@ -22,6 +22,29 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (target == owner)
+            {
+                if (myHp < 0.45f) return true;
+                if (myHp < 0.70f)
+                {
+                    foreach (var enemy in Chronobreak.GameServer.Scripting.CSharp.Converted.Functions_CS.GetUnitsInArea(
+                        owner, owner.Position3D, 700f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes))
+                    {
+                        if (enemy is Champion && !enemy.Stats.IsDead) return true;
+                    }
+                }
+                return false;
+            }
+            if (target is Champion c)
+            {
+                return myHp < 0.75f && System.Numerics.Vector2.Distance(owner.Position, c.Position) <= 450f;
+            }
+            return false;
+        }
         private const float ActiveTenacity = 0.30f;
 
         public override SpellScriptMetadata MetaData { get; } = new()

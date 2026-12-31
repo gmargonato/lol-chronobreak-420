@@ -544,6 +544,12 @@ namespace CharScripts
 {
     public class CharScriptShen : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [2, 0, 1];    // E -> Q -> W; exclude R
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override int BotSpikeLevel => 3;
+        public override float BotEscapeHealth => 0.28f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

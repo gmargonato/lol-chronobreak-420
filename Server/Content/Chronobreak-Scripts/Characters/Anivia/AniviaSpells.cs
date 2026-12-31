@@ -74,11 +74,18 @@ namespace Spells
         // Bots: the missile's own wind-up.
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.25f);
 
-        // Bots: shatter the orb only as it passes the target.
+        // Bots: shatter the orb the exact tick an enemy champion enters the stun blast radius (and hold while traveling).
+        public override bool? BotWantsRecast(AttackableUnit? target)
+        {
+            if (!HasBuff(owner, nameof(Buffs.FlashFrost))) return null;
+            if (Buffs.FlashFrost.OrbNearAnyEnemyChampion(owner)) return true;
+            return target is not null and not Champion && Buffs.FlashFrost.OrbNear(owner, target);
+        }
+
         public override bool? BotWantsCast(AttackableUnit target)
         {
             if (!HasBuff(owner, nameof(Buffs.FlashFrost))) return null;
-            return Buffs.FlashFrost.OrbNear(owner, target);
+            return BotWantsRecast(target);
         }
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -509,6 +516,25 @@ namespace Buffs
         public static bool OrbNear(ObjAIBase anivia, AttackableUnit unit) =>
             Orbs.TryGetValue(anivia, out var orb) && orb.missileAlive && orb.flashMissileId != null
             && Vector2.Distance(orb.flashMissileId.Position, unit.Position) <= 170f + unit.CollisionRadius;
+
+        /// <summary>Whether any living enemy champion is inside the 210u manual-detonation stun radius right now.</summary>
+        internal static bool OrbNearAnyEnemyChampion(ObjAIBase anivia)
+        {
+            if (!Orbs.TryGetValue(anivia, out var orb) || !orb.missileAlive || orb.flashMissileId == null)
+            {
+                return false;
+            }
+            Vector3 orbPos = GetMissilePosFromID(orb.flashMissileId);
+            foreach (var unit in GetUnitsInArea(anivia, orbPos, 195f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (!IsDead(unit))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AttackableUnit, FlashFrost> Orbs = new();
 
         static FlashFrost()
@@ -856,6 +882,13 @@ namespace CharScripts
 {
     public class CharScriptAnivia : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [0, 3, 2, 1];
+        public override int[]? BotSkillOrder => [2, 0, 1];
+        public override float BotManaReserve => 0.24f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.36f;
+
         private float eggKilledTime = float.MinValue;
 
         public override void OnActivate()

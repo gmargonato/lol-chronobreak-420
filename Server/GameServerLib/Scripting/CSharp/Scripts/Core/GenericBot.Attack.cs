@@ -394,6 +394,14 @@ public partial class GenericBot
                     return AttackUnit(target);
                 }
             }
+            if (bot._mode is not (Mode.Retreat or Mode.Recall)
+                && SafeDesiredStep(bot.Owner, target) is { } desired
+                && Vector2.Distance(bot.Owner.Position, desired) <= 750f
+                && !bot.InEnemyTurretRange(desired, 50)
+                && Game.Map.NavigationGrid.IsWalkable(desired, bot.Owner.PathfindingRadius))
+            {
+                movePos = desired;
+            }
             if (movePos is { } pos)
             {
                 if (Vector2.Distance(bot.Owner.Position, pos) < 30f)

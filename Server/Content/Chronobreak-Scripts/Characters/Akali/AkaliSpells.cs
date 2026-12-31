@@ -33,6 +33,16 @@ namespace Spells
     // Q — Mark of the Assassin. The spell data already launches the missile.
     public class AkaliMota : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float ap = GetFlatMagicDamageMod(owner);
+            float hitDamage = data.Effect5Amount[rank] + ap * data.Coefficient;
+            float markDamage = data.Effect1Amount[rank] + ap * data.Coefficient2;
+            return hitDamage + markDamage;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -61,6 +71,28 @@ namespace Spells
     {
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
+
+        public override System.Numerics.Vector2? BotAim(AttackableUnit target) => owner.Position;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.AkaliSmokeBomb)) > 0)
+            {
+                return false;
+            }
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            int nearbyEnemies = 0;
+            foreach (var u in GetUnitsInArea(owner, owner.Position3D, 600f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (!u.Stats.IsDead) nearbyEnemies++;
+            }
+            if (target == owner)
+            {
+                return nearbyEnemies > 0 && (myHp < 0.60f || nearbyEnemies >= 2);
+            }
+            return target is Champion && nearbyEnemies > 0 && (myHp < 0.50f || nearbyEnemies >= 2);
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,
@@ -83,6 +115,21 @@ namespace Spells
     // E — Crescent Slash. SelfAOE already selects units, so this must not search again.
     public class AkaliShadowSwipe : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float ap = GetFlatMagicDamageMod(owner);
+            float damage = data.Effect1Amount[rank] + GetTotalAttackDamage(owner) * (data.Effect3Amount[rank] / 100f) + ap * data.Coefficient;
+            if (target != null && owner.Spells.Q.Level > 0 && GetBuffCountFromCaster(target, owner, nameof(Buffs.AkaliMota)) > 0)
+            {
+                var mark = owner.Spells.Q.Data;
+                int markRank = Math.Clamp(owner.Spells.Q.Level, 1, 5);
+                damage += mark.Effect1Amount[markRank] + ap * mark.Coefficient2;
+            }
+            return damage;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -121,8 +168,34 @@ namespace Spells
     // R — Shadow Dance (3 charges via engine ammo system; starts at 2 when first learned).
     public class AkaliShadowDance : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            float perCast = spell.Data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+            int charges = Math.Clamp(spell.CurrentAmmo, 1, 3);
+            return perCast * charges;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.25f && targetHp > 0.25f) return false;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && System.Numerics.Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.65f || targetHp > 0.30f) return false;
+                }
+            }
+            return null;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -538,6 +611,12 @@ namespace CharScripts
 {
     public class CharScriptAkali : CharScript
     {
+        public override string? BotCombatStyle => "Assassin";
+        public override int[]? BotOffenseOrder => [0, 3, 2];    // Q -> R -> E; exclude W
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.35f;
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.AkaliTwinDisciplines(), 1, 1, 25000, BuffAddType.REPLACE_EXISTING, BuffType.COMBAT_ENCHANCER, 0, true, false, false);

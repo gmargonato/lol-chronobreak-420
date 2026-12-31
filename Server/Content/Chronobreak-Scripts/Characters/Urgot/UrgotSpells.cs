@@ -589,6 +589,13 @@ namespace CharScripts
 {
     public class CharScriptUrgot : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [2, 0, 1, 3];
+        public override int[]? BotSkillOrder => [0, 2, 1];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.36f;
+
         // Which ranks of W and R the client was told about (0: the ability not learned yet).
         private int wSent = -1, rSent = -1;
 

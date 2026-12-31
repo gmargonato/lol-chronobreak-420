@@ -15,6 +15,32 @@ namespace Spells
         public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            // Never cancel Powerball early; it ends automatically on impact.
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.PowerBall)) > 0) return false;
+            if (target == owner)
+            {
+                float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+                if (myHp >= 0.40f) return false;
+                foreach (var enemy in GetUnitsInArea(owner, owner.Position3D, 900f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+                {
+                    if (enemy is Champion && !enemy.Stats.IsDead) return true;
+                }
+                return false;
+            }
+            if (target is LaneMinion) return false;
+            if (target is Champion c)
+            {
+                float dist = System.Numerics.Vector2.Distance(owner.Position, c.Position);
+                bool curled = GetBuffCountFromCaster(owner, owner, nameof(Buffs.DefensiveBallCurl)) > 0;
+                if (curled && dist < 280f) return false;
+                if (dist >= 220f && dist <= 1100f) return true;
+                return dist < 220f && !curled ? null : false;
+            }
+            return null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -51,6 +77,31 @@ namespace Spells
         public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            // Don't cancel an active Powerball before colliding with an enemy.
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.PowerBall)) > 0)
+            {
+                bool inMelee = false;
+                foreach (var enemy in GetUnitsInArea(owner, owner.Position3D, 260f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+                {
+                    if (enemy is Champion && !enemy.Stats.IsDead) { inMelee = true; break; }
+                }
+                if (!inMelee) return false;
+            }
+            if (target == owner)
+            {
+                foreach (var enemy in GetUnitsInArea(owner, owner.Position3D, 650f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+                {
+                    if (enemy is Champion && !enemy.Stats.IsDead) return true;
+                }
+                return false;
+            }
+            if (target is Champion c) return System.Numerics.Vector2.Distance(owner.Position, c.Position) <= 350f;
+            if (target is NeutralMinion) return System.Numerics.Vector2.Distance(owner.Position, target.Position) <= 300f;
+            return false;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -72,6 +123,16 @@ namespace Spells
 
     public class DefensiveBallCurlCancel : SpellScript
     {
+        public override bool BotUsesRecast => false;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is Champion c && System.Numerics.Vector2.Distance(owner.Position, c.Position) > 550f)
+            {
+                return true;
+            }
+            return false;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,
@@ -502,6 +563,13 @@ namespace CharScripts
 {
     public class CharScriptRammus : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [0, 2, 3];    // Q -> E -> R (W defensive curl handled defensively)
+        public override int[]? BotSkillOrder => [2, 1, 0];      // Max E -> W -> Q
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.25f;
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.SpikedShell(), 1, 1, 25000,

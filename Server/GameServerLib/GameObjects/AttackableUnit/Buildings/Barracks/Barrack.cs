@@ -117,32 +117,7 @@ public class Barrack : ObjBuilding
     {
         if (!IsDestroyed)
         {
-            if (InhibitorDestroyed)
-            {
-                if (InhibitorRespawnTime <= 0)
-                {
-                    ReactivateDampener();
-                }
-                else
-                {
-                    InhibitorRespawnTime -= Game.Time.DeltaTime;
-                }
-            }
-            if (SuperMinionsEnabled)
-            {
-                if (SuperMinionSpawnTime <= 0)
-                {
-                    SuperMinionsEnabled = false;
-                    if (Inhibitor.GetInhibitor(Team, Lane) is not null)
-                    {
-                        Game.Map.LevelScript.DisableSuperMinions(Team, Lane);
-                    }
-                }
-                else
-                {
-                    SuperMinionSpawnTime -= Game.Time.DeltaTime;
-                }
-            }
+            // Inhibitors do not respawn once destroyed, so super minions also stay enabled.
             if (/*bar_bSpawnEnabled.var &&*/SpawnsEnabled && BarracksEnabled)
             {
                 if (ElapsedTime >= WaveTimer)
@@ -250,14 +225,17 @@ public class Barrack : ObjBuilding
 
     internal void DisableInhibitor(float seconds)
     {
-        InhibitorRespawnTime = seconds * 1000;
+        // Inhibitors do not respawn once destroyed; keep super minions active permanently.
+        InhibitorRespawnTime = float.PositiveInfinity;
         InhibitorDestroyed = true;
-        SuperMinionSpawnTime = (seconds * 1000) - (2 * WaveSpawnInterval);
+        SuperMinionSpawnTime = float.PositiveInfinity;
         SuperMinionsEnabled = true;
 
-        //Check how this is done
         Inhibitor inhib = Inhibitor.GetInhibitor(Team, Lane);
-        inhib.RespawnTime = InhibitorRespawnTime;
+        if (inhib is not null)
+        {
+            inhib.RespawnTime = float.PositiveInfinity;
+        }
     }
 
     internal override void Sync(int userId, TeamId team, bool visible, bool forceSpawn = false)

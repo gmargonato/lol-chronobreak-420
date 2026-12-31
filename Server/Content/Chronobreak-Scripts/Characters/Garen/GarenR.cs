@@ -96,8 +96,36 @@ namespace Spells
 
     public class GarenR : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 3);
+            float flatDamage = spell.Data.Effect1Amount[rank];
+            float divisor = spell.Data.Effect2Amount[rank];
+            float missingHp = target?.Stats != null
+                ? System.Math.Max(0f, target.Stats.HealthPoints.Total - target.Stats.CurrentHealth)
+                : 0f;
+            float damage = flatDamage + (divisor > 0f ? missingHp / divisor : 0f);
+            return target != null ? damage * GarenRFx.KillMultiplier(target) : damage;
+        }
         public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
             Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c || c == owner) return false;
+            int rank = System.Math.Clamp(level, 1, 3);
+            float flatDamage = spell.Data.Effect1Amount[rank];
+            float divisor = spell.Data.Effect2Amount[rank];
+            float missingHp = System.Math.Max(0f, c.Stats.HealthPoints.Total - c.Stats.CurrentHealth);
+            float raw = (flatDamage + (divisor > 0f ? missingHp / divisor : 0f)) * GarenRFx.KillMultiplier(c);
+            float mr = c.Stats.MagicResist.Total;
+            float mult = mr >= 0f ? 100f / (100f + mr) : 2f - 100f / (100f - mr);
+            float expected = raw * mult;
+            if (c.Stats.CurrentHealth <= expected * 1.05f) return true;
+            if (c.Stats.CurrentHealth > expected * 1.6f) return false;
+            return null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
