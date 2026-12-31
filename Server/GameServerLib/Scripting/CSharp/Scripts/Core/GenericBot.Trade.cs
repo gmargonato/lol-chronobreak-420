@@ -22,9 +22,23 @@ public partial class GenericBot
     {
         internal void ProposeCombat(bool fleeing, bool clear)
         {
-            // Always visit the trade state machine to close expired trades, including when the target vanished.
-            bot._actions.Offer(new(BotAction.Combat, fleeing && clear ? 70 : 85,
-                StanceReason, LaneTarget, Rule: fleeing && !clear ? Interruption.Urgent : Interruption.Commit));
+            // Bucketed 0..1 utility desire [S3]:
+            // - Immediate Flee is Urgent; active AllIn/trade is Committed; otherwise Opportunity scaled by Aggression.
+            if (fleeing)
+            {
+                bot._actions.Offer(new(BotAction.Combat, clear ? 0.72f : 0.98f,
+                    StanceReason, LaneTarget,
+                    Rule: clear ? Interruption.Commit : Interruption.Urgent,
+                    BucketOverride: clear ? ActionBucket.Committed : ActionBucket.Urgent));
+                return;
+            }
+            bool committed = Stance == LaneStance.AllIn || _tradeStartedAt > 0;
+            float desire = Stance == LaneStance.AllIn
+                ? 0.92f
+                : Math.Clamp(0.55f + Aggression * 0.25f - Danger * 0.15f, 0.25f, 0.88f);
+            bot._actions.Offer(new(BotAction.Combat, desire, StanceReason, LaneTarget,
+                Rule: committed ? Interruption.Commit : Interruption.Flexible,
+                BucketOverride: committed ? ActionBucket.Committed : ActionBucket.Opportunity));
         }
 
         internal void OnDeath()
@@ -135,6 +149,12 @@ public partial class GenericBot
             {
                 danger += 0.25f * (visibleEnemiesNear - visibleAlliesNear);
             }
+            // Blend shared ThreatGrid danger (includes fading last-known missing enemies & nearby threats) [S5].
+            float gridDanger = bot.ThreatGrid.NetDangerAt(bot.Owner.Position);
+            if (gridDanger > 0.25f)
+            {
+                danger += Math.Clamp((gridDanger - 0.25f) * 0.28f, 0f, 0.35f);
+            }
             if (myHp < 0.4f)
             {
                 danger += (0.4f - myHp); // low health alone raises danger even with nobody visible
@@ -145,6 +165,7 @@ public partial class GenericBot
             // ---- Aggression (-1..1): the matchup and the moment, from everything we can see. ----
             float aggression = 0f;
             string reason = "even lane";
+            FightEstimate? judged = null;
 
             if (enemies.Count > 0)
             {
@@ -210,14 +231,41 @@ public partial class GenericBot
                         aggression -= 0.35f;
                     }
 
-                    // Wave state: their bigger wave crashing on us is dangerous very early (minion damage adds up).
-                    if (now < 180f && lane.WaveBalance < -1.5f)
+                    // Wave state: their bigger wave crashing on us is dangerous at low levels (minion damage adds up).
+                    if (myLevel <= 4 && lane.WaveBalance < -1.5f)
                     {
                         aggression -= 0.2f;
                     }
 
                     // Numbers near the fight (allied jungler or lane partner arriving counts for a lot).
                     aggression += 0.18f * (visibleAlliesNear - visibleEnemiesNear);
+
+                    // Ranged vs Melee matchup adaptation [S11]:
+                    // Melee into ranged plays more patiently to preserve HP; ranged into melee presses tether advantage.
+                    float rangeDiff = bot.Owner.GetTotalAttackRange() - enemy.GetTotalAttackRange();
+                    if (rangeDiff <= -200f && myLevel <= 5)
+                    {
+                        aggression -= 0.15f; // preserve HP against poke until spike
+                    }
+                    else if (rangeDiff >= 200f && myHp > 0.55f)
+                    {
+                        aggression += 0.10f; // poke/tether advantage
+                    }
+
+                    // XP-based power spike bonus (actual XP/level, never minion count) [S11].
+                    if ((myLevel == 2 && theirLevel == 1) || (myLevel == 6 && theirLevel < 6))
+                    {
+                        aggression += 0.22f;
+                    }
+                    else if ((theirLevel == 2 && myLevel == 1) || (theirLevel == 6 && myLevel < 6))
+                    {
+                        aggression -= 0.22f;
+                    }
+
+                    // The matchup above is about who should press; the fight estimate is about who dies.
+                    var fight = bot.Estimate(enemy);
+                    judged = fight;
+                    aggression = aggression * 0.45f + fight.Margin * 0.75f;
 
                     reason = $"vs {enemy.Model}: hp {myHp:P0}/{HealthRatio(enemy):P0}, lvl {myLevel}v{theirLevel}";
                     LaneTarget = PickLaneTarget(enemies);
@@ -251,20 +299,23 @@ public partial class GenericBot
                     || (visibleEnemiesNear > visibleAlliesNear && myHp < 0.78f
                         && enemies.Any(e => Vector2.Distance(e.Position, bot.Owner.Position) < e.GetTotalAttackRange() + 180f)))
                 && enemies.Any(e => Vector2.Distance(e.Position, bot.Owner.Position) < LosingFleeRange + e.GetTotalAttackRange());
+            // Standing where they can start a fight that kills us, however healthy we look.
+            bool outmatched = judged is { Die: < 5f } j && j.Margin <= (bot.InLaningPhase ? -0.45f : -0.25f)
+                && enemies.Any(e => Vector2.Distance(e.Position, bot.Owner.Position) < Math.Max(500f, e.GetTotalAttackRange()) + 250f);
 
             bool keepAllIn = Stance == LaneStance.AllIn && LaneTarget is { Stats.IsDead: false } curTarget
-                && HealthRatio(curTarget) < 0.42f && myHp >= 0.28f && myHp > HealthRatio(curTarget)
+                && KillCheck(curTarget, now, out _)
                 && Vector2.Distance(curTarget.Position, bot.Owner.Position) <= bot.Owner.GetTotalAttackRange() + bot.Style.ChaseReach + 200f
-                && visibleEnemiesNear <= visibleAlliesNear
-                && (!bot.InEnemyTurretRange(curTarget.Position, 50) || KillCheck(curTarget, now, out _));
+                ;
 
             LaneStance next;
-            if ((exposed && aggression < 0.2f) || veryLow || losing ||
+            if ((exposed && aggression < 0.2f) || veryLow || losing || outmatched ||
                 bot.Kit.Escape(myHp, enemies.Count, allies.Count, bot.UltimateReady))
             {
                 next = LaneStance.Flee;
             }
-            else if (LaneTarget is { } target && (keepAllIn || (now >= _nextAllInAllowed && KillCheck(target, now, out string killReason))))
+            // Holding a turret two short: the one we see is not alone, so only whoever comes under it.
+            else if (LaneTarget is { } target && (!bot.HoldingTurret || bot.InAllyTurretRange(target.Position, -50f)) && (keepAllIn || (now >= _nextAllInAllowed && KillCheck(target, now, out string killReason))))
             {
                 next = LaneStance.AllIn;
                 if (!keepAllIn && KillCheck(target, now, out string kr)) StanceReason = kr;
@@ -324,6 +375,14 @@ public partial class GenericBot
                     return adc;
                 }
             }
+            if (!bot.InLaningPhase || enemies.Count > 1)
+            {
+                float reach = bot.Owner.GetTotalAttackRange() + bot.Style.ChaseReach + 350f;
+                var best = enemies.Select(e => (Who: e, Score: bot.ScoreTargetUnified(e, bot.Owner.TargetUnit as Champion, reach,
+                        bot.EnemyTurretCovering(e.Position) is { } t && !bot.TurretIsTanked(t))))
+                    .Where(x => x.Score > 0f).OrderByDescending(x => x.Score).FirstOrDefault();
+                if (best.Who is not null) return best.Who;
+            }
             return enemies
                 .OrderBy(e => bot._navigation.PredictHealth(e, 1.5f) / Math.Max(1, e.Stats.HealthPoints.Total))
                 .ThenByDescending(e => OutOfPosition(e))
@@ -350,145 +409,27 @@ public partial class GenericBot
         #region Kill check (AllIn)
 
         /// <summary>
-        /// Conservative estimate of whether we can kill <paramref name="target"/> in the next ~4 s and survive its
-        /// (and allied) response. Champion-agnostic: ability damage is a level-based guess, not a spell table.
+        /// Whether the shared estimate gives us this kill: they go down first, within reach and soon enough. Once committed
+        /// the bot keeps going down to a lower margin.
         /// </summary>
         private bool KillCheck(Champion target, float now, out string reason)
         {
             reason = "";
-            if (!target.IsTargetable || target.Stats.IsDead)
-            {
-                return false;
-            }
-            float dist = Vector2.Distance(bot.Owner.Position, target.Position);
-            float myHp = HealthRatio(bot.Owner);
-            float theirHp = HealthRatio(target);
-            bool dive = bot.InEnemyTurretRange(target.Position, 50);
-            if (dive)
-            {
-                // Diving: only if the target is very low and we can survive at least 1-2 turret shots.
-                float turretShotDmg = bot._lane?.EnemyTurret is { } turret ? Navigation.AutoDamage(turret, bot.Owner) : 9999f;
-                if (myHp < 0.55f || theirHp > 0.35f || turretShotDmg * 1.5f > bot.Owner.Stats.CurrentHealth)
-                {
-                    return false;
-                }
-            }
-
-            const float window = 4.0f;
-            int helpers = (bot._lane?.Allies.Count(a => Vector2.Distance(a.Position, target.Position) < 1100) ?? 0);
-            var otherEnemies = (bot._lane?.Enemies ?? []).Where(e => e != target && Vector2.Distance(e.Position, bot.Owner.Position) < 1000).ToList();
-
-            float ourDamage = EstimateBurst(bot.Owner, target, window) * (1f + 0.6f * helpers);
-            float targetEffectiveHp = bot._navigation.PredictHealth(target, window) + 20f; // small shield/heal safety margin
-
-            // Even when spells are on cooldown, a target below kill threshold with a clear HP lead and within chase reach
-            // is worth pressing down with autos and upcoming cooldowns; likewise a massive HP lead on a sub-45% target.
-            bool dominantLead = !dive && theirHp <= bot.Style.KillThreshold + 0.10f
-                && myHp >= theirHp + 0.35f && myHp >= 0.65f
-                && (ReadyAbilityCount(bot.Owner) > 0 || bot.Owner.Experience.Level > target.Experience.Level)
-                && dist <= bot.Owner.GetTotalAttackRange() + bot.Style.ChaseReach
-                && otherEnemies.Count <= helpers;
-            bool lowHpExecute = dominantLead || (!dive && theirHp <= bot.Style.KillThreshold
-                && myHp >= theirHp + 0.12f && myHp >= 0.35f
-                && dist <= bot.Owner.GetTotalAttackRange() + bot.Style.ChaseReach
-                && otherEnemies.Count <= helpers);
-
-            if (ourDamage < targetEffectiveHp && !lowHpExecute)
-            {
-                return false;
-            }
-
-            // A target that dies in 1.2 s cannot keep hitting us for all 4 s. Scale response to estimated time-to-kill,
-            // and discount response from a low-HP target that is actively fleeing rather than fighting back.
-            float timeToKill = Math.Clamp(window * (targetEffectiveHp / Math.Max(1f, ourDamage)), 0.7f, window);
-            bool targetFleeing = target.TargetUnit != bot.Owner && !bot._navigation.HasAttackedLately(target, bot.Owner) && theirHp < 0.45f;
-            float theirResponse = EstimateBurst(target, bot.Owner, timeToKill) * (targetFleeing ? 0.55f : 1f);
-            theirResponse += otherEnemies.Sum(e => EstimateBurst(e, bot.Owner, timeToKill) * 0.6f);
-            theirResponse += MinionAggroDamage(target, timeToKill);
-            float ourEffectiveHp = bot._navigation.PredictHealth(bot.Owner, timeToKill);
-            if (dive && bot._lane?.EnemyTurret is { } diveTurret)
-            {
-                int shots = Math.Max(1, (int)MathF.Ceiling(timeToKill / Math.Max(0.5f, Navigation.AttackPeriod(diveTurret))));
-                if (shots > 2)
-                {
-                    return false;
-                }
-                theirResponse += shots * Navigation.AutoDamage(diveTurret, bot.Owner);
-            }
-
-            if (theirResponse >= ourEffectiveHp * 0.85f)
-            {
-                return false;
-            }
-
-            reason = $"kill check: {target.Model} {ourDamage:0} dmg vs {targetEffectiveHp:0} hp ({timeToKill:0.0}s), we take {theirResponse:0} of {ourEffectiveHp:0}";
+            if (!target.IsTargetable || target.Stats.IsDead) return false;
+            bool committed = Stance == LaneStance.AllIn && LaneTarget == target;
+            if (Vector2.Distance(bot.Owner.Position, target.Position) > bot.Owner.GetTotalAttackRange() + bot.Style.ChaseReach + 200f
+                && !bot.ReachableNow(target)) return false;
+            var fight = bot.Estimate(target);
+            // In lane both sides still have a wave to play for: only a kill is worth everything. Later a won fight is enough.
+            bool worth = bot.InLaningPhase
+                ? (fight.Finishes && fight.Kill <= (committed ? 6f : 4.5f)
+                    // Too sturdy to fall within the estimate, but half dead against a healthy bot that is in no danger.
+                    || fight.Die >= FightEstimate.Never && fight.Margin >= 0.25f && HealthRatio(target) <= 0.45f && HealthRatio(bot.Owner) >= HealthRatio(target) + 0.3f) && fight.Margin >= (committed ? FightEstimate.LeaveAt : FightEstimate.StartAt)
+                : fight.Margin + bot.FightBias >= (committed ? FightEstimate.LeaveAt : FightEstimate.StartAt) && fight.Kill < FightEstimate.Never;
+            if (!worth) return false;
+            if (bot.EnemyTurretCovering(target.Position) is { } turret && !bot.DiveWorks(target, turret, fight, now, out _)) return false;
+            reason = $"kill check: {target.Model} margin {fight.Margin:+0.00;-0.00} ({string.Join(", ", fight.Why)})";
             return true;
-        }
-
-        /// <summary>Rough damage <paramref name="attacker"/> can land on <paramref name="defender"/> within
-        /// <paramref name="window"/> seconds: reachable autos at its attack speed, plus ready abilities (level-based
-        /// estimate; R counts for more) and Ignite if it's carried and in range. Conservative by design.</summary>
-        private float EstimateBurst(Champion attacker, AttackableUnit defender, float window)
-        {
-            float dist = Vector2.Distance(attacker.Position, defender.Position);
-            float reach = attacker.GetTotalAttackRange() + 500f; // allow a short walk-up within the window
-            float damage = 0f;
-
-            if (dist <= reach)
-            {
-                float period = Math.Max(0.35f, Navigation.AttackPeriod(attacker));
-                int hits = Math.Max(1, (int)(window / period));
-                damage += hits * Navigation.AutoDamage(attacker, defender);
-            }
-
-            for (int slot = 0; slot < 4; slot++)
-            {
-                Spell? spell = attacker.Spells[slot];
-                if (spell is null || !HasLearned(attacker, slot) || (attacker == bot.Owner && !bot.Kit.Offense.Contains(slot)))
-                {
-                    continue;
-                }
-                bool selfEmpower = spell.SpellData.TargetingType == TargetingType.Self && slot != 3;
-                if (selfEmpower && !Harms(spell))
-                {
-                    continue;
-                }
-                bool ready = attacker == bot.Owner
-                    ? TestCanCastSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot)
-                    : bot._memory.CastConfidence(attacker, slot, GameSeconds) <= 0;
-                if (!ready)
-                {
-                    continue;
-                }
-                float range = selfEmpower
-                    ? attacker.GetTotalAttackRange() + 250f
-                    : Math.Max(SpellReach(spell), spell.SpellData.CastRadius.ElementAtOrDefault(Math.Max(0, spell.Level - 1)));
-                if (dist > range + 400f)
-                {
-                    continue;
-                }
-                float level = Math.Max(1, spell.Level);
-                float raw = 60f + 45f * (level - 1) + 0.6f * attacker.Stats.AbilityPower.Total + 0.45f * attacker.Stats.AttackDamage.Total;
-                if (slot == 3)
-                {
-                    raw *= 2.5f;
-                }
-                else if (selfEmpower)
-                {
-                    raw *= 0.6f;
-                }
-                damage += bot._navigation.SpellDamage(defender, raw, DamageType.DAMAGE_TYPE_MAGICAL) * 0.85f; // conservative: not every ability hits
-            }
-
-            if (dist <= 650f && TryFindSummoner(attacker, "SummonerDot") is { } ignite
-                && (attacker == bot.Owner ? ignite.State != SpellState.COOLDOWN
-                    : bot._memory.CastConfidence(attacker, ignite.Slot, GameSeconds) <= 0))
-            {
-                float lvl = attacker.Experience.Level;
-                damage += 50f + 20f * lvl; // true damage over 5 s; within our window it mostly lands given target commits
-            }
-
-            return damage;
         }
 
         /// <summary>
@@ -511,19 +452,6 @@ public partial class GenericBot
                     * Navigation.AutoDamage(minion, bot.Owner);
             }
             return damage;
-        }
-
-        private static Spell? TryFindSummoner(Champion champion, string name)
-        {
-            for (int i = 0; i < 2; i++)
-            {
-                var s = champion.Spells[(int)SpellSlotType.SummonerSpellSlots + i];
-                if (s?.SpellName == name)
-                {
-                    return s;
-                }
-            }
-            return null;
         }
 
         private static int ReadyAbilityCount(Champion champion)
@@ -736,6 +664,9 @@ public partial class GenericBot
                 return false;
             }
 
+            // A free hit is only free when the answer to it is not worse: against two, or somebody far stronger, step back.
+            if (bot.Estimate(target).Margin < -0.2f) return false;
+
             float dist = Vector2.Distance(bot.Owner.Position, target.Position);
             float reach = bot.Owner.GetTotalAttackRange();
             bool inAuto = bot._navigation.InAttackRange(target);
@@ -889,12 +820,13 @@ public partial class GenericBot
                 {
                     return false;
                 }
-                if (!retaliating && bot._farming.HasImminentLastHit(1.1f))
+                if (!retaliating && bot._farming.HasImminentLastHit(1.1f) && !JustDisarmed(target, now))
                 {
                     return false;
                 }
                 _tradeDuration = TradeMaxDuration;
-                if (IndividualLane && !BeginIndividualTrade(target, now)) return false;
+                if (IndividualLane && JustDisarmed(target, now)) _tradeAction = TradeAction.Short;
+                else if (IndividualLane && !BeginIndividualTrade(target, now)) return false;
                 _tradeStartedAt = now;
                 _tradeContact = false;
                 _tradeTarget = target;
@@ -916,7 +848,7 @@ public partial class GenericBot
             // Long-range poke spells reach well past basic-attack range: do not abort a Poke trade for auto-attack distance.
             bool longRangePoke = IndividualLane && _tradeAction is TradeAction.Poke or TradeAction.Wait && PokeReady(target);
             if (!longRangePoke && !bot._navigation.InAttackRange(target, slack: -bot.Style.ChaseReach)
-                && Vector2.Distance(bot.Owner.Position, target.Position) > bot.Owner.GetTotalAttackRange() + 500)
+                && Vector2.Distance(bot.Owner.Position, target.Position) > bot.Owner.GetTotalAttackRange() + 660)
             {
                 // Out of reach entirely: the window closed before we got there. End it properly (with the cooldown) so
                 // it can't re-open next tick and flip Fight/Lane every decision.
@@ -1018,6 +950,21 @@ public partial class GenericBot
             return wonTrade;
         }
 
+        /// <summary>We just saw them waste what they fight with, and what is left is not enough: the moment to step up.</summary>
+        private bool JustDisarmed(Champion target, float now)
+        {
+            int wasted = 0, left = 0;
+            for (int slot = 0; slot < 3; slot++)
+            {
+                if (!HasLearned(target, slot) || target.Spells[slot] is not { } s || !HarmsChampions(s)) continue;
+                var intent = SafeIntent(s);
+                if ((intent & BotIntent.Defensive) != 0 && (intent & (BotIntent.CrowdControl | BotIntent.Poke | BotIntent.Finisher)) == 0) continue;
+                if (bot._memory.RecentCast(target, slot, now, 3f) && bot._memory.CastConfidence(target, slot, now) > 0) wasted++;
+                else if (bot._memory.CastConfidence(target, slot, now) <= 0) left++;
+            }
+            return wasted > 0 && left == 0 && Danger < 0.35f && bot.Estimate(target).Margin > 0f;
+        }
+
         /// <summary>The conditions that open a trade window: opponent committed to last-hitting, caught out of position,
         /// just spent a key ability, or we're simply ahead enough on levels to bully. Never while we are already the
         /// lower-health side (unless far ahead) or low: an even trade from behind just loses the lane.</summary>
@@ -1048,6 +995,7 @@ public partial class GenericBot
                 return false;
             }
             bool canPoke = PokeReady(target);
+            if (dist <= reach + 620f && JustDisarmed(target, now)) return true;
             if (!canPoke && dist > reach + 320f)
             {
                 return false;
@@ -1099,6 +1047,7 @@ public partial class GenericBot
         private bool DoAllIn(Champion target, float now)
         {
             bot.Doing($"all-in {target.Model}");
+            bot.NoteFight(target, now);
             bool diving = bot.InEnemyTurretRange(target.Position, 50);
             if (diving && !KillCheck(target, now, out _))
             {
@@ -1214,26 +1163,21 @@ public partial class GenericBot
                 return true;
             }
 
-            bool lethalClose = HealthRatio(bot.Owner) < 0.3f
-                && enemiesNear.Any(e => (e.IsMelee && Vector2.Distance(e.Position, bot.Owner.Position) < 320)
-                    || bot._navigation.IncomingDps(bot.Owner) > bot.Owner.Stats.CurrentHealth);
-            if (lethalClose)
-            {
-                for (int i = 0; i < 2; i++)
-                {
-                    var spell = bot.Owner.Spells[(int)SpellSlotType.SummonerSpellSlots + i];
-                    if (spell?.SpellName == "SummonerFlash" && TestCanCastSpell(bot.Owner, SpellbookType.SPELLBOOK_SUMMONER, i))
-                    {
-                        Vector2 away = StepTowardBase(bot.Owner.Position, 400f);
-                        if (bot.CastPositionSpell(bot.Owner, SpellbookType.SPELLBOOK_SUMMONER, i, away.ToVector3(0)))
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
+            bool offLane = bot._lane is not { } own || OffLane(own, bot.Owner.Position) >= 1200f;
+            Vector2 runTo = offLane ? bot.Owner.GetSpawnPosition() : StepTowardBase(bot.Owner.Position, 300f);
+            if (bot._combat.TryFlashOut(enemiesNear, StepTowardBase(bot.Owner.Position, 400f))) return true;
 
-            Vector2 runTo = StepTowardBase(bot.Owner.Position, 300f);
+            // Somebody we cannot outrun: every shot fired on the way is free.
+            var chaser = enemiesNear.Where(e => bot._navigation.InAttackRange(e) && IsBeingChased(e)
+                    && (e.Stats.MoveSpeed.Total >= bot.Owner.Stats.MoveSpeed.Total - 10f || Vector2.Distance(e.Position, bot.Owner.Position) < e.GetTotalAttackRange()))
+                .OrderBy(e => Vector2.Distance(e.Position, bot.Owner.Position)).FirstOrDefault();
+            if (chaser is not null && !bot.InEnemyTurretRange(bot.Owner.Position, 50))
+            {
+                foreach (int slot in bot.Kit.Offense)
+                    if (bot.Owner.Spells[slot] is { } s && (SafeIntent(s) & BotIntent.CrowdControl) != 0
+                        && bot._combat.TryOffensiveSpell(slot, chaser, isUltimate: slot == 3)) return true;
+                return bot._navigation.Orbwalk(chaser, bot._navigation.SafeWalkable(runTo));
+            }
             bot.IssueMoveFine(bot._navigation.SafeWalkable(runTo));
             return true;
         }
@@ -1267,7 +1211,8 @@ public partial class GenericBot
         /// <paramref name="from"/> (falls back to walking straight toward our spawn if we have no lane view).</summary>
         private Vector2 StepTowardBase(Vector2 from, float distance)
         {
-            if (bot._lane is { } lane)
+            // Only near that lane: from anywhere else its path is across the map, past whoever we are running from.
+            if (bot._lane is { } lane && OffLane(lane, from) < 1200f)
             {
                 float progress = ProgressOn(lane, from);
                 return PointAt(lane, progress - Math.Max(50f, distance));

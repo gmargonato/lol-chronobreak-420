@@ -42,8 +42,12 @@ internal static class Log
 
     public sealed class Appender : AppenderSkeleton
     {
+        /// <summary>LAB_TRACE=1 prints the bots' own trace.</summary>
+        internal static readonly bool ShowTrace = Environment.GetEnvironmentVariable("LAB_TRACE") == "1";
+
         protected override void Append(LoggingEvent e)
         {
+            if (ShowTrace && e.LoggerName.EndsWith("BotTrace")) { Console.WriteLine("    . " + e.RenderedMessage); return; }
             if (e.Level < Level.Warn) return;
             var exception = e.ExceptionObject ?? e.MessageObject as Exception;
             if (exception != null) Exception("", exception);

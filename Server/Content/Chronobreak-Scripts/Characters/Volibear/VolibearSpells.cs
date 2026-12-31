@@ -40,6 +40,14 @@ namespace Spells
     // next AA deals 30/60/90/120/150 bonus physical dmg and flings target behind Volibear.
     public class VolibearQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            return Vector2.Distance(owner.Position, c.Position) <= 750f;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -84,6 +92,33 @@ namespace Spells
     // Active (at 3 stacks): bites for 80/125/170/215/260 (+15% bonus HP) physical dmg, +1% per 1% target missing HP.
     public class VolibearW : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float baseDamage = data.Effect3Amount[rank];
+            float bonusHpPct = (data.Effect4Amount[rank] > 0f ? data.Effect4Amount[rank] : 15f) / 100f;
+            float bonusHealth = GetFlatHPPoolMod(owner);
+            float missingHpPct = target?.Stats != null && target.Stats.HealthPoints.Total > 0f
+                ? 1f - Math.Clamp(target.Stats.CurrentHealth / target.Stats.HealthPoints.Total, 0f, 1f)
+                : 0f;
+            return (baseDamage + bonusHealth * bonusHpPct) * (1f + missingHpPct);
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.VolibearWStats)) < 3) return false;
+            if (target is Champion c)
+            {
+                float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+                float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+                return targetHp <= 0.55f || myHp <= 0.35f;
+            }
+            return target is NeutralMinion ? GetHealthPercent(target) <= 0.55f : false;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -124,6 +159,15 @@ namespace Spells
     // AoE 60/105/150/195/240 (+0.6 AP) magic dmg + 30/35/40/45/50% slow for 3s + fears non-champions for 3s.
     public class VolibearE : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            return data.Effect2Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -170,6 +214,8 @@ namespace Spells
     // 12s basic attacks deal 75/115/155 (+0.3 AP) bonus magic dmg and chain to up to 4 nearby enemies.
     public class VolibearR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -580,6 +626,13 @@ namespace CharScripts
 {
     public class CharScriptVolibear : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [0, 2, 3, 1]; // Q -> E -> R -> W
+        public override int[]? BotSkillOrder => [1, 0, 2];      // Max W -> Q -> E
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.25f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

@@ -12,6 +12,8 @@ namespace Spells
     // [CUSTOM] Two Q charges via engine ammo system.
     public class BandageToss : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "SadMummyBandageToss", Range: 1100, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -100,6 +102,8 @@ namespace Spells
     // W — Despair (Toggle)
     public class AuraofDespair : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.AuraofDespair)), 300f, Waves: true);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -124,6 +128,8 @@ namespace Spells
     // E — Tantrum (Active AoE magic damage; passive DR + AA CD reduction handled by Buffs.Tantrum)
     public class Tantrum : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -154,6 +160,8 @@ namespace Spells
     // R — Curse of the Sad Mummy (550-radius 2s entangle: root + disarm + magic damage)
     public class CurseoftheSadMummy : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -422,6 +430,13 @@ namespace CharScripts
 {
     public class CharScriptAmumu : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [0, 3, 2, 1]; // Q -> R -> E -> W
+        public override int[]? BotSkillOrder => [2, 0, 1];      // Max E -> Q -> W
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.26f;
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.CursedTouchMarker(), 1, 1, 25000f, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);

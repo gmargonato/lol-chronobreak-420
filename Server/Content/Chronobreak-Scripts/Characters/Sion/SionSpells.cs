@@ -27,6 +27,8 @@ namespace Spells
     // Q — Decimating Smash (up to 2s charge cone: <1s slow, >=1s knockup + stun scaling up to 2.25s)
     public class SionQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override float BotRange => 600f;
 
         private const float ZoneLength = 750f;
@@ -182,6 +184,8 @@ namespace Spells
     // W — Soul Furnace (max-HP scaling shield that detonates after 2s/recast for % max HP magic dmg)
     public class SionW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -233,6 +237,8 @@ namespace Spells
     // E — Roar of the Slayer (line shout slowing + 20% armor shred; kicks first minion/monster back dealing +50% dmg + slow)
     public class SionE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new();
 
         private const float ShoutRange = 800f;
@@ -358,6 +364,8 @@ namespace Spells
     // R — Unstoppable Onslaught (unstoppable charge scaling dmg & stun with distance, recastable)
     public class SionR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
         // Bots: a straight charge from middle range, ahead of where the target is walking.
         public override float BotRange => 1600f;
         public override bool? BotWantsCast(AttackableUnit target) => target is Champion
@@ -950,6 +958,13 @@ namespace CharScripts
 {
     public class CharScriptSion : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [3, 2, 0];    // R -> E -> Q (W shield handled defensively)
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.26f;
+
         public override void OnActivate()
         {
             Buffs.SionPassive.Reset(owner.NetId);

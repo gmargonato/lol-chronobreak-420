@@ -14,6 +14,21 @@ namespace Spells
     // Q — Noxian Diplomacy. The next basic attack deals bonus damage and starts a bleed.
     public class TalonNoxianDiplomacy : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float bonusAd = System.Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
+            float dmg = data.Effect2Amount[rank] + bonusAd * 0.3f;
+            if (target is Champion)
+            {
+                dmg += data.Effect1Amount[rank] + bonusAd * data.Coefficient;
+            }
+            return dmg;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -50,6 +65,16 @@ namespace Spells
     // W — Rake. Extra slot 1 goes out, extra slot 2 comes back.
     public class TalonRake : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float bonusAd = System.Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
+            return (data.Effect1Amount[rank] + bonusAd * 0.6f) * 2f;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "TalonRakeMissileOne", Range: 700);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -129,6 +154,8 @@ namespace Spells
     // E — Cutthroat. Blink behind the target, slow them, and amplify Talon's damage.
     public class TalonCutthroat : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -177,6 +204,16 @@ namespace Spells
     // R — Shadow Assault. Eight blades out, eight half-angle blades, eight return when stealth ends.
     public class TalonShadowAssault : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 3);
+            var data = spell.Data;
+            float bonusAd = System.Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
+            return (data.Effect1Amount[rank] + bonusAd * 0.75f) * 2f;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         private static readonly float[] OuterAngles = { 0f, 45f, 90f, 135f, 180f, -135f, -90f, -45f };
         private static readonly float[] HalfAngles = { 22.5f, 67.5f, 112.5f, 157.5f, -157.5f, -112.5f, -67.5f, -22.5f };
 
@@ -658,6 +695,13 @@ namespace CharScripts
 {
     public class CharScriptTalon : CharScript
     {
+        public override string? BotCombatStyle => "Assassin";
+        public override int[]? BotOffenseOrder => [2, 1, 0, 3]; // E -> W -> Q -> R
+        public override int[]? BotSkillOrder => [1, 0, 2];      // Max W -> Q -> E
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.35f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

@@ -14,6 +14,8 @@ namespace Spells
     // Q — Deceive
     public class Deceive : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         // Bots: open on a champion from behind.
@@ -72,6 +74,8 @@ namespace Spells
     // W — Jack In The Box
     public class JackInTheBox : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -120,6 +124,8 @@ namespace Spells
     // E — Two-Shiv Poison
     public class TwoShivPoison : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -159,6 +165,8 @@ namespace Spells
     // R — Hallucinate
     public class HallucinateFull : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Untargetable | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         // Bots: keep it for fights, not for jungle camps.
         public override bool? BotWantsCast(AttackableUnit target) => target is Champion ? null : false;
 
@@ -199,6 +207,9 @@ namespace Spells
     // R recast while the clone lives: order it to move or attack.
     public class HallucinateGuide : SpellScript
     {
+        // Bots: an order deals no damage of its own.
+        public override float? BotDamage(AttackableUnit target) => 0f;
+
         // Bots: the clone already fights on its own.
         public override bool? BotWantsCast(AttackableUnit target) => false;
 
@@ -648,6 +659,13 @@ namespace CharScripts
 {
     public class CharScriptShaco : CharScript
     {
+        public override string? BotCombatStyle => "Assassin";
+        public override int[]? BotOffenseOrder => [2, 1, 3];    // E -> W -> R; exclude Q
+        public override int[]? BotSkillOrder => [2, 0, 1];      // Max E -> Q -> W
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.35f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

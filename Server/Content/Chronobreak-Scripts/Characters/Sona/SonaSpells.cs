@@ -21,6 +21,8 @@ namespace Spells
     // Q — Hymn of Valor
     public class SonaQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         private const float BoltRange = 825f;
         private const float AuraRadius = 350f;
 
@@ -104,6 +106,8 @@ namespace Spells
     // W — Aria of Perseverance
     public class SonaW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         private const float HealRange = 1000f;
         private const float AuraRadius = 350f;
 
@@ -167,6 +171,8 @@ namespace Spells
     // E — Song of Celerity
     public class SonaE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         // Bots: keep the mana for heals unless there is plenty.
         public override bool? BotWantsCast(AttackableUnit target) =>
             owner.Stats.CurrentMana >= owner.Stats.ManaPoints.Total * 0.6f ? null : false;
@@ -207,6 +213,8 @@ namespace Spells
     // R — Crescendo (line stun + magic dmg; passive boosts Q/W/E auras)
     public class SonaR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Range: 1000, Radius: 140);
 
         private const float LineLength = 1000f;
@@ -713,6 +721,13 @@ namespace CharScripts
 {
     public class CharScriptSona : CharScript
     {
+        public override string? BotCombatStyle => "Enchanter";
+        public override int[]? BotOffenseOrder => [0, 3];       // Q -> R; exclude W/E
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.30f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.42f;
+
         public override void OnActivate()
         {
             Buffs.SonaPassive.Reset(owner.NetId);

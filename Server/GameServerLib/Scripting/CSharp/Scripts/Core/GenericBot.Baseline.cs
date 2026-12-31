@@ -55,6 +55,174 @@ public partial class GenericBot
     /// <summary>What the champion's script tells bots about this ability, if anything.</summary>
     internal static IBotSpellHints? Hints(Spell spell) => spell.Script as IBotSpellHints;
 
+    private static readonly HashSet<string> _loggedHintErrors = new(StringComparer.Ordinal);
+
+    private static void LogHintErrorOnce(Spell spell, string member, Exception ex)
+    {
+        string key = $"{spell.Script?.GetType().FullName ?? spell.SpellName}.{member}";
+        if (_loggedHintErrors.Add(key))
+        {
+            _logger.Warn($"Bot hint {key} threw {ex.GetType().Name}: {ex.Message} (falling back to generic behavior; suppressed for rest of session).");
+        }
+    }
+
+    internal static BotIntent SafeIntent(Spell spell)
+    {
+        if (Hints(spell) is { } hints)
+        {
+            try
+            {
+                var explicitIntent = hints.BotIntent;
+                if (explicitIntent != BotIntent.None) return explicitIntent;
+            }
+            catch (Exception ex)
+            {
+                LogHintErrorOnce(spell, nameof(IBotSpellHints.BotIntent), ex);
+                return BotIntent.None;
+            }
+        }
+        return InferIntent(spell);
+    }
+
+    /// <summary>
+    /// Infers obvious intent tags from spell data + BotShot when a spell has no explicit <see cref="IBotSpellHints.BotIntent"/>.
+    /// Explicit tags always win.
+    /// </summary>
+    internal static BotIntent InferIntent(Spell spell)
+    {
+        var data = spell.SpellData;
+        BotIntent inferred = BotIntent.None;
+
+        var hints = Hints(spell);
+        BotShot? shot = null;
+        bool? helpsHint = null;
+        try
+        {
+            shot = hints?.BotShot;
+            helpsHint = hints?.BotHelpsAllies;
+        }
+        catch (Exception ex)
+        {
+            LogHintErrorOnce(spell, "InferIntent", ex);
+        }
+
+        if (HelpsAllies(data, helpsHint))
+        {
+            inferred |= BotIntent.Shield | BotIntent.Heal;
+        }
+        if (shot is { Shape: BotShape.Dash })
+        {
+            inferred |= BotIntent.GapClose;
+        }
+        var flags = EffectiveFlags(spell);
+        if (!inferred.HasFlag(BotIntent.Shield) && flags.HasFlag(SpellDataFlags.AffectEnemies)
+            && data.TargetingType is TargetingType.Area or TargetingType.Direction or TargetingType.Cone or TargetingType.Location)
+        {
+            inferred |= BotIntent.Poke;
+            if (flags.HasFlag(SpellDataFlags.AffectMinions))
+                inferred |= BotIntent.WaveClear;
+        }
+        string n = spell.SpellName;
+        if (flags.HasFlag(SpellDataFlags.AffectEnemies))
+        {
+            if (n.Contains("stun", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("dazzle", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("root", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("bind", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("snare", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("taunt", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("charm", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("fear", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("knockup", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("suppress", StringComparison.OrdinalIgnoreCase))
+            {
+                inferred |= BotIntent.HardCC;
+            }
+            else if (n.Contains("slow", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("silence", StringComparison.OrdinalIgnoreCase))
+            {
+                inferred |= BotIntent.SoftCC;
+            }
+        }
+        return inferred;
+    }
+
+    internal static ChampionKit SafeChampionKit(Champion owner)
+    {
+        var baseKit = ChampionKit.For(owner.Model);
+        if (owner.CharScript is not IBotChampionGuide guide) return baseKit;
+        try
+        {
+            var style = baseKit.Style;
+            if (!string.IsNullOrWhiteSpace(guide.BotCombatStyle)
+                && Enum.TryParse<CombatStyle>(guide.BotCombatStyle, ignoreCase: true, out var parsed))
+            {
+                style = parsed;
+            }
+            int[] offense = guide.BotOffenseOrder is { Length: > 0 } off ? off : baseKit.Offense;
+            int[] training = guide.BotSkillOrder is { Length: > 0 } tr ? tr : baseKit.Training;
+            float reserve = guide.BotManaReserve >= 0f ? guide.BotManaReserve : baseKit.Reserve;
+            int spike = guide.BotSpikeLevel > 0 ? guide.BotSpikeLevel : baseKit.SpikeLevel;
+            float escapeHp = guide.BotEscapeHealth >= 0f ? guide.BotEscapeHealth : baseKit.EscapeHealth;
+            return new ChampionKit(style, offense, training, reserve, spike, escapeHp);
+        }
+        catch (Exception ex)
+        {
+            string key = $"{owner.CharScript.GetType().FullName}.IBotChampionGuide";
+            if (_loggedHintErrors.Add(key))
+            {
+                _logger.Warn($"Bot guide {key} threw {ex.GetType().Name}: {ex.Message} (falling back to ChampionKit defaults).");
+            }
+            return baseKit;
+        }
+    }
+
+    internal static Vector2? SafeDesiredStep(Champion owner, AttackableUnit? target)
+    {
+        if (owner.CharScript is not IBotChampionGuide guide) return null;
+        try
+        {
+            return guide.BotDesiredStep(target);
+        }
+        catch (Exception ex)
+        {
+            string key = $"{owner.CharScript.GetType().FullName}.{nameof(IBotChampionGuide.BotDesiredStep)}";
+            if (_loggedHintErrors.Add(key))
+            {
+                _logger.Warn($"Bot guide {key} threw {ex.GetType().Name}: {ex.Message} (suppressed for rest of session).");
+            }
+            return null;
+        }
+    }
+
+    internal static bool? SafeWantsCast(Spell spell, AttackableUnit target)
+    {
+        if (Hints(spell) is not { } hints) return null;
+        try { return hints.BotWantsCast(target); }
+        catch (Exception ex) { LogHintErrorOnce(spell, nameof(IBotSpellHints.BotWantsCast), ex); return null; }
+    }
+
+    internal static bool? SafeWantsRecast(Spell spell, AttackableUnit? target)
+    {
+        if (Hints(spell) is not { } hints) return null;
+        try { return hints.BotWantsRecast(target); }
+        catch (Exception ex) { LogHintErrorOnce(spell, nameof(IBotSpellHints.BotWantsRecast), ex); return null; }
+    }
+
+    internal static float? SafeDamage(Spell spell, AttackableUnit target)
+    {
+        if (Hints(spell) is not { } hints) return null;
+        try { return hints.BotDamage(target); }
+        catch (Exception ex) { LogHintErrorOnce(spell, nameof(IBotSpellHints.BotDamage), ex); return null; }
+    }
+
+    internal static bool SafeUsesRecast(Spell spell)
+    {
+        if (Hints(spell) is not { } hints) return true;
+        try { return hints.BotUsesRecast && !hints.BotIntent.HasFlag(BotIntent.Stance); }
+        catch (Exception ex) { LogHintErrorOnce(spell, nameof(IBotSpellHints.BotUsesRecast), ex); return true; }
+    }
+
     /// <summary>Whether the spell is meant for enemies (false for a buff such as Nunu's Blood Boil).</summary>
     internal static bool Harms(Spell spell) => EffectiveFlags(spell).HasFlag(SpellDataFlags.AffectEnemies);
 

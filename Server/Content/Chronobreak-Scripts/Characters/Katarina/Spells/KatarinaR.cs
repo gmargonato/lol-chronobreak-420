@@ -10,6 +10,48 @@ namespace Spells
 {
     public class KatarinaR : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            var data = spell.Data;
+            float basePerDagger = data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (15f + 20f * rank);
+            float ap = GetFlatMagicDamageMod(owner);
+            float bonusAd = Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
+            // Estimate 8 of 10 channel ticks (2.0s of 2.5s channel).
+            float damage = (basePerDagger + ap * 0.25f + bonusAd * 0.375f) * 8f;
+            if (target != null && owner.Spells.Q.Level > 0 && GetBuffCountFromCaster(target, owner, nameof(Buffs.KatarinaQMark)) > 0)
+            {
+                damage += KatarinaPackage.GetQMarkDamage(owner, owner.Spells.Q.Level);
+            }
+            return damage;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override float BotRange => LotusRadius;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            int inRange = 0;
+            foreach (var unit in GetUnitsInArea(owner, owner.Position3D, 500f, KatarinaPackage.EnemyChampions))
+            {
+                if (unit is Champion && !IsDead(unit)) inRange++;
+            }
+            if (inRange == 0) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            foreach (var obj in GetUnitsInArea(owner, owner.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && System.Numerics.Vector2.Distance(t.Position, owner.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.55f && targetHp > 0.35f) return false;
+                }
+            }
+            return inRange >= 2 || targetHp <= 0.65f
+                || (myHp >= 0.35f && System.Numerics.Vector2.Distance(owner.Position, c.Position) <= 450f);
+        }
         private const float LotusRadius = 550f;
         private const float TickInterval = 0.25f;
         private const int TotalTicks = 10;

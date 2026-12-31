@@ -37,6 +37,8 @@ namespace Spells
 
     public class IreliaGatotsu : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -65,6 +67,8 @@ namespace Spells
 
     public class IreliaHitenStyle : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -85,6 +89,8 @@ namespace Spells
 
     public class IreliaEquilibriumStrike : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -113,6 +119,8 @@ namespace Spells
 
     public class IreliaTranscendentBlades : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "IreliaTranscendentBladesSpell", Range: 1200);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -459,6 +467,13 @@ namespace CharScripts
 {
     public class CharScriptIrelia : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [0, 2, 1, 3]; // Q -> E -> W -> R
+        public override int[]? BotSkillOrder => [1, 2, 0];      // Max W -> E -> Q
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

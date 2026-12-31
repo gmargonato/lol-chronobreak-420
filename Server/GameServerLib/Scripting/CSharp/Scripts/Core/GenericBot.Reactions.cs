@@ -18,6 +18,8 @@ public partial class GenericBot
     {
         private readonly Dictionary<Champion, float> _noticed = [];
         private readonly HashSet<uint> _handledMissiles = [];
+        /// <summary>When each spell coming at us was first seen: a reaction starts there, not when its caster showed up.</summary>
+        private readonly Dictionary<object, float> _threats = [];
         private CastInfo? _handled;
         private float _movingUntil;
 
@@ -27,6 +29,7 @@ public partial class GenericBot
         {
             _noticed.Clear();
             _handledMissiles.Clear();
+            _threats.Clear();
             _handled = null;
             _movingUntil = 0;
         }
@@ -40,6 +43,13 @@ public partial class GenericBot
 
         internal bool Ready(Champion enemy, float now) => bot._skill.ReactionSeconds <= 0 ||
             (_noticed.TryGetValue(enemy, out float seen) && now >= seen + bot._skill.ReactionSeconds);
+
+        private bool Noticed(object threat, float now)
+        {
+            if (_threats.Count > 64) _threats.Clear();
+            _threats.TryAdd(threat, now);
+            return now >= _threats[threat] + bot._skill.ReactionSeconds;
+        }
 
         internal static Vector2? Sidestep(Vector2 start, Vector2 end, Vector2 position, float width, bool line)
         {
@@ -68,9 +78,11 @@ public partial class GenericBot
                 if (Vector2.Distance(missile.Position, bot.Owner.Position) > 1500f) continue;
 
                 float width = Math.Clamp(origin.Data.LineWidth, 55f, 220f) + bot.Owner.CollisionRadius;
-                if (Sidestep(missile.Position, missile.Destination, bot.Owner.Position, width, line: true) is not { } spot)
+                if (Sidestep(missile.Position, missile.Destination, bot.Owner.Position, width, line: true) is not { } spot
+                    || missile.CastInfo == _handled || !Noticed(missile.CastInfo, now))
                     continue;
                 _handledMissiles.Add(missile.NetId);
+                _handled = missile.CastInfo; // one chance per spell, not one for the cast and one for the missile
                 if (TryExecuteDodge(spot, visible, now))
                 {
                     bot.TraceEvent($"dodged {origin.SpellName} missile from {caster.Model}");
@@ -94,13 +106,17 @@ public partial class GenericBot
                     end = start + Vector2.Normalize(end - start) * spell.CastRange;
                 float width = Math.Clamp(data.CastRadius.ElementAtOrDefault(Math.Max(0, spell.Level - 1)), 55, 200)
                     + bot.Owner.CollisionRadius;
-                if (Sidestep(start, end, bot.Owner.Position, width, line) is not { } spot) continue;
+                if (Sidestep(start, end, bot.Owner.Position, width, line) is not { } spot || !Noticed(cast, now)) continue;
                 _handled = cast;
                 if (TryExecuteDodge(spot, visible, now))
                 {
                     bot.TraceEvent($"dodged {spell.SpellName} cast from {enemy.Model}");
                     return true;
                 }
+                // It would be the last thing that hits us: Flash out of the way.
+                if (AbilityDamage(enemy, spell, spell.Slot, bot.Owner) * 0.9f >= bot.Owner.Stats.CurrentHealth && spot != bot.Owner.Position
+                    && bot._combat.FlashTo(bot._navigation.SafeWalkable(bot.Owner.Position + Vector2.Normalize(spot - bot.Owner.Position) * 400f), "lethal spell"))
+                    return true;
             }
             return false;
         }

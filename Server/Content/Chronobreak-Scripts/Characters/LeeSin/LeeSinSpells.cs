@@ -132,6 +132,8 @@ namespace Spells
     // ---------------- Q1: Sonic Wave ----------------
     public class BlindMonkQOne : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         private static readonly float[] BaseDamage = { 50f, 80f, 110f, 140f, 170f };
@@ -191,6 +193,8 @@ namespace Spells
     // ---------------- Q2: Resonating Strike ----------------
     public class BlindMonkQTwo : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         private static readonly float[] BaseDamage = { 50f, 80f, 110f, 140f, 170f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -279,6 +283,8 @@ namespace Spells
     // ---------------- W1: Safeguard ----------------
     public class BlindMonkWOne : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
         private static readonly float[] ShieldBase = { 40f, 80f, 120f, 160f, 200f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -338,6 +344,8 @@ namespace Spells
     // ---------------- W2: Iron Will ----------------
     public class BlindMonkWTwo : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         private static readonly float[] VampPercents = { 0.05f, 0.10f, 0.15f, 0.20f, 0.25f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -361,6 +369,8 @@ namespace Spells
     // ---------------- E1: Tempest ----------------
     public class BlindMonkEOne : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         private static readonly float[] BaseDamage = { 60f, 95f, 130f, 165f, 200f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -412,6 +422,8 @@ namespace Spells
     // ---------------- E2: Cripple ----------------
     public class BlindMonkETwo : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         private static readonly float[] SlowPercents = { 0.20f, 0.30f, 0.40f, 0.50f, 0.60f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -453,6 +465,8 @@ namespace Spells
     // ---------------- R: Dragon's Rage ----------------
     public class BlindMonkRKick : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         private static readonly float[] BaseDamage = { 200f, 400f, 600f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -821,6 +835,12 @@ namespace CharScripts
 {
     public class CharScriptLeeSin : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [0, 2, 3];    // Q -> E -> R; exclude W
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

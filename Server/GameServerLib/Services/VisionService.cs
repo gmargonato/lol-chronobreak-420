@@ -17,7 +17,7 @@ namespace GameServerLib.Services;
 
 public static class VisionService
 {
-    private static readonly Dictionary<TeamId, List<GameObject>> VisionProviders = [];
+    private static readonly Dictionary<TeamId, HashSet<GameObject>> VisionProviders = [];
 
     static VisionService()
     {
@@ -125,7 +125,9 @@ public static class VisionService
 
         if (observer is Region region)
         {
-            if (region.VisionTarget != null && region.VisionTarget != tested)
+            if (region.VisionRadius <= 0
+                || (region.CollisionUnit is AttackableUnit cu && cu.Stats.IsDead)
+                || (region.VisionTarget != null && region.VisionTarget != tested))
             {
                 return false;
             }
@@ -138,6 +140,8 @@ public static class VisionService
                            || region.CollisionUnit == tested // the unit carrying the region is always in sight
                            || !Game.Map.NavigationGrid.IsAnythingBetween(observer, tested, true));
             }
+
+            return false;
         }
 
 
@@ -153,10 +157,24 @@ public static class VisionService
             return false;
         }
 
+        // Objects with zero vision radius (e.g. missiles, markers, inhibitors) never grant vision from CollisionRadius alone.
+        if (observer.VisionRadius <= 0)
+        {
+            return false;
+        }
+
+        // Invisible non-ward helper/marker minions (SetNoRender) must not act as hidden server-side wards.
+        if (observer is Minion { IsWard: false, IsPlacedWard: false, IsLaneMinion: false } helper
+            && helper is not Pet
+            && helper.Status.HasFlag(StatusFlags.NoRender))
+        {
+            return false;
+        }
+
         if (
             !(observer is AttackableUnit u && u.Stats.IsDead)
             && Vector2.DistanceSquared(observer.Position, tested.Position) <
-            (observer.VisionRadius + observer.CollisionRadius) * (observer.VisionRadius + observer.CollisionRadius)
+            observer.VisionRadius * observer.VisionRadius
             && !Game.Map.NavigationGrid.IsAnythingBetween(observer, tested, true)
         )
         {
@@ -164,6 +182,27 @@ public static class VisionService
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Diagnostic helper: returns the first VisionProvider on <paramref name="team"/> currently granting vision of <paramref name="o"/>, or null if hidden.
+    /// </summary>
+    internal static GameObject? GetVisionProvider(TeamId team, GameObject o)
+    {
+        if (o == null || !o.IsAffectedByFoW)
+        {
+            return null;
+        }
+
+        foreach (var p in VisionProviders[team])
+        {
+            if (UnitHasVisionOn(p, o))
+            {
+                return p;
+            }
+        }
+
+        return null;
     }
 
     internal static void ObjectRemoved(GameObject o)

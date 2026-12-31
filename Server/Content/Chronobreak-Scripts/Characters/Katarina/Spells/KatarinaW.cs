@@ -8,6 +8,23 @@ namespace Spells
 {
     public class KatarinaW : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float baseDmg = data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (5f + 35f * rank);
+            float bonusAd = Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
+            float ap = GetFlatMagicDamageMod(owner);
+            float damage = baseDmg + ap * 0.25f + bonusAd * 0.60f;
+            if (target != null && owner.Spells.Q.Level > 0 && GetBuffCountFromCaster(target, owner, nameof(Buffs.KatarinaQMark)) > 0)
+            {
+                damage += KatarinaPackage.GetQMarkDamage(owner, owner.Spells.Q.Level);
+            }
+            return damage;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

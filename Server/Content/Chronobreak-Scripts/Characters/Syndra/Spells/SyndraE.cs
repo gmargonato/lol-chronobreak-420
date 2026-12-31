@@ -10,6 +10,47 @@ namespace Spells
 {
     public class SyndraE : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            return data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
+
+        public override Vector2? BotAim(AttackableUnit target)
+        {
+            if (target is not Champion || IsDead(target)) return null;
+            Vector2 toTarget = target.Position - owner.Position;
+            float targetDist = toTarget.Length();
+            if (targetDist < 1f || targetDist > SpherePushMaxDist) return null;
+            Vector2 toTargetDir = toTarget / targetDist;
+            float minCos = MathF.Cos(35f * (MathF.PI / 180f));
+
+            var wState = SyndraPackage.GetWState(owner);
+            var spheres = SyndraPackage.GetActiveSpheres(owner, wState.Active ? wState.HeldUnit : null);
+            Minion? bestSphere = null;
+            float bestDot = minCos;
+            foreach (var sphere in spheres)
+            {
+                Vector2 toSphere = sphere.Position - owner.Position;
+                float sphereDist = toSphere.Length();
+                if (sphereDist < 1f || sphereDist > ConeDistance || sphereDist >= targetDist)
+                {
+                    continue;
+                }
+                float dot = Vector2.Dot(toSphere / sphereDist, toTargetDir);
+                if (dot >= bestDot)
+                {
+                    bestDot = dot;
+                    bestSphere = sphere;
+                }
+            }
+            return bestSphere?.Position;
+        }
+
         private const float ConeDistance = 700f;
         private const float SpherePushMaxDist = 1150f;
         private const float SphereHitHalfWidth = 90f;

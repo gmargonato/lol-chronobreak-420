@@ -110,7 +110,9 @@ internal static class Smoke
 
     public static IEnumerable<string> Champions(string root)
     {
-        var catalog = File.ReadAllText(Path.Combine(root, "Launcher/ChampionCatalog.cs"));
+        // The sandbox worktree leaves the Launcher out: its catalog lives in Game-Main.
+        var catalog = File.ReadAllText(new[] { "Launcher/ChampionCatalog.cs", "../Game-Main/Launcher/ChampionCatalog.cs" }
+            .Select(p => Path.Combine(root, p)).First(File.Exists));
         var block = Regex.Match(catalog, @"DisabledChampions\s*=\s*new\((.*?)\);", RegexOptions.Singleline).Groups[1].Value;
         var disabled = Regex.Matches(block, "\"(\\w+)\"").Select(m => m.Groups[1].Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return Directory.GetDirectories(Path.Combine(root, "Server/Content/Chronobreak-Scripts/Characters"))

@@ -18,6 +18,12 @@ namespace CharScripts
     //    if animation blending during GarenQ's speed buff looks wrong in-game.
     public class CharScriptGaren : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [3, 0, 2]; // R -> Q -> E; W reserved for defense
+        public override int[]? BotSkillOrder => [0, 2, 1];   // Max Q -> E -> W
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.GarenPassive(), 1, 1, 999999f,

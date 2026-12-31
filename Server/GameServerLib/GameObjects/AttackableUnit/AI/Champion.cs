@@ -357,7 +357,28 @@ public class Champion : ObjAIBase, IExperienceOwner
         SetDashingState(false, MoveStopReason.HeroReincarnate);
         ResetWaypoints();
 
+        // Refresh vision at the new spawn position before broadcasting respawn so enemies whose
+        // vision covered the death spot lose visibility first.
+        GameServerLib.Services.VisionService.UpdateTeamsVision(this);
+        var humanPlayers = Game.PlayerManager.GetPlayers(includeBots: false);
+        foreach (var player in humanPlayers)
+        {
+            Game.ObjectManager.SyncObject(this, player);
+        }
+
+        // HeroReincarnateAlive must reach every client so they clear the dead state; otherwise
+        // enemies who respawn in FoW return to lane permanently stuck as dead on the client.
         Game.PacketNotifier.NotifyHeroReincarnateAlive(this, parToRestore);
+
+        // If HeroReincarnateAlive itself re-shows the unit at spawn on the client, immediately
+        // hide it again for any player who does not currently have vision of the spawn point.
+        foreach (var player in humanPlayers)
+        {
+            if (IsSpawnedForPlayer(player.ClientId) && !IsVisibleForPlayer(player.ClientId))
+            {
+                Game.PacketNotifier.NotifyLeaveVisibilityClient(this, player.Team, player.ClientId);
+            }
+        }
         for (int i = 0; i < (int)SpellSlotType.SummonerSpellSlots; i++)
         {
             Spells[i]?.SendAmmoUpdate();

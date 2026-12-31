@@ -117,5 +117,6 @@ public static class BotTeamCoordinator
         _help.Clear();
         _rallies.Clear();
         _wardTrips.Clear();
+        TeamPlan.Reset();
     }
 }

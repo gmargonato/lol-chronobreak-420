@@ -73,6 +73,10 @@ namespace Spells
     // Q — Double Up: Hits primary target (on-hit) and bounces ExtraSpell1 (slot 0) to a unit behind them.
     public class MissFortuneRicochetShot : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect2Amount[System.Math.Clamp(level, 1, 5)] + GetTotalAttackDamage(owner) * spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -169,6 +173,8 @@ namespace Spells
     // W — Impure Shots: Passive handled in CharScriptMissFortune; Active grants AS + Grievous Wounds on-hit for 6s.
     public class MissFortuneViciousStrikes : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -190,6 +196,10 @@ namespace Spells
     // E — Make It Rain: After 0.5s delay, deals magic damage over 3s in 350 radius and slows enemies.
     public class MissFortuneScattershot : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => (spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient) * 0.6f;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -232,6 +242,10 @@ namespace Spells
     // R — Bullet Time: Channels 2.0s firing 8 cone waves of physical damage + Impure Shots stacks!
     public class MissFortuneBulletTime : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => (spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 3)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient) * 5f;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         private Vector3 coneDir;
         private int wavesFired;
         private float nextWaveTime;
@@ -546,6 +560,13 @@ namespace CharScripts
 {
     public class CharScriptMissFortune : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [2, 0, 1, 3];
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         private float lastDamagedTime;
 
         public override void OnActivate()

@@ -826,10 +826,13 @@ namespace Chronobreak.GameServer.Content.Navigation
                 destination = TranslateToNavGrid(destination);
             }
 
-            var cells = GetAllCellsInLineInt(origin, destination).GetEnumerator();
+            var cells = (checkVisible
+                ? GetAllCellsInLine(origin, destination)
+                : GetAllCellsInLineInt(origin, destination)).GetEnumerator();
 
-            bool prevPosHadBush = HasFlag(origin, NavigationGridCellFlags.HAS_GRASS, false);
+            bool originHasBush = HasFlag(origin, NavigationGridCellFlags.HAS_GRASS, false);
             bool destinationHasGrass = HasFlag(destination, NavigationGridCellFlags.HAS_GRASS, false);
+            bool exitedInitialBush = false;
 
             bool hasNext;
             while (hasNext = cells.MoveNext())
@@ -854,16 +857,21 @@ namespace Chronobreak.GameServer.Content.Navigation
 
                     bool isGrass = cell.HasFlag(NavigationGridCellFlags.HAS_GRASS);
 
-                    // If you are outside of a bush
-                    if (!prevPosHadBush && isGrass)
+                    // If you are outside of a bush, or exited your starting bush and hit a second bush
+                    if ((!originHasBush || exitedInitialBush) && isGrass)
                     {
                         break;
                     }
 
-                    // If you are in a different bush
-                    if (prevPosHadBush && destinationHasGrass && !isGrass)
+                    if (originHasBush && !isGrass)
                     {
-                        break;
+                        exitedInitialBush = true;
+
+                        // If you are in a different bush
+                        if (destinationHasGrass)
+                        {
+                            break;
+                        }
                     }
                 }
             }
@@ -1007,7 +1015,7 @@ namespace Chronobreak.GameServer.Content.Navigation
                     x += x_inc;
                     error += dy;
                 }
-                else //if (error == 0)
+                else if (n > 1) //if (error == 0)
                 {
                     yield return GetCell((short)(x + x_inc), y);
                     yield return GetCell(x, (short)(y + y_inc));

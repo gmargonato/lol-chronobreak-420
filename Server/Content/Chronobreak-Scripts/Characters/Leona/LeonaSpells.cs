@@ -75,6 +75,10 @@ namespace Spells
     // AA reset + 40/70/100/130/160 (+0.3 AP) bonus magic damage + 1.25s stun + Sunlight.
     public class LeonaShieldOfDaybreak : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect2Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Peel;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -117,6 +121,8 @@ namespace Spells
     // After 3s, explodes for 60/110/160/210/260 (+0.4 AP) magic damage + Sunlight; hitting an enemy extends buff 3s.
     public class LeonaSolarBarrier : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -150,6 +156,10 @@ namespace Spells
     // Last enemy champion hit is rooted for 0.5s and Leona dashes to them.
     public class LeonaZenithBlade : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "LeonaZenithBladeMissile", Range: 875);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -242,6 +252,10 @@ namespace Spells
     // 0.625s delay AoE: 150/250/350 (+0.8 AP) magic damage + Sunlight; center (125) 1.5s stun, outer (250) 80% slow for 1.5s.
     public class LeonaSolarFlare : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect4Amount[System.Math.Clamp(level, 1, 3)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.625f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -662,6 +676,13 @@ namespace CharScripts
 {
     public class CharScriptLeona : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [2, 0, 3, 1]; // E -> Q -> R -> W
+        public override int[]? BotSkillOrder => [1, 2, 0];      // Max W -> E -> Q
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.25f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

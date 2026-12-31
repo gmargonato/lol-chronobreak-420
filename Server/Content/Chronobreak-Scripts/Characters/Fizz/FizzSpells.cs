@@ -87,6 +87,17 @@ namespace Spells
     // Q — Urchin Strike: Fixed 550-unit dash through target, dealing basic attack damage + magic damage and on-hits.
     public class FizzPiercingStrike : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float physDmg = GetTotalAttackDamage(owner);
+            float magicDmg = data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient;
+            return physDmg + magicDmg;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -144,6 +155,28 @@ namespace Spells
     // W — Seastone Trident: Passive DoT handled in CharScriptFizz.OnHitUnit; Active grants bonus on-hit magic damage + Grievous Wounds for 5s.
     public class FizzSeastonePassive : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float ap = GetFlatMagicDamageMod(owner);
+            float activeBonus = data.Effect5Amount[rank] + ap * data.Coefficient2;
+            float flatDot = data.Effect1Amount[rank] + ap * data.Coefficient;
+            float missingPct = data.Effect2Amount[rank] / 100f;
+            float missingHp = target?.Stats != null
+                ? Math.Max(0f, target.Stats.HealthPoints.Total - target.Stats.CurrentHealth)
+                : 0f;
+            float dotTotal = flatDot + missingHp * missingPct;
+            if (target != null && target is not Champion)
+            {
+                dotTotal = Math.Min(dotTotal, 300f);
+            }
+            // Active on-hit (~2 strikes in combo) + 3s missing-HP bleed.
+            return activeBonus * 2f + dotTotal;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -165,6 +198,14 @@ namespace Spells
     // E1 — Playful: Hop onto trident (untargetable for 0.75s), swap E to FizzJumpTwo; slam + slow if not recasted.
     public class FizzJump : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            return spell.Data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Peel | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Untargetable;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -258,6 +299,14 @@ namespace Spells
     // R — Chum the Waters: Fires ExtraSpell5 (slot 4) FizzMarinerDoomMissile.
     public class FizzMarinerDoom : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 3);
+            return spell.Data.Effect1Amount[rank] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "FizzMarinerDoomMissile", Range: 1275, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Champions);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -777,6 +826,12 @@ namespace CharScripts
 {
     public class CharScriptFizz : CharScript
     {
+        public override string? BotCombatStyle => "Assassin";
+        public override int[]? BotOffenseOrder => [3, 0, 1, 2]; // R -> Q -> W -> E (E reserved unless lethal/defence)
+        public override int[]? BotSkillOrder => [2, 1, 0];      // Max E -> W -> Q
+        public override float BotManaReserve => 0.15f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.35f;
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

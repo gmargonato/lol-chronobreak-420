@@ -9,6 +9,17 @@ namespace Spells
 {
     public class SyndraW : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float baseDmg = data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : (40f + 40f * rank);
+            float ratio = data.Coefficient > 0 ? data.Coefficient : 0.7f;
+            return baseDmg + GetFlatMagicDamageMod(owner) * ratio;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         // Bots: only with a sphere to pick up; an empty grab still costs mana.
         public override bool? BotWantsCast(AttackableUnit target) => SyndraPackage.GetActiveSpheres(owner)
             .Any(s => Vector2.Distance(owner.Position, s.Position) <= GrabRange) ? null : false;
@@ -142,6 +153,16 @@ namespace Spells
 
     public class SyndraWCast : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            var state = SyndraPackage.GetWState(owner);
+            int rank = Math.Clamp(state.Rank > 0 ? state.Rank : level, 1, 5);
+            var data = spell.Data;
+            float baseDmg = data.Effect2Amount[rank] > 0 ? data.Effect2Amount[rank] : (40f + 40f * rank);
+            float ratio = data.Coefficient > 0 ? data.Coefficient : 0.7f;
+            return baseDmg + GetFlatMagicDamageMod(owner) * ratio;
+        }
         private const float ThrowRange = 950f;
         private const float ImpactRadius = 210f;
 

@@ -86,6 +86,8 @@ namespace Spells
     // ---------------- Q: Broken Wings ----------------
     public class RivenTriCleave : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         // Bots: the second and third cast are the point of this ability.
@@ -216,6 +218,8 @@ namespace Spells
     // ---------------- W: Ki Burst ----------------
     public class RivenMartyr : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         private static readonly float[] BaseDamage = { 50f, 80f, 110f, 140f, 170f };
         private const float StunDuration = 0.75f;
 
@@ -257,6 +261,8 @@ namespace Spells
     // ---------------- E: Valor ----------------
     public class RivenFeint : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
         private static readonly float[] ShieldBase = { 90f, 120f, 150f, 180f, 210f };
         private const float DashDistance = 325f;
         private const float ShieldDuration = 1.5f;
@@ -302,6 +308,8 @@ namespace Spells
     // ---------------- R: Blade of the Exile ----------------
     public class RivenFengShuiEngine : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         private const float Duration = 15f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -331,6 +339,8 @@ namespace Spells
     // ---------------- R2: Wind Slash ----------------
     public class RivenIzunaBlade : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             DoesntBreakShields = true, // its missiles do
@@ -608,6 +618,12 @@ namespace CharScripts
 {
     public class CharScriptRiven : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 0, 1, 3]; // E -> Q -> W -> R
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.32f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

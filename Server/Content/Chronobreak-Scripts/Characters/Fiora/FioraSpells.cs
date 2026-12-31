@@ -74,6 +74,8 @@ namespace Spells
 
     public class FioraQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -107,6 +109,25 @@ namespace Spells
 
     public class FioraRiposte : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target == owner)
+            {
+                foreach (var enemy in GetUnitsInArea(owner, owner.Position3D, 600f, FioraKit.EnemyChamps, default, true))
+                {
+                    if (enemy is Champion && !enemy.Stats.IsDead) return true;
+                }
+                return false;
+            }
+            if (target is Champion c)
+            {
+                return System.Numerics.Vector2.Distance(owner.Position, c.Position) <= 350f;
+            }
+            return false;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -178,6 +199,8 @@ namespace Spells
 
     public class FioraFlurry : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -203,6 +226,18 @@ namespace Spells
 
     public class FioraDance : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Untargetable | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c || c == owner) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.35f || targetHp < 0.55f) return true;
+            if (myHp > 0.70f && targetHp > 0.75f) return false;
+            return null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -623,6 +658,13 @@ namespace CharScripts
 {
     public class CharScriptFiora : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [0, 2, 3];    // Q -> E -> R (W riposte handled defensively)
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

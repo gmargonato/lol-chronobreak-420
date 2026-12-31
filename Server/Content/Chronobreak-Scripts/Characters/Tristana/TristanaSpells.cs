@@ -43,6 +43,8 @@ namespace Spells
     // 5s Attack Speed steroid (Effect1Amount: 30/50/70/90/110% in 4.20 INI), 0 mana cost.
     public class RapidFire : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -67,6 +69,8 @@ namespace Spells
     // Resets CD on champion kill or assist (handled in CharScriptTristana).
     public class RocketJump : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -104,6 +108,8 @@ namespace Spells
     // Active: 5s magic DoT dealing 80/125/170/215/260 (+1.0 AP) total magic dmg + 50% Grievous Wounds.
     public class DetonatingShot : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -141,6 +147,8 @@ namespace Spells
     // Single-target 300/400/500 (+1.5 AP) magic nuke + AoE knockback (600/800/1000 distance) to target and enemies within 200.
     public class BusterShot : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -407,6 +415,13 @@ namespace CharScripts
 {
     public class CharScriptTristana : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [2, 0, 3]; // E -> Q -> R; W (Rocket Jump) omitted from offense
+        public override int[]? BotSkillOrder => [2, 0, 1];
+        public override float BotManaReserve => 0.16f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

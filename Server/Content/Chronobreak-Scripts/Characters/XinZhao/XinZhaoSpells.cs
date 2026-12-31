@@ -69,6 +69,8 @@ namespace Spells
     // ---------------- Q: Three Talon Strike ----------------
     public class XenZhaoComboTarget : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -105,6 +107,8 @@ namespace Spells
     // ---------------- W: Battle Cry ----------------
     public class XenZhaoBattleCry : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         private static readonly float[] AttackSpeedBonus = { 0.40f, 0.50f, 0.60f, 0.70f, 0.80f };
         private const float Duration = 5f;
 
@@ -125,6 +129,25 @@ namespace Spells
     // ---------------- E: Audacious Charge ----------------
     public class XenZhaoSweep : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return target is LaneMinion ? false : null;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.25f && targetHp > 0.30f) return false;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.65f || targetHp > 0.30f) return false;
+                }
+            }
+            return null;
+        }
         private static readonly float[] BaseDamage = { 70f, 105f, 140f, 175f, 210f };
         private static readonly float[] SlowPct = { 0.25f, 0.30f, 0.35f, 0.40f, 0.45f };
         private const float AoERadius = 250f;
@@ -187,6 +210,24 @@ namespace Spells
     // ---------------- R: Crescent Sweep ----------------
     public class XenZhaoParry : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            int champsInRange = 0;
+            foreach (var unit in GetUnitsInArea(owner, owner.Position3D, SweepRadius, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (unit is Champion && !unit.Stats.IsDead) champsInRange++;
+            }
+            if (champsInRange == 0) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            bool challenged = GetBuffCountFromCaster(c, owner, nameof(Buffs.XenZhaoPuncture)) > 0;
+            if (champsInRange == 1 && !challenged && myHp > 0.40f && targetHp > 0.25f) return false;
+            return champsInRange >= 2 || myHp <= 0.45f || targetHp <= 0.35f || challenged;
+        }
         private static readonly float[] BaseDamage = { 75f, 175f, 275f };
         private static readonly float[] ResistsPerChamp = { 15f, 20f, 25f };
         private const float SweepRadius = 500f;
@@ -392,6 +433,13 @@ namespace CharScripts
 {
     public class CharScriptXinZhao : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 0, 1, 3]; // E -> Q -> W -> R
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.15f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         private static readonly float[] QBonusDamage = { 15f, 30f, 45f, 60f, 75f };
         private static readonly float[] WPassiveHeal = { 26f, 32f, 38f, 44f, 50f };
 

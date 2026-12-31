@@ -91,6 +91,10 @@ namespace Spells
     // start and end with it but bulge less and more, which fills out the crescent.
     public class DianaArc : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Range: 850f, Radius: 150f, Speed: 1600f, Delay: 0.25f);
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -210,6 +214,8 @@ namespace Spells
     // W — Pale Cascade. Three orbs are circle missiles parked around Diana.
     public class DianaOrbs : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -303,6 +309,16 @@ namespace Spells
     // E — Moonfall. Pull, then the ini slow. The old 0.5s stun is not stacked on top of that.
     public class DianaVortex : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+        public override float BotRange => 420f;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            return System.Numerics.Vector2.Distance(owner.Position, c.Position) <= 420f ? true : false;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -348,6 +364,37 @@ namespace Spells
     // R — Lunar Rush.
     public class DianaTeleport : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.25f && targetHp > 0.25f) return false;
+
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && System.Numerics.Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.65f || targetHp > 0.30f) return false;
+                }
+            }
+
+            bool marked = GetBuffCountFromCaster(c, owner, nameof(Buffs.DianaMoonlight)) > 0;
+            if (marked) return true;
+
+            int qLevel = GetSlotSpellLevel(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots);
+            float qCd = qLevel > 0 ? GetSlotSpellCooldownTime(owner, 0, SpellbookType.SPELLBOOK_CHAMPION, SpellSlotType.SpellSlots) : 99f;
+            if (qLevel > 0 && qCd <= 1.2f && targetHp > 0.35f)
+            {
+                return false; // throw Q first for the Moonlight reset
+            }
+            return null;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -574,6 +621,13 @@ namespace CharScripts
 {
     public class CharScriptDiana : CharScript
     {
+        public override string? BotCombatStyle => "Assassin";
+        public override int[]? BotOffenseOrder => [0, 3, 1, 2]; // Q -> R -> W -> E
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.32f;
+
         int hits;
         float lastHitTime;
 

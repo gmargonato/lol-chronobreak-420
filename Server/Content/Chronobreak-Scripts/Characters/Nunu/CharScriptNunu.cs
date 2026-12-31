@@ -11,6 +11,13 @@ namespace CharScripts
 {
     public class CharScriptNunu : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [2, 1, 3];    // E -> W -> R (Q consume is minion/heal only)
+        public override int[]? BotSkillOrder => [2, 0, 1];      // Max E -> Q -> W
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         public override void OnHitUnit(AttackableUnit target, ref float damageAmount, DamageType damageType,
             DamageSource damageSource, ref HitResult hitResult)
         {

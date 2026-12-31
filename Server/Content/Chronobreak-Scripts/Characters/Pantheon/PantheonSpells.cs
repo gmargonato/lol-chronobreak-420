@@ -13,6 +13,8 @@ namespace Spells
     // Coefficient (1.3) is the bonus-AD ratio.
     public class PantheonQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -42,6 +44,30 @@ namespace Spells
     // W — Aegis of Zeonia. Leap, then magic damage and a stun once the dash lands.
     public class PantheonW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is LaneMinion || target == owner) return false;
+            if (target is not Champion c) return null;
+            float dist = System.Numerics.Vector2.Distance(owner.Position, c.Position);
+            if (dist > MaxLeapRange + 50f) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.25f && targetHp > 0.25f) return false;
+            bool hasPassive = GetBuffCountFromCaster(owner, owner, nameof(Buffs.PantheonpassiveShield)) > 0;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && System.Numerics.Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    float safeHp = hasPassive ? 0.45f : 0.55f;
+                    if (myHp < safeHp || targetHp > 0.30f) return false;
+                }
+            }
+            return null;
+        }
         private const float MaxLeapRange = 600f;
         private const float CloseRange = 75f;
         private const float LandingBuffer = 125f;
@@ -105,6 +131,11 @@ namespace Spells
     // E — Heartseeker Strike. The cone channel is ExtraSpell1 (slot 0).
     public class PantheonE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override float BotRange => 625f;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Range: 625f, Radius: 140f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 0.25f);
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -208,6 +239,39 @@ namespace Spells
     // R — Grand Skyfall. 2 second channel, then the fall spell (ExtraSpell2, slot 1).
     public class PantheonRJump : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 5500f, Radius: 450f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 2.5f);
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c || c == owner) return false;
+            float dist = System.Numerics.Vector2.Distance(owner.Position, c.Position);
+            if (dist < 900f || dist > 5500f) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.45f) return false;
+            // Do not start a 2s channel with an enemy champion already on top of Pantheon.
+            foreach (var threat in GetUnitsInArea(owner, owner.Position3D, 700f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (threat is Champion && !threat.Stats.IsDead) return false;
+            }
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && System.Numerics.Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.70f || targetHp > 0.35f) return false;
+                }
+            }
+            int clustered = 0;
+            foreach (var enemy in GetUnitsInArea(owner, c.Position3D, 500f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (enemy is Champion && !enemy.Stats.IsDead) clustered++;
+            }
+            return (targetHp <= 0.60f || clustered >= 2) ? null : false;
+        }
         private Vector3 targetPos;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -610,6 +674,13 @@ namespace CharScripts
 {
     public class CharScriptPantheon : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [1, 0, 2, 3]; // W -> Q -> E -> R (PantheonRJump.BotWantsCast gates R to 900-5500 engages)
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

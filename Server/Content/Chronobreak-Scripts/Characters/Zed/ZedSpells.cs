@@ -11,6 +11,16 @@ namespace Spells
     // ZedShurikenMisThree exists as data but is not an extra slot, so the R shadow reuses MisTwo.
     public class ZedShuriken : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float bonusAd = System.Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
+            return data.Effect1Amount[rank] + bonusAd * data.Coefficient;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "ZedShurikenMisOne");
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -52,6 +62,16 @@ namespace Spells
     // E — Shadow Slash. ExtraSpell3 repeats it from each living shadow.
     public class ZedPBAOEDummy : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float bonusAd = System.Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
+            return data.Effect1Amount[rank] + bonusAd * data.Coefficient;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             // Slash breaks spell shields itself, before its damage.
@@ -90,6 +110,8 @@ namespace Spells
     // W — Living Shadow. The missile is ExtraSpell5. Arrival spawns the shadow; a fallback covers a missile that never ends.
     public class ZedShadowDash : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -128,6 +150,13 @@ namespace Spells
     // ExtraSpell4 — swap with the W shadow, then put Living Shadow back on cooldown.
     public class ZedW2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
+        public override bool? BotWantsRecast(AttackableUnit? target) =>
+            Buffs.ZedState.WantsShadowSwap(owner, false, target);
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            BotWantsRecast(target == owner ? null : target);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -144,6 +173,30 @@ namespace Spells
     // R — Death Mark.
     public class ZedUlt : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 3);
+            var data = spell.Data;
+            float totalAd = GetTotalAttackDamage(owner);
+            float flat = totalAd * (data.Coefficient > 0f ? data.Coefficient : 1f);
+            float percent = data.Effect2Amount[rank] > 0f ? data.Effect2Amount[rank] / 100f : (0.05f + 0.15f * rank);
+            float bonusAd = System.Math.Max(0f, totalAd - GetBaseAttackDamage(owner));
+            float followUp = totalAd * 1.5f;
+            if (owner.Spells.Q.Level > 0)
+            {
+                int qRank = System.Math.Clamp(owner.Spells.Q.Level, 1, 5);
+                followUp += owner.Spells.Q.Data.Effect1Amount[qRank] + bonusAd * owner.Spells.Q.Data.Coefficient;
+            }
+            if (owner.Spells.E.Level > 0)
+            {
+                int eRank = System.Math.Clamp(owner.Spells.E.Level, 1, 5);
+                followUp += owner.Spells.E.Data.Effect1Amount[eRank] + bonusAd * owner.Spells.E.Data.Coefficient;
+            }
+            return flat + followUp * percent;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Untargetable | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -195,6 +248,13 @@ namespace Spells
     // ExtraSpell6 — swap with the R shadow.
     public class ZedR2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
+        public override bool? BotWantsRecast(AttackableUnit? target) =>
+            Buffs.ZedState.WantsShadowSwap(owner, true, target);
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            BotWantsRecast(target == owner ? null : target);
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -355,6 +415,89 @@ namespace Buffs
             }
             return (W.TryGetValue(zed.NetId, out var w) && w.Unit == unit)
                 || (R.TryGetValue(zed.NetId, out var r) && r.Unit == unit);
+        }
+
+        internal static bool WantsShadowSwap(ObjAIBase zed, bool ult, AttackableUnit? target)
+        {
+            var map = ult ? R : W;
+            if (!map.TryGetValue(zed.NetId, out var slot) || slot.Unit == null || IsDead(slot.Unit))
+            {
+                return false;
+            }
+
+            Vector2 zedPos = zed.Position;
+            Vector2 shadowPos = slot.Unit.Position;
+            Vector3 shadowPos3 = slot.Unit.Position3D;
+
+            float maxHp = GetMaxHealth(zed);
+            float hp = maxHp > 0f ? zed.Stats.CurrentHealth / maxHp : 1f;
+
+            int enemiesNearZed = 0;
+            float closestEnemyToZed = float.MaxValue;
+            foreach (var u in FCS.GetUnitsInArea(zed, zed.Position3D, 550f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes))
+            {
+                if (IsDead(u)) continue;
+                enemiesNearZed++;
+                float d = Vector2.Distance(zedPos, u.Position);
+                if (d < closestEnemyToZed) closestEnemyToZed = d;
+            }
+
+            int enemiesNearShadow = 0;
+            float closestEnemyToShadow = float.MaxValue;
+            foreach (var u in FCS.GetUnitsInArea(zed, shadowPos3, 550f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes))
+            {
+                if (IsDead(u)) continue;
+                enemiesNearShadow++;
+                float d = Vector2.Distance(shadowPos, u.Position);
+                if (d < closestEnemyToShadow) closestEnemyToShadow = d;
+            }
+
+            bool zedUnderTurret = false;
+            foreach (var t in FCS.GetUnitsInArea(zed, zed.Position3D, 800f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets))
+            {
+                if (!IsDead(t)) { zedUnderTurret = true; break; }
+            }
+            bool shadowUnderTurret = false;
+            foreach (var t in FCS.GetUnitsInArea(zed, shadowPos3, 800f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets))
+            {
+                if (!IsDead(t)) { shadowUnderTurret = true; break; }
+            }
+
+            bool shadowSafer = !shadowUnderTurret
+                && (enemiesNearShadow < enemiesNearZed || (enemiesNearShadow == enemiesNearZed && closestEnemyToShadow > closestEnemyToZed + 120f));
+
+            // Escape: low HP, turret dive exit, or surrounded while hurt.
+            if (hp < 0.35f && shadowSafer)
+            {
+                return true;
+            }
+            if (zedUnderTurret && !shadowUnderTurret
+                && (target == null || IsDead(target) || Vector2.Distance(zedPos, target.Position) > 450f))
+            {
+                return true;
+            }
+            if (enemiesNearZed >= 2 && hp < 0.55f && shadowSafer)
+            {
+                return true;
+            }
+
+            // Aggressive swap-in: healthy Zed chasing a killable target much closer to the shadow.
+            if (target is Champion && !IsDead(target) && hp >= 0.50f && !shadowUnderTurret)
+            {
+                float targetMaxHp = GetMaxHealth(target);
+                float targetHp = targetMaxHp > 0f ? target.Stats.CurrentHealth / targetMaxHp : 1f;
+                if (targetHp <= 0.35f)
+                {
+                    float distZed = Vector2.Distance(zedPos, target.Position);
+                    float distShadow = Vector2.Distance(shadowPos, target.Position);
+                    if (distShadow <= 350f && distShadow + 200f < distZed)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         static Minion Living(ObjAIBase zed, bool ult)
@@ -691,6 +834,12 @@ namespace CharScripts
 {
     public class CharScriptZed : CharScript
     {
+        public override string? BotCombatStyle => "Assassin";
+        public override int[]? BotOffenseOrder => [3, 1, 2, 0]; // R -> W -> E -> Q
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.35f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

@@ -274,6 +274,8 @@ namespace Spells
     // Q — H-28G Evolution Turret (or UPGRADE!!! H-28Q Apex Turret).
     public class HeimerdingerQ : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -352,6 +354,8 @@ namespace Spells
     // W — Hextech Micro-Rockets (or UPGRADE!!! Hextech Rocket Swarm: 4 waves of 5 rockets).
     public class HeimerdingerW : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             DoesntBreakShields = true, // the rockets do when landing
@@ -384,6 +388,8 @@ namespace Spells
     // E — CH-2 Electron Storm Grenade (or UPGRADE!!! CH-3X Lightning Grenade: 3 bounces).
     public class HeimerdingerE : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1200);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -418,6 +424,8 @@ namespace Spells
     // R — UPGRADE!!! Empowers next Q, W, or E (free mana); recast to cancel.
     public class HeimerdingerR : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -920,6 +928,50 @@ namespace CharScripts
 {
     public class CharScriptHeimerdinger : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [3, 2, 0, 1];
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
+        public override Vector2? BotDesiredStep(AttackableUnit? target)
+        {
+            if (IsDead(owner)) return null;
+
+            bool enemyNearby = target is Champion && !IsDead(target) && target.Team != owner.Team
+                && Vector2.Distance(owner.Position, target.Position) <= 650f;
+            if (!enemyNearby)
+            {
+                foreach (var enemy in GetUnitsInArea(owner, owner.Position3D, 650f, Spells.HeimerdingerKit.Enemies, default, true))
+                {
+                    if (enemy is Champion && !IsDead(enemy))
+                    {
+                        enemyNearby = true;
+                        break;
+                    }
+                }
+            }
+            if (!enemyNearby) return null;
+
+            Vector2 sum = Vector2.Zero;
+            int count = 0;
+            foreach (var ally in GetUnitsInArea(owner, owner.Position3D, 750f, Spells.HeimerdingerKit.Allies, default, true))
+            {
+                if (ally is Minion m && !IsDead(m) && m.Owner == owner
+                    && (m.Model == "HeimerTYellow" || m.Model == "HeimerTBlue"))
+                {
+                    sum += m.Position;
+                    count++;
+                }
+            }
+            if (count == 0) return null;
+
+            Vector2 centroid = sum / count;
+            float dist = Vector2.Distance(owner.Position, centroid);
+            return dist > 200f && dist <= 650f ? centroid : null;
+        }
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

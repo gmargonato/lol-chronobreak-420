@@ -79,6 +79,10 @@ namespace Spells
     // Q — Arcane Smash. Close knockback + shockwave missile; magic damage + slow.
     public class MaokaiTrunkLine : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -133,6 +137,10 @@ namespace Spells
     // W — Twisted Advance. Untargetable dash to enemy -> % max HP magic damage + root.
     public class MaokaiUnstableGrowth : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => GetMaxHealth(target, PrimaryAbilityResourceType.MANA) * (spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient) / 100f;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Untargetable;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             // Breaks spell shields when he arrives, not at the cast.
@@ -157,6 +165,10 @@ namespace Spells
     // E — Sapling Toss. Lobbed sapling: landing dmg + 35s chasing sapling -> AoE explosion + 50% slow.
     public class MaokaiSapling2 : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         // The sapling flies a fixed 0.85 s whatever the distance.
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 1.1f);
 
@@ -269,6 +281,10 @@ namespace Spells
     // R — Vengeful Maelstrom (4.11 rework: mobile 20% DR aura centered on Maokai, up to 10s, releases stored dmg on end).
     public class MaokaiDrain3 : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect3Amount[System.Math.Clamp(level, 1, 3)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.MaokaiDrain3)), 475f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -922,6 +938,13 @@ namespace CharScripts
 {
     public class CharScriptMaokai : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [1, 0, 2, 3]; // W -> Q -> E -> R
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.26f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

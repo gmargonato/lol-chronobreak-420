@@ -12,6 +12,13 @@ namespace CharScripts
 {
     public class CharScriptAnnie : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [3, 0, 1]; // R -> Q -> W; E (Molten Shield) omitted from offense
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         private static readonly float[] StunDurationByLevel =
         {
             1.25f, 1.25f, 1.25f, 1.25f, 1.25f, // Levels 1-5

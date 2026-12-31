@@ -9,6 +9,11 @@ namespace Spells
 {
     public class VelkozE : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target) =>
+            (40f + 30f * Math.Clamp(level, 1, 5)) + GetFlatMagicDamageMod(owner) * 0.5f;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

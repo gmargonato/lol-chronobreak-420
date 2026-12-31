@@ -91,6 +91,8 @@ namespace Spells
     // Q — Phosphorus Bomb. Lobbed skillshot revealing area + champions for 6s (no blind).
     public class PhosphorusBomb : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1125, Range: 825);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -172,6 +174,8 @@ namespace Spells
     // W — Valkyrie. Dash to target location leaving a burning trail.
     public class CarpetBomb : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -216,6 +220,8 @@ namespace Spells
     // E — Gatling Gun. 4s cone physical DoT + stacking armor shred.
     public class GGun : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -247,6 +253,8 @@ namespace Spells
     // R — Missile Barrage. 7-charge ammo system; every 3rd missile is a Big One (+50% dmg & 300 radius).
     public class MissileBarrage : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "MissileBarrageMissile", Delay: 0.17f, Range: 1225, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -722,6 +730,13 @@ namespace CharScripts
 {
     public class CharScriptCorki : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [0, 3, 2]; // Q -> R -> E; W (Valkyrie) omitted from offense
+        public override int[]? BotSkillOrder => [0, 2, 1];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

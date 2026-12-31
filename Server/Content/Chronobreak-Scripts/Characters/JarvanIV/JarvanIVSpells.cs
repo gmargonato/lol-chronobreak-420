@@ -88,6 +88,54 @@ namespace Spells
     // Hitting own Demacian Standard pulls Jarvan to the flag, knocking up enemies in his path for 0.75s.
     public class JarvanIVDragonStrike : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Range: 770f, Radius: 70f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 0.4f);
+
+        private AttackableUnit? FindOwnFlag(float maxDist)
+        {
+            foreach (var u in GetUnitsInArea(owner, owner.Position3D, maxDist,
+                SpellDataFlags.AffectFriends | SpellDataFlags.AffectMinions | SpellDataFlags.AffectUntargetable | SpellDataFlags.NotAffectSelf, default, true))
+            {
+                if (!u.Stats.IsDead && GetBuffCountFromCaster(u, owner, nameof(Buffs.JarvanIVDemacianStandard)) > 0)
+                {
+                    return u;
+                }
+            }
+            return null;
+        }
+
+        public override Vector2? BotAim(AttackableUnit target)
+        {
+            if (target is not Champion c) return null;
+            var flag = FindOwnFlag(820f);
+            if (flag == null) return null;
+            if (Vector2.Distance(flag.Position, c.Position) <= 240f)
+            {
+                return flag.Position;
+            }
+            return null;
+        }
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return null;
+            var flag = FindOwnFlag(820f);
+            if (flag == null || Vector2.Distance(flag.Position, c.Position) > 240f) return null;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            foreach (var obj in GetUnitsInArea(owner, flag.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && Vector2.Distance(t.Position, flag.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.60f && targetHp > 0.30f) return false;
+                }
+            }
+            return true;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastTime = 0.4f,
@@ -149,6 +197,8 @@ namespace Spells
     // 5s shield: 50/90/130/170/210 (+20/30/40/50/60 per nearby enemy champ within 525 range) + 2s 15/20/25/30/35% slow.
     public class JarvanIVGoldenAegis : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -196,6 +246,22 @@ namespace Spells
     // Active: throws flag (0.25s delay), deals 60/105/150/195/240 (+0.80 AP) magic damage, lasts 8s granting allies +10/13/16/19/22% AS.
     public class JarvanIVDemacianStandard : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 850f, Radius: 200f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 0.36f);
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion
+                && owner.Stats.ManaPoints.Total > 0
+                && owner.Stats.CurrentMana < owner.Stats.ManaPoints.Total * 0.45f)
+            {
+                return false;
+            }
+            return null;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastTime = 0.115f,
@@ -230,6 +296,37 @@ namespace Spells
     // Unstoppable leap to enemy Champion: 200/325/450 (+1.5 Bonus AD) physical damage + 3.5s impassable arena. Recastable to collapse.
     public class JarvanIVCataclysm : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
+        public override bool BotUsesRecast => false;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.JarvanIVCataclysm)) > 0)
+            {
+                if (myHp < 0.25f) return true;
+                foreach (var u in GetUnitsInArea(owner, owner.Position3D, 380f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+                {
+                    if (!u.Stats.IsDead) return false;
+                }
+                return true;
+            }
+
+            if (target is not Champion c) return false;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.35f && targetHp > 0.25f) return false;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.65f || targetHp > 0.35f) return false;
+                }
+            }
+            return null;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             DoesntBreakShields = true,
@@ -886,6 +983,13 @@ namespace CharScripts
 {
     public class CharScriptJarvanIV : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 0, 3, 1]; // E -> Q -> R -> W
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

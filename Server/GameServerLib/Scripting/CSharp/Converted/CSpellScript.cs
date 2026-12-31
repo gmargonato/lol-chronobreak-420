@@ -58,6 +58,10 @@ public class CSpellScript : CInstance, ISpellScript, IBotSpellHints
     public virtual bool BotUsesRecast => true;
     public virtual BotShot? BotShot => null;
     public virtual bool? BotHelpsAllies => null;
+    public virtual BotIntent BotIntent => BotIntent.None;
+    public virtual bool? BotWantsRecast(AttackableUnit? target) => null;
+    public virtual float? BotDamage(AttackableUnit target) => null;
+    public virtual DamageType? BotDamageType => null;
     // SPELL SPECIFIC
     public virtual bool CanCast()
     {

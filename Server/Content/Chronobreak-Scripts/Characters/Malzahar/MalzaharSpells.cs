@@ -15,6 +15,10 @@ namespace Spells
     // Q — Call of the Void
     public class AlZaharCalloftheVoid : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 900f, Radius: 150f, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 0.75f);
         private const float PortalHalfSpread = 200f;
         private const float PortalDelay = 0.5f;
 
@@ -117,6 +121,10 @@ namespace Spells
     // W — Null Zone
     public class AlZaharNullZone : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 800f, Radius: ZoneRadius, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant, Delay: 0.25f);
         private const float ZoneRadius = 240f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -157,6 +165,8 @@ namespace Spells
     // E — Malefic Visions
     public class AlZaharMaleficVisions : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -184,6 +194,35 @@ namespace Spells
     // R — Nether Grasp
     public class AlZaharNetherGrasp : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+        public override float BotRange => 700f;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            foreach (var obj in GetUnitsInArea(owner, owner.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && Vector2.Distance(t.Position, owner.Position) <= t.GetTotalAttackRange() + 60f)
+                {
+                    if (myHp < 0.65f || targetHp > 0.30f) return false;
+                }
+            }
+            if (myHp < 0.30f && targetHp > 0.25f)
+            {
+                int otherEnemies = 0;
+                foreach (var u in GetUnitsInArea(owner, owner.Position3D, 700f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+                {
+                    if (u != c && !u.Stats.IsDead) otherEnemies++;
+                }
+                if (otherEnemies > 0) return false;
+            }
+            return null;
+        }
+
         private const float ChannelSeconds = 2.5f;
         private const int TotalTicks = 5;
         private const float TickInterval = 0.5f;
@@ -714,6 +753,13 @@ namespace CharScripts
 {
     public class CharScriptMalzahar : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [2, 1, 0, 3];
+        public override int[]? BotSkillOrder => [2, 0, 1];
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         private const float VoidlingDuration = 21.0f;
 
         public override void OnActivate()

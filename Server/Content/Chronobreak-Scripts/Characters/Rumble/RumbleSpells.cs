@@ -92,6 +92,8 @@ namespace Spells
     // ---------------- Q: Flamespitter ----------------
     public class RumbleFlameThrower : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         private static readonly float[] TotalBaseDamage = { 75f, 135f, 195f, 255f, 315f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -126,6 +128,8 @@ namespace Spells
     // ---------------- W: Scrap Shield ----------------
     public class RumbleShield : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         private static readonly float[] ShieldBase = { 50f, 80f, 110f, 140f, 170f };
         private static readonly float[] MoveSpeedPct = { 0.10f, 0.15f, 0.20f, 0.25f, 0.30f };
 
@@ -154,6 +158,8 @@ namespace Spells
     // ---------------- E: Electro Harpoon ----------------
     public class RumbleGrenade : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -263,6 +269,8 @@ namespace Spells
     // ---------------- R: The Equalizer ----------------
     public class RumbleCarpetBomb : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         private static readonly float[] BaseDps = { 130f, 185f, 240f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -726,6 +734,12 @@ namespace CharScripts
 {
     public class CharScriptRumble : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [3, 2, 0]; // R -> E -> Q; W (Scrap Shield) omitted from offense
+        public override int[]? BotSkillOrder => [0, 2, 1];
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.36f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

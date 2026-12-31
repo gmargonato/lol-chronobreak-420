@@ -94,10 +94,18 @@ public partial class GenericBot
                 bool allyNear = Game.ObjectManager.GetAllChampions()
                     .Any(a => a.Team == bot.Owner.Team && a != bot.Owner && !a.Stats.IsDead && Vector2.Distance(a.Position, enemy.Position) < 1300);
                 float pushed = Math.Clamp((turretDist - 1200f) / 3000f, 0f, 1f);
-                float score = (1f - HealthRatio(enemy)) * 1.5f + (allyNear ? 0.8f : 0f) + pushed * 0.8f - dist / 8000f;
+                float score = (1f - HealthRatio(enemy)) * 1.5f + (allyNear ? 0.8f : 0f) + pushed * 0.8f - dist / 8000f
+                    - bot.ThreatGrid.NetDangerAt(enemy.Position) * 0.25f;
                 if (CounterGank(enemy)) score += 0.55f;
                 if (enemy == _previousGank && GameSeconds - _previousGankAt < 90f && HealthRatio(enemy) < 0.55f)
                     score += 0.18f;
+                // Two against two, as it will be when we get there. A lost or endless fight is no gank, whoever is low.
+                var fight = bot.EstimateFight(enemy, enemy.Position, 0.3f);
+                if (fight.Margin < 0.05f || fight.Kill >= FightEstimate.Never && fight.Margin < 0.4f) continue;
+                score += fight.Margin * 0.6f - 0.2f;
+                int visits = VisitsTo(enemy);
+                if (visits >= 2 && fight.Kill > 3f) continue;
+                score -= visits * 0.3f;
                 if (score >= threshold) candidates.Add((enemy, score));
             }
             if (candidates.Count == 0) return null;
@@ -106,8 +114,18 @@ public partial class GenericBot
             return choice.Enemy;
         }
 
+        private readonly List<(Champion Who, float At)> _visits = [];
+
+        /// <summary>How often we came for this enemy in the last three minutes without getting it.</summary>
+        private int VisitsTo(Champion enemy)
+        {
+            _visits.RemoveAll(v => GameSeconds - v.At > 180f);
+            return _visits.Count(v => v.Who == enemy);
+        }
+
         private void StartGank(Champion target, float score, float now)
         {
+            _visits.Add((target, now));
             GankTarget = target;
             _gankLastSeen = now;
             _ganks++;
@@ -151,13 +169,15 @@ public partial class GenericBot
             if (target.Stats.IsDead)
             {
                 _gankKills++;
+                _visits.RemoveAll(v => v.Who == target);
                 return EndGank($"KILL on {target.Model} ({_gankKills}/{_ganks} ganks)", now, cooldown: 20f);
             }
             if (now - _gankLastSeen > (Stage == GankStage.Engage ? 2f : 4f))
             {
                 return EndGank($"lost sight of {target.Model}", now, cooldown: 30f);
             }
-            if (HealthRatio(bot.Owner) < 0.3f)
+            var odds = !visible ? default : Stage == GankStage.Engage ? bot.Estimate(target) : bot.EstimateFight(target, target.Position, 0.3f);
+            if (HealthRatio(bot.Owner) < 0.3f && !odds.Finishes)
             {
                 return AbortGank("own health too low", now, cooldown: 45f);
             }
@@ -169,13 +189,9 @@ public partial class GenericBot
                 bot._navigation.MoveVia(_gankLastPosition);
                 return true;
             }
-            var nearby = Game.ObjectManager.GetAllChampions().Where(c => !c.Stats.IsDead
-                && (c.Team == bot.Owner.Team || c.IsVisibleByTeam(bot.Owner.Team))
-                && Vector2.Distance(c.Position, target.Position) < 1300f).ToList();
-            int allies = nearby.Count(c => c.Team == bot.Owner.Team && c != bot.Owner);
-            if (nearby.Count(c => c.Team != bot.Owner.Team) > allies + 1 && HealthRatio(target) > 0.25f)
+            if (odds.Losing && !(odds.Finishes && odds.Kill < 1.5f))
             {
-                return AbortGank("enemy reinforcements", now, 18f);
+                return AbortGank($"it turned ({odds.Margin:0.00}: {odds.Why[0]})", now, 18f);
             }
             if (CounterGank(target) && Stage != GankStage.Engage)
             {
@@ -183,7 +199,8 @@ public partial class GenericBot
                 if (Stage == GankStage.Ambush) SetGankStage(GankStage.Approach, now);
             }
             var (turret, turretDist) = NearestTurretOf(target.Team, target.Position);
-            if (turret is not null && turretDist < turret.GetTotalAttackRange() + 100 && !bot.TurretIsTanked(turret))
+            if (turret is not null && turretDist < turret.GetTotalAttackRange() + 100
+                && !(Stage == GankStage.Engage && bot.DiveWorks(target, turret, odds, now, out _)))
             {
                 return AbortGank($"{target.Model} reached its turret", now, cooldown: 30f);
             }

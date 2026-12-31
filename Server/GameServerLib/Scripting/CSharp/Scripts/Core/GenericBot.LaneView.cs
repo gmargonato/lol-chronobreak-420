@@ -145,11 +145,15 @@ public partial class GenericBot
 
     #region Building the view
 
+    /// <summary>The lane the bot plays right now: its own, or the one the team gave it (null: none, a jungler).</summary>
+    internal Lane? WorkLane => _assignedLane ?? (Owner.BotRole == BotRole.Jungle ? null : Owner.BotLane);
+    private Lane? _assignedLane;
+
     /// <summary>Builds <see cref="_lane"/> for this decision tick (null for junglers or if the lane is unknown).</summary>
     private void BuildLaneView()
     {
         _lane = null;
-        if (Owner.BotRole == BotRole.Jungle || LanePath(Owner.BotLane) is not { } lp)
+        if (WorkLane is not { } work || LanePath(work) is not { } lp)
         {
             return;
         }
@@ -159,11 +163,11 @@ public partial class GenericBot
         // Turrets (index 3 outer, 2 inner, 1 inhibitor).
         foreach (int index in new[] { 3, 2, 1 })
         {
-            if (lane.AllyTurret is null && LaneTurret.GetTurret(Owner.Team, Owner.BotLane, index) is { } t && !t.Stats.IsDead)
+            if (lane.AllyTurret is null && LaneTurret.GetTurret(Owner.Team, work, index) is { } t && !t.Stats.IsDead)
             {
                 lane.AllyTurret = t;
             }
-            if (lane.EnemyTurret is null && LaneTurret.GetTurret(EnemyTeam, Owner.BotLane, index) is { } e && !e.Stats.IsDead)
+            if (lane.EnemyTurret is null && LaneTurret.GetTurret(EnemyTeam, work, index) is { } e && !e.Stats.IsDead)
             {
                 lane.EnemyTurret = e;
             }
@@ -175,7 +179,7 @@ public partial class GenericBot
         Vector2 mid = PointAt(lane, lane.TotalLength / 2);
         foreach (var m in Game.ObjectManager.GetUnitsInRange(mid, lane.TotalLength * 0.75f, true).OfType<LaneMinion>())
         {
-            if (m.Stats.IsDead || m.BarrackSpawn?.Lane != Owner.BotLane)
+            if (m.Stats.IsDead || m.BarrackSpawn?.Lane != work)
             {
                 continue;
             }
@@ -258,6 +262,8 @@ public partial class GenericBot
                 && Vector2.Distance(t.Position, pos) <= t.GetTotalAttackRange() + Owner.CollisionRadius + margin);
 
     /// <summary>True if <paramref name="pos"/> is inside the attack range of a standing allied turret.</summary>
+    private bool HoldingTurret => _order is { Job: TeamJob.Hold };
+
     private bool InAllyTurretRange(Vector2 pos, float margin = 0f) =>
         Game.ObjectManager.GetUnitsInRange(pos, 1200, true).OfType<BaseTurret>()
             .Any(t => t.Team == Owner.Team && !t.Stats.IsDead && Vector2.Distance(t.Position, pos) <= t.GetTotalAttackRange() + margin);
@@ -265,10 +271,28 @@ public partial class GenericBot
     /// <summary>Game time in seconds.</summary>
     private static float GameSeconds => Game.Time.GameTime / 1000f;
 
-    /// <summary>True during the laning phase: before 15:00 and while both outer turrets of the bot's lane stand.</summary>
+    /// <summary>True during the laning phase: both outer turrets of the bot's own lane still stand (state-based, no clock).</summary>
     private bool InLaningPhase =>
-        GameSeconds < 900f && LaneTurret.GetTurret(Owner.Team, Owner.BotLane, 3) is { Stats.IsDead: false }
-        && LaneTurret.GetTurret(EnemyTeam, Owner.BotLane, 3) is { Stats.IsDead: false };
+        LaneTurret.GetTurret(Owner.Team, Owner.BotLane, 3) is { Stats.IsDead: false }
+        && LaneTurret.GetTurret(EnemyTeam, Owner.BotLane, 3) is { Stats.IsDead: false }
+        && !MapPhase.Map;
+
+    /// <summary>True once any outer turret on either team has fallen (global post-lane macro signal).</summary>
+    private static bool AnyOuterTurretDown
+    {
+        get
+        {
+            foreach (var team in new[] { TeamId.TEAM_ORDER, TeamId.TEAM_CHAOS })
+            {
+                foreach (var lane in new[] { Lane.LANE_L, Lane.LANE_C, Lane.LANE_R })
+                {
+                    if (LaneTurret.GetTurret(team, lane, 3) is { Stats.IsDead: true })
+                        return true;
+                }
+            }
+            return false;
+        }
+    }
 
     #endregion
 }

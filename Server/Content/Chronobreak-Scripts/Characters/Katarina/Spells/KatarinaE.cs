@@ -8,6 +8,38 @@ namespace Spells
 {
     public class KatarinaE : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float baseDmg = data.Effect1Amount[rank] > 0 ? data.Effect1Amount[rank] : (35f + 25f * rank);
+            float damage = baseDmg + GetFlatMagicDamageMod(owner) * 0.40f;
+            if (target != null && owner.Spells.Q.Level > 0 && GetBuffCountFromCaster(target, owner, nameof(Buffs.KatarinaQMark)) > 0)
+            {
+                damage += KatarinaPackage.GetQMarkDamage(owner, owner.Spells.Q.Level);
+            }
+            return damage;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target == owner || target.Team == owner.Team || target is not Champion c) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.25f && targetHp > 0.30f) return false;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && System.Numerics.Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.45f || targetHp > 0.28f) return false;
+                }
+            }
+            return null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,

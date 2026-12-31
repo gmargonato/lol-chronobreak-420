@@ -94,8 +94,8 @@ public class Inhibitor : ObjAnimatedBuilding
             c.ChampionStatistics.BarracksKilled++;
         }
 
-        AnnounceNextRespawn = true;
-        AnnounceNextRespawnAnimation = true;
+        AnnounceNextRespawn = false;
+        AnnounceNextRespawnAnimation = false;
     }
 
     //Check
@@ -130,19 +130,7 @@ public class Inhibitor : ObjAnimatedBuilding
 
     internal override void Update()
     {
-        if (!Stats.IsDead)
-        {
-            return;
-        }
-
-        // The actual respawn is driven by Barrack.ReactivateDampener; here we only handle the respawn animation.
-        RespawnTime -= Game.Time.DeltaTime;
-        if (RespawnTime < RespawnAnimationDuration && AnnounceNextRespawnAnimation)
-        {
-            //Check
-            PlayAnimation("Respawn", -1, 0.0f, 1.0f, (AnimationFlags)9);
-            AnnounceNextRespawnAnimation = false;
-        }
+        // Inhibitors do not respawn once destroyed.
     }
 
     public void NotifyState(DeathData data = null)

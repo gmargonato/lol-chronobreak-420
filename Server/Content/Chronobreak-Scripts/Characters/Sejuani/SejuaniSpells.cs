@@ -84,6 +84,8 @@ namespace Spells
     // Q — Arctic Assault. Dashes 650 units, knocking up and dealing flat + % max HP magic damage. Stops on champion hit.
     public class SejuaniArcticAssault : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -115,6 +117,8 @@ namespace Spells
     // W — Flail of the Northern Winds. Empowers next AA (ExtraSpell5 SejuaniBasicAttackW), then spins flail for 4s AoE.
     public class SejuaniNorthernWinds : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -187,6 +191,8 @@ namespace Spells
     // E (and ExtraSpell2) — Permafrost. Bursts and heavily slows all nearby Frosted enemies.
     public class SejuaniWintersClaw : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             // Only frosted enemies are hit, so the area itself must not break spell shields.
@@ -238,6 +244,8 @@ namespace Spells
     // R — Glacial Prison Start. Fires the True Ice bola (ExtraSpell4 SejuaniGlacialPrison).
     public class SejuaniGlacialPrisonStart : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "SejuaniGlacialPrison", Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Champions);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -586,6 +594,13 @@ namespace CharScripts
 {
     public class CharScriptSejuani : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [3, 0, 1, 2]; // R -> Q -> W -> E
+        public override int[]? BotSkillOrder => [1, 2, 0];      // Max W -> E -> Q
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.26f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

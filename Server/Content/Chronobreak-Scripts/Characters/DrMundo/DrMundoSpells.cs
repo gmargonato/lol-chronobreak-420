@@ -10,6 +10,25 @@ namespace Spells
     // Q — Infected Cleaver (HP cost, fires ExtraSpell1: InfectedCleaverMissile)
     public class InfectedCleaverMissileCast : SpellScript
     {
+        private static readonly float[] BotMonsterCap = { 300f, 400f, 500f, 600f, 700f };
+
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float minDamage = data.Effect1Amount[rank];
+            float percentCurHp = data.Effect2Amount[rank] / 100f;
+            float targetHealth = target?.Stats != null ? target.Stats.CurrentHealth : 0f;
+            float damage = Math.Max(minDamage, targetHealth * percentCurHp);
+            if (target != null && target is not Champion)
+            {
+                damage = Math.Min(damage, BotMonsterCap[rank - 1]);
+            }
+            return damage;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units, Delay: 0.25f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -106,6 +125,16 @@ namespace Spells
     // W — Burning Agony (HP/s toggle AoE magic damage + tenacity)
     public class BurningAgony : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            // Per-second AoE burn estimated over a 3s skirmish window.
+            return (data.Effect3Amount[rank] + GetFlatMagicDamageMod(owner) * data.Coefficient) * 3f;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.BurningAgony)), 325f, Waves: true, CostsHealth: true);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -155,6 +184,8 @@ namespace Spells
     // E — Masochism (HP cost, 5s flat AD + bonus AD per 1% missing HP)
     public class Masochism : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -205,6 +236,8 @@ namespace Spells
     // R — Sadism (no health cost, 12s regen 40/50/60% max HP + 15/25/35% MS)
     public class Sadism : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -439,6 +472,12 @@ namespace CharScripts
 {
     public class CharScriptDrMundo : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [0, 2, 1];    // Q -> E -> W (R heal handled defensively)
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.25f;
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.Nevershade(), 1, 1, 25000f, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);

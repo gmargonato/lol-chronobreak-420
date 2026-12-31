@@ -8,6 +8,13 @@ namespace CharScripts
 {
     public class CharScriptVelkoz : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [2, 1, 0, 3];
+        public override int[]? BotSkillOrder => [1, 0, 2];
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.40f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

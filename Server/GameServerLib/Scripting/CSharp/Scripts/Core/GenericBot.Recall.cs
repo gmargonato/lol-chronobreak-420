@@ -132,6 +132,17 @@ public partial class GenericBot
             _compromised.Add((pos, now + CompromisedLifetime));
         }
 
+        /// <summary>Starts the channel on the spot. For the one moment when hiding first costs more than being seen.</summary>
+        internal bool RecallHere()
+        {
+            if (Support.IsChampionRecalling(bot.Owner)) return true;
+            if (bot.EnemyChampions(1400f).Any() || bot.InEnemyTurretRange(bot.Owner.Position, 60f)
+                || !bot.IssueTeleportToBaseOrder()) return false;
+            _state = RecallState.Channeling;
+            bot.Doing("recall at once: base in danger");
+            return true;
+        }
+
         /// <summary>Remaining channel time in seconds (0 if not channeling).</summary>
         private float RemainingChannelSeconds()
         {
@@ -617,9 +628,18 @@ public partial class GenericBot
             RecallCandidate best = default;
             float bestScore = float.MinValue;
 
-            foreach (var c in candidates)
+            // The spot it is walking to stays the goal unless another is clearly better. Without this the pocket
+            // "a bit nearer to base" moves along with the bot and is never reached.
+            if (_state == RecallState.MovingToSpot && _targetSpot is { } goal && _targetTier is not (RecallTier.WalkHome or RecallTier.InPlace)
+                && !IsCompromised(goal, 300f))
             {
-                float score = ScoreCandidate(c, now, urgency, threats);
+                candidates.Add(new RecallCandidate(goal, _targetTier, 0f, _targetTurret));
+            }
+            int kept = _state == RecallState.MovingToSpot && candidates[^1].Position == _targetSpot ? candidates.Count - 1 : -1;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var c = candidates[i];
+                float score = ScoreCandidate(c, now, urgency, threats) + (i == kept ? 200f : 0f);
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -738,7 +758,7 @@ public partial class GenericBot
             // Personality caution can only add extra safety, never lower the floor.
             margin += bot._personality.Caution * 0.6f;
 
-            float score = 0f;
+            float score = -bot.ThreatGrid.NetDangerAt(c.Position) * 140f;
 
             // Hard disqualifier: inside enemy turret range or path crosses an enemy turret.
             if (IsUnderEnemyTurret(c.Position, threats.EnemyTurrets, 120f)) return -10000f;
@@ -802,7 +822,8 @@ public partial class GenericBot
                 {
                     // Never recall in open ground in front of turrets when enemies or minions can reach it.
                     if (threats.Enemies.Count > 0 || threats.Minions.Count > 0) score -= 900f;
-                    else score -= 250f;
+                    else if (threats.Vanished.Count > 0) score -= 250f;
+                    // Nobody around at all: every step to a better place only costs time.
                 }
             }
 

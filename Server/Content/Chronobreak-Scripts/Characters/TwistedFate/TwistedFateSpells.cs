@@ -218,6 +218,8 @@ namespace Spells
     // ---------------- Q: Wild Cards ----------------
     public class WildCards : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "SealFateMissile", Fan: 28, Launch: 30);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -287,6 +289,19 @@ namespace Spells
     // ---------------- W: Pick a Card ----------------
     public class PickACard : SpellScript
     {
+        private const Chronobreak.GameServer.Scripting.CSharp.BotIntent Card =
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
+        // It is whatever card it would draw.
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent => BotCard() switch
+        {
+            2 => Card | Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC,
+            1 => Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC,
+            _ => Card,
+        };
+        // Red for a wave and blue for mana pay for themselves.
+        public override bool? BotWantsCast(AttackableUnit target) =>
+            target.Team != owner.Team && target is not Champion && BotCard() == 1
+            || target.Team != owner.Team && BotCard() == 0 && owner.Stats.CurrentMana < owner.Stats.ManaPoints.Total * 0.3f ? true : null;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -312,29 +327,42 @@ namespace Spells
             SetSlotSpellCooldownTimeVer2(0.05f, 1, SpellSlotType.SpellSlots, SpellbookType.SPELLBOOK_CHAMPION, owner, false);
         }
 
-        // A bot can't time the shuffle, so it draws the card it wants: gold for a fight, blue for farming or mana.
+        // A bot can't time the shuffle, so it draws the card it wants:
+        // Gold (2) for fights/ganks, Red (1) for multi-minion wave clear, Blue (0) when low mana.
         private int BotCard()
         {
+            float manaRatio = owner.Stats.ManaPoints.Total > 0 ? owner.Stats.CurrentMana / owner.Stats.ManaPoints.Total : 1f;
+            if (manaRatio < 0.30f) return 0; // Blue card to restore mana
             bool fighting = GetUnitsInArea(owner, owner.Position3D, 1400f,
                 SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true).Any(u => !u.Stats.IsDead);
-            return fighting && owner.Stats.CurrentMana >= owner.Stats.ManaPoints.Total * 0.3f ? 2 : 0;
+            if (fighting) return 2; // Gold card stun
+            int minions = GetUnitsInArea(owner, owner.Position3D, 700f,
+                SpellDataFlags.AffectEnemies | SpellDataFlags.AffectMinions, default, true).Count(u => !u.Stats.IsDead);
+            if (minions >= 3 && manaRatio >= 0.40f) return 1; // Red card AoE wave clear
+            return 0; // Blue card sustain
         }
     }
 
     public class BlueCardLock : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent => Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
+        public override bool? BotWantsRecast(AttackableUnit? target) =>
+            owner.Stats.ManaPoints.Total > 0 && owner.Stats.CurrentMana / owner.Stats.ManaPoints.Total < 0.35f;
         public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false };
         public override void SelfExecute() => TwistedFateKit.LockCard(owner, TwistedFateKit.CardType.Blue);
     }
 
     public class RedCardLock : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent => Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false };
         public override void SelfExecute() => TwistedFateKit.LockCard(owner, TwistedFateKit.CardType.Red);
     }
 
     public class GoldCardLock : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent => Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Peel;
+        public override bool? BotWantsRecast(AttackableUnit? target) => target is Champion;
         public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false };
         public override void SelfExecute() => TwistedFateKit.LockCard(owner, TwistedFateKit.CardType.Gold);
     }
@@ -393,6 +421,8 @@ namespace Spells
     // ---------------- E: Stacked Deck ----------------
     public class CardmasterStack : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override bool? BotWantsCast(AttackableUnit target) => false; // passive
 
         public override SpellScriptMetadata MetaData { get; } = new() { TriggersSpellCasts = false };
@@ -401,6 +431,9 @@ namespace Spells
     // ---------------- R: Destiny & Gate ----------------
     public class Destiny : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Vision | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Relocate;
+        public override bool BotUsesRecast => false;
         private static readonly float[] RevealDuration = { 6f, 8f, 10f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -437,6 +470,9 @@ namespace Spells
 
     public class Gate : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Relocate | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+        public override bool BotUsesRecast => false;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         private const float ChannelTime = 1.5f;
@@ -790,6 +826,12 @@ namespace CharScripts
 {
     public class CharScriptTwistedFate : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [1, 0];       // W (Pick a Card) -> Q (Wild Cards); R is macro-only
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.35f;
         private static readonly float[] StackAttackSpeed = { 0.10f, 0.15f, 0.20f, 0.25f, 0.30f };
 
         public override void OnActivate()

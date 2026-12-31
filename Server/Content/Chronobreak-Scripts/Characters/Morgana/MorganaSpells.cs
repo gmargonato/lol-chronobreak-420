@@ -9,6 +9,8 @@ namespace Spells
     // Q — Dark Binding. Spell1 on Morgana is DarkBindingMissile; the missile is the spell data.
     public class DarkBindingMissile : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -42,6 +44,8 @@ namespace Spells
     // W — Tormented Soil. Damage per second, dealt in two halves, lerps from Effect5 to Effect6 by missing health.
     public class TormentedSoil : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             DoesntBreakShields = true,
@@ -63,6 +67,8 @@ namespace Spells
     // E — Black Shield.
     public class BlackShield : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -82,6 +88,8 @@ namespace Spells
     // R — Soul Shackles. Only enemy champions. Chains break if they leave the radius.
     public class SoulShackles : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         private const float TetherRange = 625f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -422,6 +430,13 @@ namespace CharScripts
 {
     public class CharScriptMorgana : CharScript
     {
+        public override string? BotCombatStyle => "Enchanter";
+        public override int[]? BotOffenseOrder => [0, 1, 3];    // Q -> W -> R; exclude E
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.25f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.40f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

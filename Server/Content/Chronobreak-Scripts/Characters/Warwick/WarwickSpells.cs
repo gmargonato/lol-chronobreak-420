@@ -14,6 +14,8 @@ namespace Spells
     // Q — Hungering Strike
     public class HungeringStrike : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -50,6 +52,17 @@ namespace Spells
     // W — Hunter's Call
     public class HuntersCall : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target == owner) return false;
+            float dist = Vector2.Distance(owner.Position, target.Position);
+            if (target is Champion) return dist <= 450f;
+            if (target is NeutralMinion || target is BaseTurret) return dist <= 350f;
+            return false;
+        }
         private const float AuraRadius = 1200f;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -89,6 +102,8 @@ namespace Spells
     // E — Blood Scent. Custom: a passive (see Buffs.BloodScent), its slot stays sealed.
     public class BloodScent : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,
@@ -103,6 +118,28 @@ namespace Spells
     // 5 on-hit strikes, 30% lifesteal, and the Spell4 -> Spell4_Loop -> Spell4_Winddown animation sequence)
     public class InfiniteDuress : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose;
+        public override float BotRange => owner.Spells.R.CastRangeOverride ?? 700f;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c) return false;
+            float range = owner.Spells.R.CastRangeOverride ?? 700f;
+            if (Vector2.Distance(owner.Position, c.Position) > range) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.25f && targetHp > 0.35f) return false;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.55f || targetHp > 0.30f) return false;
+                }
+            }
+            return null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -574,6 +611,13 @@ namespace CharScripts
 {
     public class CharScriptWarwick : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [3, 0, 1];    // R -> Q -> W (E is passive)
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.EternalThirst(), 1, 1, 25000f,

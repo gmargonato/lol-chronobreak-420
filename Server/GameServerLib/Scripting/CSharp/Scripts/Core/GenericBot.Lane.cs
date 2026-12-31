@@ -198,7 +198,7 @@ public partial class GenericBot
                     }
                     float spellEta = 0.25f + Vector2.Distance(bot.Owner.Position, m.Position) * travel;
                     float hpAtSpell = bot._navigation.PredictHealth(m, spellEta);
-                    if (hpAtSpell <= 0 || hpAtSpell > bot._navigation.SpellDamage(m, raw, DamageType.DAMAGE_TYPE_MAGICAL) * 0.9f)
+                    if (hpAtSpell <= 0 || hpAtSpell > Navigation.SpellDamage(bot.Owner, m, raw, DamageType.DAMAGE_TYPE_MAGICAL) * 0.9f)
                     {
                         continue;
                     }
@@ -431,15 +431,16 @@ public partial class GenericBot
             // The lane opponent is dead, or was in lane and has not been seen for a while (roaming / recalling).
             // Before it ever showed up (game start), it is not "missing".
             var opponent = OpposingLaner();
-            // Nobody has shown up to contest the lane: take the free turret pressure.
-            if (now > 100f && lane.Enemies.Count == 0 && lane.EnemyMinions.Count > 0
+            // Nobody has shown up to contest the lane once waves are established: take the free turret pressure.
+            if (lane.AllyMinions.Count >= 3 && lane.Enemies.Count == 0 && lane.EnemyMinions.Count > 0
                 && (opponent is null || !bot._memory.Sightings.ContainsKey(opponent)))
             {
                 return WaveIntent.SlowPush;
             }
             bool opponentMissing = lane.EnemyMinions.Count > 0 && opponent is not null
                 && (opponent.Stats.IsDead
-                    || (lane.Enemies.Count == 0 && bot._memory.Sightings.TryGetValue(opponent, out var seen) && now - seen.Time > 6f));
+                    || (lane.Enemies.Count == 0 && bot._memory.Sightings.TryGetValue(opponent, out var seen)
+                        && (now - seen.Time > 6f || Vector2.Distance(seen.Pos, bot.Owner.Position) > 4500f)));
             if (bot._voluntaryRecall && lane.WaveBalance >= -0.5f)
             {
                 return WaveIntent.FastPush; // shove before recalling
@@ -449,6 +450,22 @@ public partial class GenericBot
                 return WaveIntent.FastPush;
             }
 
+            // Once the map is open a wave is worth having on their side: whoever owns it pushes it out and then has time.
+            // (How far up to follow it is the order's business.)
+            if (bot._order is { Job: TeamJob.Lane or TeamJob.Split or TeamJob.Cover or TeamJob.Take } push && (push.Push || push.Job == TeamJob.Take || !bot.InLaningPhase) && lane.EnemyMinions.Count > 0
+                && HealthRatio(bot.Owner) > 0.4f && bot._trading.Danger < BotSettings.Current.DangerLimit && bot._trading.Stance is not LaneStance.Flee)
+            {
+                return WaveIntent.FastPush;
+            }
+
+            // Push to win the XP-based Level 2 or Level 6 race when safe [S11].
+            if ((bot.NearPowerSpikeLevel(2) || bot.NearPowerSpikeLevel(6))
+                && bot._trading.Stance is not (LaneStance.Flee or LaneStance.Passive)
+                && bot._trading.Danger < 0.45f
+                && lane.EnemyMinions.Count > 0)
+            {
+                return WaveIntent.FastPush;
+            }
             if (bot._trading.Stance is LaneStance.Passive)
             {
                 return WaveIntent.Freeze;
@@ -711,6 +728,10 @@ public partial class GenericBot
             float xpEdge = lane.Clash - 1300f; // stay in XP range of the clash
             targetProgress = Math.Max(targetProgress, xpEdge);
             targetProgress = Math.Max(targetProgress, lane.AllyTurretProgress - 100f);
+            // Outnumbered or outclassed: near enough for the experience, too far for them to start on us.
+            float reached = OutOfReach(lane);
+            bool kept = targetProgress > reached;
+            if (kept) targetProgress = reached;
             // Never stand in front of our own wave (the enemy minions would target us first).
             if (lane.AllyFront >= 0 && lane.EnemyFront >= 0)
             {
@@ -718,7 +739,8 @@ public partial class GenericBot
             }
             Vector2 spot = PointAt(lane, targetProgress);
             spot = ClampToSafeLane(lane, spot);
-            if (!support && bot._trading.Danger < 0.45f && UpcomingLastHit(lane, spot) is { } next)
+            if (!support && bot._trading.Danger < 0.45f && UpcomingLastHit(lane, spot) is { } next
+                && (!kept || !GiveGround(lane) && bot.InAllyTurretRange(next.Spot, -100) && !lane.Enemies.Any(e => Vector2.Distance(e.Position, next.Spot) < e.GetTotalAttackRange() + 50f)))
             {
                 bot.Doing($"step up for {MinionKindName(next.Minion)}");
                 Vector2 orbit = bot._dance.NextLaneSpot(lane, next.Spot, GameSeconds, allowMisstep: false, upcomingMinion: next.Minion);
@@ -732,6 +754,21 @@ public partial class GenericBot
         }
 
         /// <summary>Nudges a spot out of enemy turret range (toward our side) and keeps it near the lane line.</summary>
+        /// <summary>Two or more short at a turret they may all be walking to.</summary>
+        private bool GiveGround(LaneView lane) => bot.HoldingTurret && lane.AllyTurret is { } turret && TeamPlan.For(bot.Owner.Team).TooManyMayCome(turret.Position, GameSeconds);
+
+        /// <summary>How far up the lane we stay clear of somebody who beats us: a dash and a step short of the nearest one.</summary>
+        private float OutOfReach(LaneView lane)
+        {
+            float limit = float.MaxValue;
+            foreach (var e in lane.Enemies)
+                if (!e.Stats.IsDead && bot.Estimate(e).Margin < -0.25f)
+                    limit = Math.Min(limit, ProgressOn(lane, e.Position) - Math.Max(950f, e.GetTotalAttackRange() + 350f));
+            // Behind the turret; out of their reach while all of them may be on the way.
+            if (bot.HoldingTurret) return Math.Max(lane.AllyTurretProgress - (GiveGround(lane) ? 1200f : 250f), 0f);
+            return limit == float.MaxValue ? limit : Math.Max(limit, lane.AllyTurretProgress - 100f);
+        }
+
         private Vector2 ClampToSafeLane(LaneView lane, Vector2 pos)
         {
             if (bot.InEnemyTurretRange(pos, 100))
@@ -752,8 +789,8 @@ public partial class GenericBot
         {
             var lane = bot._lane!;
             float meeting = lane.TotalLength / 2f;
-            float waypoint = now < Game.Map.LevelScript.InitialSpawnTime + 20f ? Math.Min(meeting, lane.AllyTurretProgress + 700f) : meeting;
-            Vector2 spot = PointAt(lane, waypoint);
+            float waypoint = bot.InLaningPhase && now < Game.Map.LevelScript.InitialSpawnTime + 20f ? Math.Min(meeting, lane.AllyTurretProgress + 700f) : meeting;
+            Vector2 spot = PointAt(lane, Math.Min(waypoint, OutOfReach(lane)));
             if (bot.Owner.BotRole == BotRole.Support)
             {
                 // Beside the ADC, who waits on the lane line, instead of shoving for the same spot.

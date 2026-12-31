@@ -20,6 +20,8 @@ namespace Spells
     // Q — Arcanopulse (1.5s charge extending range 750->1400 + self-slow, fires instant line beam)
     public class XerathArcanopulseChargeUp : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override float BotRange => 1300f;
 
         private const float MinRange = 750f;
@@ -168,6 +170,8 @@ namespace Spells
     // W — Eye of Destruction (delayed AoE magic dmg + slow, center sweetspot +50% dmg & heavier slow)
     public class XerathArcaneBarrage2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.5f);
 
         private const float MaxRange = 1000f;
@@ -239,6 +243,8 @@ namespace Spells
     // E — Shocking Orb (distance-scaled stun 0.75-2.0s)
     public class XerathMageSpear : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Speed: 1400, Range: 1050, Radius: 60, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         private const float MaxRange = 1050f;
@@ -304,6 +310,8 @@ namespace Spells
     // R — Rite of the Arcane (roots self, fires 3 long-range artillery barrages)
     public class XerathLocusOfPower2 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -654,6 +662,13 @@ namespace CharScripts
 {
     public class CharScriptXerath : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [2, 1, 0, 3];
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.22f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.40f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

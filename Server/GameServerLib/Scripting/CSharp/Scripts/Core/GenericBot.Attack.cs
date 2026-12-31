@@ -124,12 +124,12 @@ public partial class GenericBot
         }
 
         /// <summary>
-        /// Damage one of the bot's abilities would deal, as the engine would apply it, for a raw amount and type.
+        /// Damage an ability of <paramref name="attacker"/> would deal, as the engine would apply it, for a raw amount and type.
         /// </summary>
-        internal float SpellDamage(AttackableUnit target, float raw, DamageType type)
+        internal static float SpellDamage(ObjAIBase attacker, AttackableUnit target, float raw, DamageType type)
         {
-            float damage = target.GetPostMitigationDamage(raw * target.GetAttackRatio(bot.Owner), type, bot.Owner);
-            return damage * Game.Config.BotBuffs.DamageMultiplier(bot.Owner, target);
+            float damage = target.GetPostMitigationDamage(raw * target.GetAttackRatio(attacker), type, attacker);
+            return damage * Game.Config.BotBuffs.DamageMultiplier(attacker, target);
         }
 
         /// <summary>The bot's own range for a basic attack against <paramref name="target"/>, centre to centre, as the engine checks it.</summary>
@@ -393,6 +393,14 @@ public partial class GenericBot
                 {
                     return AttackUnit(target);
                 }
+            }
+            if (bot._mode is not (Mode.Retreat or Mode.Recall)
+                && SafeDesiredStep(bot.Owner, target) is { } desired
+                && Vector2.Distance(bot.Owner.Position, desired) <= 750f
+                && !bot.InEnemyTurretRange(desired, 50)
+                && Game.Map.NavigationGrid.IsWalkable(desired, bot.Owner.PathfindingRadius))
+            {
+                movePos = desired;
             }
             if (movePos is { } pos)
             {

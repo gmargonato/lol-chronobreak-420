@@ -96,6 +96,8 @@ namespace Spells
     // Q — Buckshot: Fires 3 bullets in a cone (ExtraSpell5, slot 4). Additional bullets deal 40% damage.
     public class GravesClusterShot : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "GravesClusterShotAttack", Range: 700, Fan: 17);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -193,6 +195,8 @@ namespace Spells
     // W — Smoke Screen: Lobs a canister (ExtraSpell4) that explodes for magic damage and leaves a 4s nearsight/slow cloud.
     public class GravesSmokeGrenade : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1500, Range: 950, Radius: 250);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -270,6 +274,8 @@ namespace Spells
     // E — Quickdraw: 425-unit dash + Attack Speed buff for 4s (basic attacks reduce CD by 1s in CharScriptGraves).
     public class GravesMove : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Dash);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -301,6 +307,8 @@ namespace Spells
     // R — Collateral Damage: Fires ExtraSpell1 (slot 0) GravesChargeShotShot.
     public class GravesChargeShot : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "GravesChargeShotShot", Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -563,6 +571,13 @@ namespace CharScripts
 {
     public class CharScriptGraves : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [0, 1, 2, 3];
+        public override int[]? BotSkillOrder => [0, 2, 1];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.36f;
+
         private float lastStackTime;
 
         public override void OnActivate()

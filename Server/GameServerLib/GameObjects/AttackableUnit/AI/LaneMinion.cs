@@ -48,7 +48,7 @@ public class LaneMinion : Minion
         int minionSpawnType,
         int level,
         string AIScript = "Minion.lua"
-    ) : base(null, position, model, name, barrackSpawn.Team, AIScript: AIScript)
+    ) : base(null, position, model, name, barrackSpawn.Team, AIScript: AIScript, visionRadius: -1)
     {
         _aiPaused = false;
         IsLaneMinion = true;

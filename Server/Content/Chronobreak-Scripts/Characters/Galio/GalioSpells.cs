@@ -11,6 +11,10 @@ namespace Spells
     // Q — Resolute Smite (AoE magic dmg + slow)
     public class GalioResoluteSmite : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 940f, Radius: 230f, Speed: 1300f, Delay: 0.25f);
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -47,6 +51,23 @@ namespace Spells
     // W — Bulwark (ally/self Armor & MR buff; Galio heals on hits taken, -20% per consecutive hit)
     public class GalioBulwark : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield;
+        public override bool? BotHelpsAllies => true;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target.Team != owner.Team || target is not Champion) return false;
+            if (HasBuff(target, nameof(Buffs.GalioBulwark))) return false;
+            float targetHp = target.Stats.HealthPoints.Total > 0 ? target.Stats.CurrentHealth / target.Stats.HealthPoints.Total : 1f;
+            if (targetHp < 0.85f) return true;
+            foreach (var u in GetUnitsInArea(owner, target.Position3D, 850f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (!u.Stats.IsDead) return true;
+            }
+            return false;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -68,6 +89,10 @@ namespace Spells
     // E — Righteous Gust (line magic damage + 5s directional ally haste trail)
     public class GalioRighteousGust : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Missile: "GalioRighteousGustMissile", Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Line, Range: 1180f, Radius: 120f, Speed: 1200f, Delay: 0.25f);
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -133,6 +158,37 @@ namespace Spells
     // R — Idol of Durand (2s channel AoE taunt + 50% DR; detonates for magic dmg + 5% per hit up to +40%)
     public class GalioIdolOfDurand : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+        public override float BotRange => 525f;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            int enemiesInRange = 0;
+            AttackableUnit singleEnemy = null;
+            foreach (var u in GetUnitsInArea(owner, owner.Position3D, 525f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectHeroes, default, true))
+            {
+                if (!u.Stats.IsDead)
+                {
+                    enemiesInRange++;
+                    singleEnemy = u;
+                }
+            }
+            if (enemiesInRange == 0) return false;
+            if (enemiesInRange >= 2) return true;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.30f) return false;
+            float enemyHp = singleEnemy != null && singleEnemy.Stats.HealthPoints.Total > 0
+                ? singleEnemy.Stats.CurrentHealth / singleEnemy.Stats.HealthPoints.Total
+                : 1f;
+            if (enemyHp <= 0.55f) return true;
+            foreach (var ally in GetUnitsInArea(owner, owner.Position3D, 900f, SpellDataFlags.AffectFriends | SpellDataFlags.AffectHeroes | SpellDataFlags.NotAffectSelf, default, true))
+            {
+                if (!ally.Stats.IsDead) return true;
+            }
+            return false;
+        }
+
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             ChannelDuration = 2f,
@@ -636,6 +692,13 @@ namespace CharScripts
 {
     public class CharScriptGalio : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [3, 0, 2];    // R -> Q -> E (W shield handled defensively)
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.22f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
         public override void OnActivate()
         {
             AddBuff(owner, owner, new Buffs.GalioRunicSkin(), 1, 1, 25000f, BuffAddType.RENEW_EXISTING, BuffType.AURA, 0, true, false, false);

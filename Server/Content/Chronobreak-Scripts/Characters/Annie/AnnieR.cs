@@ -18,6 +18,12 @@ namespace Spells
 {
     public class InfernalGuardian : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => 50f + 125f * level + GetFlatMagicDamageMod(owner) * 0.8f;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            HasBuff(owner, nameof(Buffs.Pyromania_particle))
+                ? Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher
+                : Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -95,12 +101,17 @@ namespace Spells
     // Command: Tibbers (R recast while Tibbers is alive, Annie.ini ExtraSpell1=InfernalGuardianGuide).
     public class InfernalGuardianGuide : SpellScript
     {
+        // Bots: an order deals no damage of its own.
+        public override float? BotDamage(AttackableUnit target) => 0f;
+
         // Bots: redirect Tibbers now and then. He keeps attacking on his own in between.
         private float botNextOrder;
         public override bool? BotWantsCast(AttackableUnit target)
         {
             float now = Time.GameTime / 1000f;
             if (target is not Champion || target.Team == owner.Team || now < botNextOrder) return false;
+            // The bear attacks by itself; her own spells come first.
+            if (owner.Spells.Q.State == SpellState.READY || owner.Spells.W.State == SpellState.READY) return false;
             botNextOrder = now + 2.5f;
             return null;
         }

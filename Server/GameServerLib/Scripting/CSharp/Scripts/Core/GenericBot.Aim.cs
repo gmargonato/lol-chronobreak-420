@@ -590,9 +590,20 @@ public partial class GenericBot
             return true;
         }
 
+        /// <summary>
+        /// How easily this shot goes wrong, 0 to 1: nobody misses somebody who cannot move or stands still in front of
+        /// them, and most mistakes happen against a target that runs far away.
+        /// </summary>
+        private float Difficulty(AttackableUnit target, TargetMotion motion)
+        {
+            if (motion.Hold > 0) return 0f;
+            float distance = Vector2.Distance(bot.Owner.Position, target.Position);
+            return motion.Path.Count < 2 ? Math.Clamp((distance - 400f) / 800f, 0f, 0.6f) : Math.Clamp(distance / 550f, 0.25f, 1f);
+        }
+
         private Vector2 WithError(ShotProfile shot, AttackableUnit target, Vector2 aim, TargetMotion motion,
             out bool deliberate) =>
-            ShotMath.ApplyError(bot._aimRandom, bot._skill.MistakeChance, BotSettings.Current.AimMistakeMargin, shot,
+            ShotMath.ApplyError(bot._aimRandom, bot._skill.MistakeChance * Difficulty(target, motion), BotSettings.Current.AimMistakeMargin, shot,
                 bot.Owner.Position, aim, shot.HalfWidth + target.CollisionRadius, motion.At, out deliberate);
     }
 

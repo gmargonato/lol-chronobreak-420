@@ -22,6 +22,24 @@ namespace Spells
     // cancelled (as in Riot's converted script), so cancelling early does not shorten it.
     public class GarenE : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = System.Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            float basePerSec = data.Effect1Amount[rank];
+            float spinDuration = data.Effect2Amount[rank] > 0f ? data.Effect2Amount[rank] : 3f;
+            float adRatio = data.Effect3Amount[rank] / 100f;
+            float totalAd = GetTotalAttackDamage(owner);
+            float damage = (basePerSec + adRatio * totalAd) * spinDuration;
+            if (target is Minion { IsLaneMinion: true })
+            {
+                damage *= data.Effect4Amount[rank] / 100f;
+            }
+            return damage;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,

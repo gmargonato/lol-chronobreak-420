@@ -35,6 +35,8 @@ namespace Spells
     // Q — Frost Shot toggle. ExtraSpell2 is FrostArrow.
     public class FrostShot : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.FrostShot)), owner.GetTotalAttackRange() + 250f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -83,6 +85,8 @@ namespace Spells
     // W — Volley. Seven arrows along the clicked direction. ExtraSpell1 is VolleyAttack.
     public class Volley : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Missile: "VolleyAttack", Fan: 21, Radius: 20, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         static readonly float[] Angles = { -21f, -14f, -7f, 0f, 7f, 14f, 21f };
@@ -163,6 +167,8 @@ namespace Spells
     // is raised past any map distance). While it flies the slot holds AsheSpiritOfTheHawkCast, which makes it explode.
     public class AsheSpiritOfTheHawk : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Vision;
         sealed class Flight
         {
             public SpellMissile Missile;
@@ -276,6 +282,8 @@ namespace Spells
     // R — Enchanted Crystal Arrow. Line missile on this spell; the first unit stops it.
     public class EnchantedCrystalArrow : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Range: 2500, Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Champions);
 
         bool spent;
@@ -556,6 +564,13 @@ namespace CharScripts
 {
     public class CharScriptAshe : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [1, 3, 0]; // W -> R -> Q; E (Hawkshot) omitted from offense
+        public override int[]? BotSkillOrder => [1, 0, 2];   // Max W -> Q -> E
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             charVars.CritPerSecond = 100f;

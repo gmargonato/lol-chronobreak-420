@@ -187,6 +187,15 @@ namespace Spells
     // Q — Undertow (Cast wrapper): Clamps throw distance to 400..1000 and fires ExtraSpell1 (OlafAxeThrow).
     public class OlafAxeThrowCast : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            return data.Effect1Amount[rank] + OlafKit.GetBonusAD(owner) * data.Coefficient;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -243,6 +252,14 @@ namespace Spells
     // Q while the axe lies on the ground: a free self cast from anywhere.
     public class OlafAxeRecall : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            var data = OlafKit.For(owner).ThrowData;
+            if (data == null) return 0f;
+            int rank = Math.Clamp(level, 1, 5);
+            return (data.Effect1Amount[rank] + OlafKit.GetBonusAD(owner) * data.Coefficient) * OlafKit.RecallDamageRatio;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -372,6 +389,8 @@ namespace Spells
     // W — Vicious Strikes: 6s Attack Speed + Life Steal + increased healing based on missing Health.
     public class OlafFrenziedStrikes : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -394,6 +413,15 @@ namespace Spells
     // E — Reckless Swing: True damage + 30% HP cost (refunded on kill); basic attacks reduce CD by 1s in CharScriptOlaf.
     public class OlafRecklessStrike : SpellScript
     {
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_TRUE;
+        public override float? BotDamage(AttackableUnit target)
+        {
+            int rank = Math.Clamp(level, 1, 5);
+            var data = spell.Data;
+            return data.Effect1Amount[rank] + GetTotalAttackDamage(owner) * data.Coefficient;
+        }
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -436,6 +464,8 @@ namespace Spells
     // R — Ragnarok: Cleanses all disables, grants 6s CC immunity + bonus AD (loses passive resists while active).
     public class OlafRagnarok : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -741,6 +771,29 @@ namespace CharScripts
 {
     public class CharScriptOlaf : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [0, 2, 1, 3]; // Q -> E -> W -> R
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.28f;
+
+        public override Vector2? BotDesiredStep(AttackableUnit? target)
+        {
+            if (owner.Stats.IsDead) return null;
+            var state = Spells.OlafKit.For(owner);
+            if (state.Phase != Spells.OlafKit.AxePhase.Grounded || state.RecallAt > 0f) return null;
+
+            Vector2 axePos = state.Position.ToVector2();
+            if (Vector2.Distance(owner.Position, axePos) > 500f) return null;
+            if (target != null && target != owner && !target.Stats.IsDead
+                && Vector2.Distance(axePos, target.Position) > 450f)
+            {
+                return null;
+            }
+            return axePos;
+        }
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

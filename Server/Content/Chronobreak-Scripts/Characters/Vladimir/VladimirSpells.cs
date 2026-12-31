@@ -39,6 +39,8 @@ namespace Spells
     // ---------------- Q: Transfusion ----------------
     public class VladimirTransfusion : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
         private static readonly float[] BaseDamage = { 90f, 125f, 160f, 195f, 230f };
         private static readonly float[] BaseHeal = { 15f, 25f, 35f, 45f, 55f };
 
@@ -76,6 +78,17 @@ namespace Spells
     // ---------------- W: Sanguine Pool ----------------
     public class VladimirSanguinePool : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Untargetable;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (target == owner) return myHp <= 0.45f;
+            if (target is Champion c)
+                return myHp <= 0.35f && Vector2.Distance(owner.Position, c.Position) <= 400f;
+            return false;
+        }
         private static readonly float[] TotalBaseDamage = { 80f, 135f, 190f, 245f, 300f };
         private const float PoolDuration = 2.0f;
 
@@ -102,6 +115,17 @@ namespace Spells
     // ---------------- E: Tides of Blood ----------------
     public class VladimirTidesofBlood : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.25f) return false;
+            if (target is not Champion && myHp < 0.45f) return false;
+            if (Vector2.Distance(owner.Position, target.Position) > Radius) return false;
+            return null;
+        }
         private static readonly float[] BaseDamage = { 60f, 85f, 110f, 135f, 160f };
         private static readonly float[] BaseHpCost = { 30f, 40f, 50f, 60f, 70f };
         private const float Radius = 610f;
@@ -154,6 +178,12 @@ namespace Spells
     // ---------------- R: Hemoplague ----------------
     public class VladimirHemoplague : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot =>
+            new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Range: 700f, Radius: Radius, Speed: Chronobreak.GameServer.Scripting.CSharp.BotShot.Instant);
+
+        public override bool? BotWantsCast(AttackableUnit target) => target is Champion ? null : false;
         private static readonly float[] PopDamage = { 150f, 250f, 350f };
         private const float Radius = 375f;
         private const float Duration = 5f;
@@ -355,6 +385,12 @@ namespace CharScripts
 {
     public class CharScriptVladimir : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [3, 0, 2]; // R -> Q -> E; W (Sanguine Pool) omitted from offense
+        public override int[]? BotSkillOrder => [0, 2, 1];
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.35f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

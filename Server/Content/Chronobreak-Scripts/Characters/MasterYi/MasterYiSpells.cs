@@ -12,6 +12,27 @@ namespace Spells
     // Q — Alpha Strike. The missile data cannot name a bounce spell, so the strikes are resolved together when the vanish ends.
     public class AlphaStrike : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 5)] + GetTotalAttackDamage(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Untargetable | Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (SpellBuffCount(owner, nameof(Buffs.AlphaStrike), owner) > 0 || target == owner) return false;
+            if (target is not Champion c) return null;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && System.Numerics.Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if ((myHp < 0.50f || targetHp > 0.30f) && (myHp < 0.70f || targetHp > 0.45f)) return false;
+                }
+            }
+            return null;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             DoesntBreakShields = true, // the strike at the end of the vanish does
@@ -118,6 +139,21 @@ namespace Spells
     // W — Meditate. Four heals over the channel. The buff is the damage reduction.
     public class Meditate : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Heal;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (myHp >= 0.60f) return false;
+            if (target is Champion c && c != owner)
+            {
+                float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+                if (targetHp <= 0.30f && myHp >= 0.25f) return false;
+                return myHp <= 0.40f;
+            }
+            return target == owner ? myHp <= 0.45f : myHp <= 0.50f;
+        }
         private int heals;
         private float nextHeal;
         private float baseHeal;
@@ -181,6 +217,8 @@ namespace Spells
     // E — Wuju Style. Passive bonus AD while the strike is ready. Active is on-hit true damage.
     public class WujuStyle : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -200,6 +238,8 @@ namespace Spells
     // R — Highlander.
     public class Highlander : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -639,6 +679,13 @@ namespace CharScripts
 {
     public class CharScriptMasterYi : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [3, 2, 0];    // R -> E -> Q (W meditate handled defensively)
+        public override int[]? BotSkillOrder => [0, 2, 1];      // Max Q -> E -> W
+        public override float BotManaReserve => 0.15f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.32f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("ChampionChampionDelta", 25000, 1, null, owner, owner);

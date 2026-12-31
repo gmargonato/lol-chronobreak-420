@@ -62,6 +62,8 @@ namespace Spells
     // Q — Crystal Slash. AoE physical (+ bonus magic when charged), stacks Crystal Energy (AS + MS) up to 3, applies Venom.
     public class SkarnerVirulentSlash : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -115,6 +117,8 @@ namespace Spells
     // W — Crystalline Exoskeleton. Grants shield (6s) and ramping Movement Speed (over 3s) while shield persists.
     public class SkarnerExoskeleton : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Shield | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -138,6 +142,8 @@ namespace Spells
     // E — Fracture. Fires piercing line missile (ExtraSpell1 SkarnerFractureMissile).
     public class SkarnerFracture : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         // Bots: the missile's own wind-up.
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Delay: 0.25f);
 
@@ -200,6 +206,8 @@ namespace Spells
     // R — Impale. Suppresses and drags enemy champion for 1.75s, deals damage at start & end, consumes Crystal Venom stacks for bonus magic dmg.
     public class SkarnerImpale : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -542,6 +550,13 @@ namespace CharScripts
 {
     public class CharScriptSkarner : CharScript
     {
+        public override string? BotCombatStyle => "Tank";
+        public override int[]? BotOffenseOrder => [2, 3, 0, 1]; // E -> R -> Q -> W
+        public override int[]? BotSkillOrder => [0, 1, 2];      // Max Q -> W -> E
+        public override float BotManaReserve => 0.20f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.27f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

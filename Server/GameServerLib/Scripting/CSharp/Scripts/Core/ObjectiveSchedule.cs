@@ -27,6 +27,21 @@ internal static class ObjectiveSchedule
         role == BotRole.Support ? (preparing ? ObjectiveDuty.Vision : ObjectiveDuty.Protect) :
         preparing ? ObjectiveDuty.Wave : ObjectiveDuty.Damage;
 
+    /// <summary>When the team may expect this objective: the public first spawn, or a death it saw plus the respawn time.</summary>
+    internal static float? SpawnAt(TeamId team, int index)
+    {
+        if (Respawns.TryGetValue((team, index), out float at)) return at;
+        var pacing = Game.Config?.Pacing ?? PacingConfig.Default;
+        return index switch { 6 => pacing.FirstDragonSeconds ?? 150, 12 => pacing.FirstBaronSeconds ?? 1200, _ => null };
+    }
+
+    /// <summary>The next public spawn still ahead, for either team.</summary>
+    internal static float? SpawnAt(int index, float now)
+    {
+        float? at = SpawnAt(TeamId.TEAM_ORDER, index);
+        return at > now ? at : null;
+    }
+
     internal static bool Due(TeamId team, int index, float now, PacingConfig pacing, float defaultBaronSeconds = 1200)
     {
         // Map 11 default: Baron spawns at 100s initial delay + 1100s = 1200s (20:00). (Map 1 is disabled.)

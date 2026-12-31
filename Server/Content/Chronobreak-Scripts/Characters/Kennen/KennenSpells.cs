@@ -69,6 +69,8 @@ namespace Spells
     // 75/115/155/195/235 (+0.75 AP) magic damage + Mark of the Storm to first enemy hit.
     public class KennenShurikenHurlMissile1 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -139,6 +141,8 @@ namespace Spells
     // Active: zaps all marked enemies in 900 range for 65/95/125/155/185 (+0.55 AP) magic damage + Mark of the Storm.
     public class KennenBringTheLight : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -209,6 +213,8 @@ namespace Spells
     // Restores 40 Energy on first enemy hit. Grants 10/20/30/40/50 Armor & MR for 4s. Recastable to cancel early.
     public class KennenLightningRush : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -246,6 +252,8 @@ namespace Spells
     // for 80/145/210 (+0.4 AP) magic damage + Mark of the Storm.
     public class KennenShurikenStorm : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -578,6 +586,12 @@ namespace CharScripts
 {
     public class CharScriptKennen : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [3, 0, 1, 2];
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.36f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

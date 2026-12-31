@@ -76,6 +76,8 @@ namespace Spells
     // ---------------- Q: Crushing Blow ----------------
     public class MonkeyKingDoubleAttack : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = true,
@@ -106,6 +108,17 @@ namespace Spells
     // ---------------- W: Decoy ----------------
     public class MonkeyKingDecoy : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.MonkeyKingSpinToWin)) > 0) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (target == owner) return myHp < 0.45f;
+            if (target is Champion) return myHp < 0.45f;
+            return false;
+        }
         private static readonly float[] BaseDamage = { 70f, 115f, 160f, 205f, 250f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -160,6 +173,30 @@ namespace Spells
     // ---------------- E: Nimbus Strike ----------------
     public class MonkeyKingNimbus : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.GapClose | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is LaneMinion || target == owner) return false;
+            float myHp = owner.Stats.HealthPoints.Total > 0 ? owner.Stats.CurrentHealth / owner.Stats.HealthPoints.Total : 1f;
+            if (GetBuffCountFromCaster(owner, owner, nameof(Buffs.MonkeyKingDecoyStealth)) > 0 && myHp < 0.40f)
+            {
+                return false; // don't break stealth while escaping
+            }
+            if (target is not Champion c) return null;
+            float targetHp = c.Stats.HealthPoints.Total > 0 ? c.Stats.CurrentHealth / c.Stats.HealthPoints.Total : 1f;
+            if (myHp < 0.25f && targetHp > 0.25f) return false;
+            foreach (var obj in GetUnitsInArea(owner, c.Position3D, 950f, SpellDataFlags.AffectEnemies | SpellDataFlags.AffectTurrets, default, true))
+            {
+                if (obj is BaseTurret t && !t.Stats.IsDead
+                    && Vector2.Distance(t.Position, c.Position) <= t.GetTotalAttackRange() + 80f)
+                {
+                    if (myHp < 0.60f || targetHp > 0.30f) return false;
+                }
+            }
+            return null;
+        }
         private static readonly float[] BaseDamage = { 60f, 105f, 150f, 195f, 240f };
         private static readonly float[] AttackSpeedBonus = { 0.30f, 0.35f, 0.40f, 0.45f, 0.50f };
 
@@ -217,6 +254,21 @@ namespace Spells
     // ---------------- R: Cyclone ----------------
     public class MonkeyKingSpinToWin : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
+        public override float BotRange => 315f;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            if (target is not Champion c || c == owner) return false;
+            if (Vector2.Distance(owner.Position, c.Position) > 325f) return false;
+            int inSpin = 0;
+            foreach (var enemy in GetUnitsInArea(owner, owner.Position3D, 350f, MonkeyKingKit.EnemyChamps, default, true))
+            {
+                if (enemy is Champion && !enemy.Stats.IsDead) inSpin++;
+            }
+            return inSpin >= 2 ? true : null;
+        }
         private static readonly float[] BaseDps = { 20f, 110f, 200f };
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -243,6 +295,16 @@ namespace Spells
 
     public class MonkeyKingSpinToWinLeave : SpellScript
     {
+        public override bool BotUsesRecast => false;
+
+        public override bool? BotWantsCast(AttackableUnit target)
+        {
+            foreach (var enemy in GetUnitsInArea(owner, owner.Position3D, 500f, MonkeyKingKit.EnemyChamps, default, true))
+            {
+                if (enemy is Champion && !enemy.Stats.IsDead) return false;
+            }
+            return true;
+        }
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             TriggersSpellCasts = false,
@@ -642,6 +704,13 @@ namespace CharScripts
 {
     public class CharScriptMonkeyKing : CharScript
     {
+        public override string? BotCombatStyle => "Fighter";
+        public override int[]? BotOffenseOrder => [2, 0, 3];    // E -> Q -> R (exclude W decoy from offense)
+        public override int[]? BotSkillOrder => [2, 0, 1];      // Max E -> Q -> W
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.30f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

@@ -153,7 +153,7 @@ public class ObjAIBase : AttackableUnit
         string model,
         string name = "",
         Vector2 position = new(),
-        int visionRadius = 0,
+        int visionRadius = -1,
         int skinId = 0,
         uint netId = 0,
         TeamId team = TeamId.TEAM_NEUTRAL,
@@ -181,7 +181,7 @@ public class ObjAIBase : AttackableUnit
         }
 
         // TODO: Centralize this instead of letting it lay in the initialization.
-        if (visionRadius > 0)
+        if (visionRadius >= 0)
         {
             Stats.PerceptionRange.BaseValue = visionRadius;
         }
@@ -1212,7 +1212,7 @@ public class ObjAIBase : AttackableUnit
                 CancelAutoAttack(!HasAutoAttacked, true);
             }
 
-            if (!TargetUnit.IsVisibleByTeam(Team))
+            if (TargetUnit?.IsVisibleByTeam(Team) == false)
             {
                 SetTargetUnit(null, true, LostTargetEvent.LOST_VISIBILITY);
             }

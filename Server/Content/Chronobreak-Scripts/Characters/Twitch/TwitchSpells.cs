@@ -70,6 +70,8 @@ namespace Spells
     // 1.5s fade delay (up to 6s if taking damage), 4/5/6/7/8s stealth with +20% MS, +30/40/50/60/70% AS for 5s on exit.
     public class TwitchHideInShadows : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,
@@ -98,6 +100,8 @@ namespace Spells
     // Throws a cask (900 range, 275 radius) that applies 2 stacks of Deadly Venom and slows by 25/30/35/40/45% for 3s.
     public class TwitchVenomCask : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Speed: 1400, Range: 900, Radius: 275);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -172,6 +176,8 @@ namespace Spells
     // 1200 range: deals 20/35/50/65/80 + stacks * (15/20/25/30/35 + 0.25 bonus AD + 0.2 AP) physical damage to all enemies with Deadly Venom.
     public class TwitchExpunge : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         private float Damage(int rank, int stacks)
         {
             float bonusAd = Math.Max(0f, GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner));
@@ -257,6 +263,8 @@ namespace Spells
     // For 7s: +300 attack range, +20/28/36 bonus AD, basic attacks become piercing bolts (-20% per target, min 40%).
     public class TwitchFullAutomatic : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Steroid | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Engage | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = false,
@@ -610,6 +618,13 @@ namespace CharScripts
 {
     public class CharScriptTwitch : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [3, 1, 2, 0];
+        public override int[]? BotSkillOrder => [2, 0, 1];
+        public override float BotManaReserve => 0.16f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         private float lastTooltipUpdate;
 
         public override void OnActivate()

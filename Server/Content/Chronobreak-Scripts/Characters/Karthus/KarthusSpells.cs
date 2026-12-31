@@ -40,6 +40,8 @@ namespace Spells
     // 0.5s delay, 40/60/80/100/120 + 0.3 AP magic dmg (2x damage if hitting only a single target).
     public class KarthusLayWasteA1 : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Shape: Chronobreak.GameServer.Scripting.CSharp.BotShape.Ground, Delay: 0.5f);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -111,6 +113,8 @@ namespace Spells
     // 800/900/1000/1100/1200 width wall lasting 5s; reduces MR by 15% and slows by 40/50/60/70/80% (decaying) for 5s.
     public class KarthusWallOfPain : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -166,6 +170,8 @@ namespace Spells
     // Toggle On: drains 30/42/54/66/78 mana/s to deal 30/50/70/90/110 + 0.2 AP magic dmg/s in 550 radius.
     public class KarthusDefile : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke;
         public override BotToggle BotToggle => new(HasBuff(owner, nameof(Buffs.KarthusDefile)), 550f, Waves: true);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -212,6 +218,8 @@ namespace Spells
     // 3.0s channel, then deals 250/400/550 + 0.6 AP magic damage globally to all enemy Champions.
     public class KarthusFallenOne : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         private EffectEmitter? castFx;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -624,6 +632,13 @@ namespace CharScripts
 {
     public class CharScriptKarthus : CharScript
     {
+        public override string? BotCombatStyle => "Mage";
+        public override int[]? BotOffenseOrder => [1, 0, 2, 3];
+        public override int[]? BotSkillOrder => [0, 2, 1];
+        public override float BotManaReserve => 0.22f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.35f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);

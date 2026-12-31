@@ -353,8 +353,33 @@ public partial class GenericBot
         /// </summary>
         private bool SupportPostLaneTick(Champion? adc, List<Champion>? localEnemies)
         {
+            float now = GameSeconds;
+            // Post-first-tower roam: ward ahead of an upcoming objective when safe, or shadow JG/Mid if ADC is unavailable [S17].
+            if (bot.PreparingPit(now) is { } pit && (adc is null || adc.Stats.IsDead || !NeedsPeel(adc))
+                && bot._vision.PrepareObjective(pit, now))
+            {
+                return true;
+            }
             if (adc is null || adc.Stats.IsDead || IsChampionNearFountain(adc))
             {
+                // Shadow allied Mid or Jungler when ADC is dead/based and we are healthy, instead of sitting idle in base.
+                if (HealthRatio(bot.Owner) >= 0.60f && AnyOuterTurretDown)
+                {
+                    var partner = Game.ObjectManager.GetAllChampions()
+                        .Where(a => a.Team == bot.Owner.Team && a != bot.Owner && !a.Stats.IsDead && !IsChampionNearFountain(a)
+                            && a.BotRole is BotRole.Jungle or BotRole.Mid)
+                        .OrderBy(a => Vector2.DistanceSquared(a.Position, bot.Owner.Position))
+                        .FirstOrDefault();
+                    if (partner is not null)
+                    {
+                        bot.Doing($"roam shadow {partner.Model}");
+                        if (Vector2.Distance(bot.Owner.Position, partner.Position) > 550f)
+                            bot._navigation.MoveVia(partner.Position);
+                        else
+                            PositionWithAdc(partner, inLanePhase: false, localEnemies ?? []);
+                        return true;
+                    }
+                }
                 // ADC is dead or at base: wait at base if we're already home, otherwise fall back safely (ShouldRecall handles backing).
                 if (IsChampionNearFountain(bot.Owner))
                 {
@@ -648,24 +673,30 @@ public partial class GenericBot
             .Where(slot => bot.Owner.Spells[slot] is { } s && IsLikelyCrowdControlSpell(s) && TestCanCastSpell(bot.Owner, SpellbookType.SPELLBOOK_CHAMPION, slot))
             .Select(slot => SpellReach(bot.Owner.Spells[slot]!)).DefaultIfEmpty(0).Max();
 
-        /// <summary>No generic "is CC" flag on spell data: approximate it from the ability's name/description keywords,
-        /// which is how most generic bot AIs in this engine era identify hard CC without a per-champion table.</summary>
-        private static bool IsLikelyCrowdControlSpell(Spell spell) =>
-            spell.SpellData.Flags.HasFlag(SpellDataFlags.AffectEnemies) &&
-            (spell.SpellName.Contains("stun", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("dazzle", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("root", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("bind", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("entangle", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("binding", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("snare", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("slow", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("taunt", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("charm", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("fear", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("silence", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("knockup", StringComparison.OrdinalIgnoreCase)
-                || spell.SpellName.Contains("suppress", StringComparison.OrdinalIgnoreCase));
+        /// <summary>Checks explicit <see cref="BotIntent"/> tags first, falling back to spell-name keywords when unhinted.</summary>
+        internal static bool IsLikelyCrowdControlSpell(Spell spell)
+        {
+            var intent = SafeIntent(spell);
+            if ((intent & BotIntent.CrowdControl) != 0)
+                return true;
+            if (intent != BotIntent.None)
+                return false;
+            return spell.SpellData.Flags.HasFlag(SpellDataFlags.AffectEnemies) &&
+                (spell.SpellName.Contains("stun", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("dazzle", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("root", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("bind", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("entangle", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("binding", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("snare", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("slow", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("taunt", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("charm", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("fear", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("silence", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("knockup", StringComparison.OrdinalIgnoreCase)
+                    || spell.SpellName.Contains("suppress", StringComparison.OrdinalIgnoreCase));
+        }
 
         /// <summary>
         /// Positions the support beside the ADC (parallel line, never stacked on top, never directly in front or directly

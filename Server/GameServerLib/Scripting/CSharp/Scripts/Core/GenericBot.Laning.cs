@@ -48,5 +48,5 @@ public partial class GenericBot
 
 
     /// <summary>True for the laner roles this brain drives.</summary>
-    private bool IsLaner => Owner.BotRole is BotRole.Top or BotRole.Mid or BotRole.Adc or BotRole.Support;
+    private bool IsLaner => Owner.BotRole is BotRole.Top or BotRole.Mid or BotRole.Adc or BotRole.Support || _assignedLane is not null;
 }

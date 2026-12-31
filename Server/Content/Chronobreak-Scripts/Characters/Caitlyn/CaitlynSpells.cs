@@ -53,6 +53,10 @@ namespace Spells
     // 1s windup line physical damage: 20/60/100/140/180 (+1.3 Total AD). -10% per subsequent target, min 50%.
     public class CaitlynPiltoverPeacemaker : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 5)] + GetTotalAttackDamage(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Poke | Chronobreak.GameServer.Scripting.CSharp.BotIntent.WaveClear;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -95,6 +99,8 @@ namespace Spells
     // Up to 3 traps active (4 min duration). 1.5s root + 80/130/180/230/280 (+0.6 AP) magic DoT over 1.5s + reveal.
     public class CaitlynYordleTrap : SpellScript
     {
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.HardCC;
         public override SpellScriptMetadata MetaData { get; } = new()
         {
             CastingBreaksStealth = true,
@@ -152,6 +158,10 @@ namespace Spells
     // Fires net (80/130/180/230/280 + 0.8 AP magic damage, 50% slow for 1/1.25/1.5/1.75/2s) and recoils Caitlyn backward.
     public class CaitlynEntrapment : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 5)] + GetFlatMagicDamageMod(owner) * spell.Data.Coefficient;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_MAGICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.SoftCC | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Escape | Chronobreak.GameServer.Scripting.CSharp.BotIntent.Recoil;
         public override Chronobreak.GameServer.Scripting.CSharp.BotShot BotShot => new(Stops: Chronobreak.GameServer.Scripting.CSharp.BotStops.Units);
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -224,6 +234,10 @@ namespace Spells
     // 1s channel lock-on snipe (2000/2500/3000 range), 250/475/700 (+2.0 Bonus AD) physical damage. Interceptable by enemy champions.
     public class CaitlynAceintheHole : SpellScript
     {
+        public override float? BotDamage(AttackableUnit target) => spell.Data.Effect1Amount[System.Math.Clamp(level, 1, 3)] + (GetTotalAttackDamage(owner) - GetBaseAttackDamage(owner)) * 2f;
+        public override DamageType? BotDamageType => DamageType.DAMAGE_TYPE_PHYSICAL;
+        public override Chronobreak.GameServer.Scripting.CSharp.BotIntent BotIntent =>
+            Chronobreak.GameServer.Scripting.CSharp.BotIntent.Finisher;
         private EffectEmitter? laserFx;
 
         public override SpellScriptMetadata MetaData { get; } = new()
@@ -673,6 +687,13 @@ namespace CharScripts
 {
     public class CharScriptCaitlyn : CharScript
     {
+        public override string? BotCombatStyle => "Marksman";
+        public override int[]? BotOffenseOrder => [0, 1, 3]; // Q -> W -> R; E (90 Caliber Net) omitted from offense
+        public override int[]? BotSkillOrder => [0, 1, 2];
+        public override float BotManaReserve => 0.18f;
+        public override int BotSpikeLevel => 6;
+        public override float BotEscapeHealth => 0.38f;
+
         public override void OnActivate()
         {
             ApiFunctionManager.AddBuff("APBonusDamageToTowers", 25000, 1, null, owner, owner);
