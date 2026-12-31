@@ -287,8 +287,10 @@ internal sealed class TeamPlan(TeamId team)
         var fit = Free.Where(c => Hp(c) >= 0.5f && !c.ShopEnabled && !GenericBot.Support.IsChampionRecalling(c) && !_resetting.Contains(c)).ToList();
         var alive = _theirs.Where(e => !e.Stats.IsDead).ToList();
         // A little less is enough to go on than to begin.
-        // Whole teams, the dead included: one kill between equals is no lead.
-        float lead = Game.ObjectManager.GetAllChampions().Where(c => c.Team == team).Sum(Wealth) / Math.Max(1f, _theirs.Sum(Wealth));
+        // Whole teams, the dead included: one kill between equals is no lead. With their base open it is: whoever is missing cannot defend it.
+        bool open = MapPhase.Lanes.Any(l => Gone(l, _enemy));
+        float lead = open ? _ours.Sum(Wealth) / Math.Max(1f, alive.Sum(Wealth))
+            : Game.ObjectManager.GetAllChampions().Where(c => c.Team == team).Sum(Wealth) / Math.Max(1f, _theirs.Sum(Wealth));
         if (fit.Count < 3 || _ours.Count < alive.Count || lead < (_press is null ? 1.2f : 1.1f)) { _press = null; return; }
         (Lane Lane, AttackableUnit Front)? best = null;
         float value = float.MinValue;
@@ -302,7 +304,8 @@ internal sealed class TeamPlan(TeamId team)
             // The deeper the lane already is, the more its next building is worth.
             float worth = 1.2f * Enumerable.Range(1, 3).Count(i => LaneTurret.GetTurret(_enemy, lane, i) is not { Stats.IsDead: false })
                 - gap / 4000f - fit.Average(c => Vector2.Distance(c.Position, front.Position)) / 9000f
-                + (_press is { } on && on.Lane == lane && now < on.Until ? 2f : 0f);
+                // Once two of them stand in front of it, they do not walk to another lane.
+                + (_press is { } on && on.Lane == lane && (now < on.Until || fit.Count(c => Vector2.Distance(c.Position, front.Position) < 4500f) >= 2) ? 2f : 0f);
             if (worth <= value) continue;
             value = worth;
             best = (lane, front);
@@ -746,13 +749,22 @@ public partial class GenericBot
             if (target is BaseTurret turret)
             {
                 float range = turret.GetTotalAttackRange() + me.CollisionRadius;
-                bool covered = _tanked(turret);
+                bool covered = _tanked(turret) || bot.Storming(turret);
                 if (!covered)
                 {
                     // The wave does the tanking: help it get there instead of waiting ahead of it.
                     var lead = bot._lane?.AllyMinions.OrderBy(m => Vector2.Distance(m.Position, turret.Position)).FirstOrDefault();
                     if (lead is null || Vector2.Distance(lead.Position, turret.Position) > range + 500f)
                     {
+                        // The next wave is far behind a group that is already here: it comes to them, they do not walk home for it.
+                        bool behind = lead is null || Vector2.Distance(lead.Position, turret.Position) > distance + 2500f;
+                        if (behind && enemies.Count == 0 && distance < 9000f && Game.ObjectManager.GetAllChampions().Count(a => a.Team == me.Team && !a.Stats.IsDead && Vector2.Distance(a.Position, me.Position) < 2200f) >= 3)
+                        {
+                            bot.Doing($"wait in front of it: {o.Why}");
+                            if (distance <= range + 1500f) return Math.Abs(distance - range) > 900f ? bot._navigation.HoldPosition() : false;
+                            bot._navigation.MoveVia(Outside(turret.Position, range + 1200f));
+                            return true;
+                        }
                         if (lead is null || Vector2.Distance(lead.Position, me.Position) < 1300f) return false;
                         bot.Doing($"join the wave: {o.Why}");
                         bot._navigation.MoveVia(lead.Position);

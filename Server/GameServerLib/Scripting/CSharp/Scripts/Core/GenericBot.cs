@@ -259,7 +259,7 @@ public partial class GenericBot : BehaviourTree
         // A dive that still works takes its shots; anything else gets out.
         bool diving = underTower && _dive is { Target.Stats.IsDead: false } dive && dive.Shots <= Math.Max(1, _expectedShots)
             && DiveWorks(dive.Target, dive.Turret, Estimate(dive.Target), now, out _);
-        if (underTower && !diving)
+        if (underTower && !diving && !Storming(EnemyTurretTargetingMe()))
         {
             _retreatUntil = now + (laner ? 0.6f : 1.5f);
             _teamPlay.Withdraw();
@@ -518,6 +518,19 @@ public partial class GenericBot : BehaviourTree
 
     private BaseTurret? EnemyTurretCovering(Vector2 pos) =>
         _view.Turrets.FirstOrDefault(t => Vector2.Distance(t.Position, pos) <= t.GetTotalAttackRange() + Owner.CollisionRadius + 50);
+
+    /// <summary>
+    /// The last turrets, at the Nexus: a healthy group that outnumbers everybody they have left takes turns with the
+    /// shots instead of waiting for a wave. Whoever is under half steps out and the turret goes for the next one.
+    /// </summary>
+    private bool Storming(BaseTurret? turret)
+    {
+        if (turret is null || _order is not { Job: TeamJob.Take } || HealthRatio(Owner) < 0.5f
+            || Nexus.GetNexus(turret.Team) is not { } nexus || Vector2.Distance(turret.Position, nexus.Position) > 1500f) return false;
+        var all = Game.ObjectManager.GetAllChampions();
+        int group = all.Count(a => a.Team == Owner.Team && !a.Stats.IsDead && HealthRatio(a) >= 0.5f && Vector2.Distance(a.Position, Owner.Position) < 1400f);
+        return group >= 3 && group > all.Count(e => e.Team != Owner.Team && !e.Stats.IsDead);
+    }
 
     /// <summary>True if friendly minions are inside the turret's range to take its shots.</summary>
     private bool TurretIsTanked(BaseTurret turret) =>

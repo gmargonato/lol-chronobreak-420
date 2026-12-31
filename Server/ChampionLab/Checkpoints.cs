@@ -227,15 +227,23 @@ internal static partial class Checkpoints
         /// </summary>
         private static void Reopen()
         {
+            // An inhibitor down opens the turrets at the Nexus.
+            foreach (var team in new[] { Blue, Red })
+                if (new[] { Top, Mid, Bot }.Any(l => Inhibitor.GetInhibitor(team, l) is { Stats.IsDead: true }))
+                    foreach (var t in Game.ObjectManager.GetObjects().Values.OfType<LaneTurret>().Where(t => t.Team == team && t is { Stats.IsDead: false, IsInvulnerable: true }
+                        && Vector2.Distance(t.Position, Nexus.GetNexus(team).Position) < 1500).ToList()) Open(t, team);
             foreach (var team in new[] { Blue, Red })
                 foreach (var lane in new[] { Top, Mid, Bot })
                     for (int i = 2; i >= 1; i--)
                         if (Turret(team, lane, i + 1) is { Stats.IsDead: true } && Turret(team, lane, i) is { Stats.IsDead: false, IsInvulnerable: true } next)
-                        {
-                            next.SetStatus(StatusFlags.Invulnerable, false);
-                            next.SetStatus(StatusFlags.Targetable, true);
-                            next.SetIsTargetableToTeam(team == Blue ? Red : Blue, true);
-                        }
+                            Open(next, team);
+        }
+
+        private static void Open(LaneTurret t, TeamId team)
+        {
+            t.SetStatus(StatusFlags.Invulnerable, false);
+            t.SetStatus(StatusFlags.Targetable, true);
+            t.SetIsTargetableToTeam(team == Blue ? Red : Blue, true);
         }
 
         internal void Wave(TeamId team, Lane lane, float share, int melee = 3, int ranged = 3) => W.SpawnWave(team, lane, P(lane, share), melee, ranged);
